@@ -7,14 +7,14 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **23 proved, 22 unwritten, 21 undefined, 0 refuted**.
+66 cells: **23 proved, 21 unwritten, 22 undefined, 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
 kernel rules, so a wrong rule makes all of them wrong at once and this page cannot
 see it.
 
-Read the unwritten column before the proved one. A matrix with 22 of its 66 cells
+Read the unwritten column before the proved one. A matrix with 21 of its 66 cells
 empty is a work list, not a certificate. And 68 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
@@ -34,7 +34,7 @@ refused.
 | **le** | — | · | · | · | ✓ | — | ✓ | ✓ | — | · | ✓ |
 | **divmod** | · | · | · | · | — | · | ✓ | — | ✓ | · | — |
 | **pow** | — | — | · | · | — | · | — | — | · | ✓ | ✓ |
-| **z** | — | — | · | · | ✓ | — | · | — | — | — | ✓ |
+| **z** | — | — | · | · | ✓ | — | · | · | — | — | ✓ |
 
 ## The 23 proved cells and the theorem behind each
 
@@ -64,7 +64,7 @@ refused.
 | `z/identity` | `z_refl` | `z.rs:29` | - |
 | `z/transport` | `z_trans`, `z_sym` | `z.rs:74, z.rs:35` | - |
 
-## The 22 unwritten cells, by risk
+## The 21 unwritten cells, by risk
 
 The risk column is a judgement, one line of reason each, and it is the only ordering
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
@@ -91,7 +91,6 @@ in this file. 1: a number in the program rests on it. 2: it blocks another proof
 | 3 | `pow/monotone` | no consumer |
 | 3 | `pow/total` | no consumer |
 | 3 | `z/cancellation` | no consumer |
-| 3 | `z/total` | no consumer |
 | 3 | `z/distinct` | no consumer |
 | 3 | `z/injective` | no consumer |
 
@@ -142,6 +141,14 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
   makes it one. `add/distributive-left` is the example: addition does not distribute
   over multiplication.
 
+`undefined` is a category error, not a missing proof: the law presupposes something
+the row does not have. Three shapes cover all of them, and every `undefined` cell carries
+the shape it is in its note: a law that needs an order where the row has none (`z.rs`
+has no `<=`), a law that needs an operation where the row is a relation (`DivMod` and
+`Pow` are relations, so there is no `a/k` or `a^b` to cancel, be injective or be
+distinct in), and a law that needs a second operation (`*` distributes over `+`, which
+is `mul`'s row and not `add`'s).
+
 The state that does the most damage is `unwritten` on a property that does not belong
 to its row: it says a proof is missing, a reader counts it as work, and nobody can ever
 do it. `add/total` and `mul/total` said exactly that until the matrix was pointed at
@@ -166,7 +173,7 @@ one, because it looks like a plan.
 
 ## Regenerating
 
-`cargo xtask matrix --write` writes this page from the two data files, and
+`cargo xtask matrix --write` writes this page from the three data files, and
 `cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose
 theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose
 theorem is now a cell, and a count below the floor. A theorem that moved to another

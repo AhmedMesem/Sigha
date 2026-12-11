@@ -15,12 +15,12 @@
 # tree: 907f1d9 (11 December 2026).
 add	commutative	proved	theorem add_comm peano.rs:248	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-
-add	distributive-left	undefined	-	-	-
-add	distributive-right	undefined	-	-	-
+add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`
+add	distributive-right	undefined	-	-	same: the law is `*`'s, not `+`'s
 add	identity	proved	theorem add_zero peano.rs:207	-	-
 add	cancellation	proved	theorem add_cancel peano.rs:437; test crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	-	-
 add	monotone	proved	theorem add_le_right order.rs:54; theorem add_le_left divmod.rs:24	-	-
-add	total	undefined	-	-	comparability is a property of <=, not of +; it is `le/total`
+add	total	undefined	-	-	comparability is a property of `<=`, not of `+`; it is `le/total`
 add	distinct	unwritten	-	3	a + 1 is not a
 add	injective	proved	theorem add_cancel peano.rs:437	-	-
 add	transport	proved	theorem add_congr kernel.rs:211	-	-
@@ -31,51 +31,51 @@ mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c; mul_distrib_ri
 mul	identity	proved	theorem mul_one divmod.rs:126; theorem mul_zero peano.rs:291	-	-
 mul	cancellation	unwritten	-	2	a * c = b * c |- a = b needs a total order on the multiplier
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:138	-	-
-mul	total	undefined	-	-	comparability is a property of <=, not of *; it is `le/total`
+mul	total	undefined	-	-	comparability is a property of `<=`, not of `*`; it is `le/total`
 mul	distinct	unwritten	-	3	no consumer
 mul	injective	unwritten	-	3	follows from cancellation, which is also unwritten
 mul	transport	proved	theorem mul_congr kernel.rs:218	-	-
 le	commutative	unwritten	-	2	false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal
-le	associative	undefined	-	-	-
-le	distributive-left	undefined	-	-	-
-le	distributive-right	undefined	-	-	-
+le	associative	undefined	-	-	`<=` is a relation, not an operation: there is nothing to associate
+le	distributive-left	undefined	-	-	a relation does not distribute over an operation
+le	distributive-right	undefined	-	-	a relation does not distribute over an operation
 le	identity	proved	theorem le_refl order.rs:19; theorem zero_le order.rs:25	-	-
 le	cancellation	unwritten	-	3	a + c <= b + c |- a <= b, the reverse of add_le_right; add_cancel is in the tree
 le	monotone	proved	theorem le_trans order.rs:104	-	-
 le	total	proved	theorem le_total total.rs:119; test crates/burhan/tests/total.rs::every_two_naturals_are_comparable	-	-
 le	distinct	unwritten	-	1	le_antisym is on lane #112, not in this tree
-le	injective	undefined	-	-	-
+le	injective	undefined	-	-	injectivity is a property of a function; `Le(a, b, k)` is a relation with a witness
 le	transport	proved	theorem le_congr_left order.rs:89; theorem le_congr_right order.rs:78	-	-
-divmod	commutative	undefined	-	-	-
-divmod	associative	undefined	-	-	-
-divmod	distributive-left	undefined	-	-	-
-divmod	distributive-right	undefined	-	-	-
+divmod	commutative	undefined	-	-	`DivMod(a, k, q, r, w)` is a 5-ary relation whose two naturals have different roles, dividend and divisor; swapping them is a different division, not the same law
+divmod	associative	undefined	-	-	there is no nested division to associate: the relation fixes one divisor
+divmod	distributive-left	undefined	-	-	a relation does not distribute over an operation
+divmod	distributive-right	undefined	-	-	a relation does not distribute over an operation
 divmod	identity	unwritten	-	2	the quotient of a by a; the ceiling rule's arithmetic wants it
-divmod	cancellation	undefined	-	-	-
+divmod	cancellation	undefined	-	-	cancellation presupposes a function from (a, k) to a quotient; `DivMod` is a relation, so there is no `a/k` to cancel on
 divmod	monotone	proved	theorem remainder_le_divisor divmod.rs:38; theorem quotient_le_dividend divmod.rs:46	-	two monotonicities: the remainder against the divisor, the quotient against the dividend
 divmod	total	unwritten	-	1	divmod_intro, divmod_eq and divmod_lt take the quotient and the remainder as premises; nothing proves one exists
 divmod	distinct	proved	theorem remainder_under_two divmod.rs:55	-	the divisor is the literal 2; there is no lemma for a general divisor
-divmod	injective	undefined	-	-	-
+divmod	injective	undefined	-	-	same: injectivity presupposes the function the relation does not give
 divmod	transport	unwritten	-	1	no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists
 pow	commutative	unwritten	-	3	no consumer
 pow	associative	unwritten	-	2	pow_add is not in this tree: pow.rs has pow_unique and pow_at
-pow	distributive-left	undefined	-	-	-
-pow	distributive-right	undefined	-	-	-
+pow	distributive-left	undefined	-	-	a relation does not distribute over an operation
+pow	distributive-right	undefined	-	-	a relation does not distribute over an operation
 pow	identity	unwritten	-	3	no consumer
-pow	cancellation	undefined	-	-	-
+pow	cancellation	undefined	-	-	cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel
 pow	monotone	unwritten	-	3	no consumer
 pow	total	unwritten	-	3	no consumer
-pow	distinct	undefined	-	-	-
+pow	distinct	undefined	-	-	distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function
 pow	injective	proved	theorem pow_unique pow.rs:12; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-
 pow	transport	proved	theorem pow_congr kernel.rs:633; test crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	-	-
 z	commutative	unwritten	-	2	z_trans composes two integer equalities; addition itself has no commutativity here
 z	associative	unwritten	-	2	same: the integer lane has congruence and transitivity, not the arithmetic
-z	distributive-left	undefined	-	-	-
-z	distributive-right	undefined	-	-	-
+z	distributive-left	undefined	-	-	a relation does not distribute over an operation
+z	distributive-right	undefined	-	-	a relation does not distribute over an operation
 z	identity	proved	theorem z_refl z.rs:29	-	-
 z	cancellation	unwritten	-	3	no consumer
-z	monotone	undefined	-	-	-
-z	total	unwritten	-	3	no consumer
+z	monotone	undefined	-	-	`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and monotonicity needs a `<=` on the integers
+z	total	undefined	-	-	`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and 'total' is a property of `<=`
 z	distinct	unwritten	-	3	no consumer
 z	injective	unwritten	-	3	no consumer
 z	transport	proved	theorem z_trans z.rs:74; theorem z_sym z.rs:35; test crates/burhan/tests/integers.rs::two_integer_equalities_compose; test crates/burhan/tests/integers.rs::symmetry_is_reversible	-	-

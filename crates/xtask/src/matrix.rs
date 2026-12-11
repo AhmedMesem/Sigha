@@ -973,6 +973,14 @@ fn render(
     out.push("  makes it one. `add/distributive-left` is the example: addition does not distribute".into());
     out.push("  over multiplication.".into());
     out.push(String::new());
+    out.push("`undefined` is a category error, not a missing proof: the law presupposes something".into());
+    out.push("the row does not have. Three shapes cover all of them, and every `undefined` cell carries".into());
+    out.push("the shape it is in its note: a law that needs an order where the row has none (`z.rs`".into());
+    out.push("has no `<=`), a law that needs an operation where the row is a relation (`DivMod` and".into());
+    out.push("`Pow` are relations, so there is no `a/k` or `a^b` to cancel, be injective or be".into());
+    out.push("distinct in), and a law that needs a second operation (`*` distributes over `+`, which".into());
+    out.push("is `mul`'s row and not `add`'s).".into());
+    out.push(String::new());
     out.push("The state that does the most damage is `unwritten` on a property that does not belong".into());
     out.push("to its row: it says a proof is missing, a reader counts it as work, and nobody can ever".into());
     out.push("do it. `add/total` and `mul/total` said exactly that until the matrix was pointed at".into());
@@ -1002,7 +1010,7 @@ fn render(
     out.push(String::new());
     out.push("## Regenerating".into());
     out.push(String::new());
-    out.push("`cargo xtask matrix --write` writes this page from the two data files, and".into());
+    out.push("`cargo xtask matrix --write` writes this page from the three data files, and".into());
     out.push("`cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose".into());
     out.push("theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose".into());
     out.push("theorem is now a cell, and a count below the floor. A theorem that moved to another".into());
