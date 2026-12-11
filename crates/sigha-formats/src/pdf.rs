@@ -1483,7 +1483,7 @@ impl<'a> Pdf<'a> {
                     out
                 }
                 "ASCIIHexDecode" | "AHx" => ascii_hex(&data),
-                "ASCII85Decode" | "A85" => ascii_85(&data)?,
+                "ASCII85Decode" | "A85" => ascii_85::<MAX_STREAM>(&data)?,
                 "RunLengthDecode" | "RL" => run_length(&data, MAX_STREAM)?,
                 
                 "LZWDecode" | "LZW" => {
@@ -1742,7 +1742,7 @@ fn note_entry(
     entries.write(number, entry, limit)
 }
 
-fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
+fn ascii_85<const MAX_STREAM: usize>(data: &[u8]) -> Result<Vec<u8>, Error> {
     // The ceiling is asked before each write, not at the top of the loop. Asked
     // at the top it let one group through - a `z` arriving while the buffer
     // stood at the limit left four bytes past it, and only `decode_stream`'s
@@ -1891,6 +1891,63 @@ fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
         prior = line;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod pdf_ascii85_max_stream_limit_witnesses {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    const ALIGNED_MAX_STREAM: usize = 16;
+    const UNALIGNED_MAX_STREAM: usize = 15;
+
+    #[test]
+    fn max_stream_ascii85_z_group_accepts_exact_limit() {
+        let mut encoded = vec![b'z'; ALIGNED_MAX_STREAM / 4];
+        encoded.extend_from_slice(b"~>");
+        let decoded = ascii_85::<ALIGNED_MAX_STREAM>(&encoded).expect("exact-limit z groups must decode");
+        assert_eq!(decoded, vec![0; ALIGNED_MAX_STREAM], "z groups must fill, not exceed, MAX_STREAM");
+    }
+
+    #[test]
+    fn max_stream_ascii85_full_group_accepts_exact_limit() {
+        let mut encoded = vec![b'!'; (ALIGNED_MAX_STREAM / 4) * 5];
+        encoded.extend_from_slice(b"~>");
+        let decoded = ascii_85::<ALIGNED_MAX_STREAM>(&encoded).expect("exact-limit full groups must decode");
+        assert_eq!(decoded, vec![0; ALIGNED_MAX_STREAM], "full groups must fill, not exceed, MAX_STREAM");
+    }
+
+    #[test]
+    fn max_stream_ascii85_partial_group_accepts_exact_limit() {
+        let mut encoded = vec![b'!'; 3 * 5];
+        encoded.extend_from_slice(b"!!!!~>");
+        let decoded = ascii_85::<UNALIGNED_MAX_STREAM>(&encoded).expect("exact-limit partial group must decode");
+        assert_eq!(decoded, vec![0; UNALIGNED_MAX_STREAM], "partial groups must fill, not exceed, MAX_STREAM");
+    }
+}
+
+#[cfg(test)]
+mod pdf_array_one_million_item_limit_witnesses {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    #[test]
+    fn pdf_array_parser_refuses_item_past_one_million_item_limit() {
+        let doc = super::guard_boundary_tests::nested_pdf(1);
+        let pdf = Pdf::open(&doc).expect("the minimal PDF opens");
+        let mut array = Vec::with_capacity(2_000_004);
+        array.push(b'[');
+        for _ in 0..=1_000_000 {
+            array.extend_from_slice(b"1 ");
+        }
+        array.push(b']');
+        let mut lexer = Lexer::new(&array);
+        let result = pdf.parse_object(&mut lexer, 0);
+        assert!(
+            matches!(result, Err(Error::Limit { what: "items in one array", limit }) if limit == 1_000_000),
+            "the first item past the one-million-item array limit was not refused"
+        );
+    }
 }
 
 #[cfg(test)]
