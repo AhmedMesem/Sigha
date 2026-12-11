@@ -60,6 +60,9 @@ jobs:
           cargo --version
           cargo clippy --version
 
+      - name: nextest
+        uses: taiki-e/install-action@nextest
+
       # What the audio matrix test reads, printed where the test runs. The test
       # reports m4a as `unidentified` on this runner and not on a developer
       # machine, with the same commit and the same bytes in git; the hash and the
@@ -88,8 +91,30 @@ jobs:
       # reproduced by `cargo xtask clippy-sites` and by nothing else, and a hand-written
       # invocation in this file would be a second counter that disagrees with the first.
       # CONTRIBUTING.md describes the seven steps; this runs them.
+      # The suite, with the runner that schedules every test instead of every test
+      # binary. Measured on 2026-12-11 over the same 1536 tests: 63 s under `cargo
+      # test`'s binary-by-binary order on four cores against 29 s under nextest (and
+      # 157 s against 119 s on one). The gate's step 2 is skipped in this job for that
+      # reason, not to save the work: `SIGHA_GATE_NO_SUITE` names the command that ran
+      # it and the gate prints that name in its own log, so a skipped suite is visible
+      # in the record instead of being a green nobody can check.
+      - name: the workspace suite, one test per process
+        run: cargo nextest run --workspace --offline
+
+      # nextest does not run doctests. Seventeen crates in this workspace compile and
+      # link a doctest binary and all seventeen hold zero doctests today, so this step
+      # costs the link and proves the count: that is a fact about this tree, not a
+      # property of nextest, and the step is here so the day a doctest is written it
+      # runs instead of disappearing.
+      - name: the doctests nextest does not run
+        run: cargo test --offline --workspace --doc
+
       - name: the gate
         run: cargo xtask gates
+        env:
+          # The suite is the nextest step above, on purpose: naming it here is what
+          # keeps the skip checkable, and a bare flag would be refused by the gate.
+          SIGHA_GATE_NO_SUITE: cargo nextest run --workspace --offline
 
       - name: the capture settles, across two processes
         run: |
@@ -130,7 +155,7 @@ jobs:
           {
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
-            echo "- ran: the workspace suite once, inside the gate below. The gate's step 2 runs it one package per shard and prints the failing shard, the failing test's own output and its exit status, so a failure is read in this log rather than summarised. It is not run a second time here: on 10 December that duplicate step took 197 s of a 585 s job and proved nothing the gate had not already proved."
+            echo "- ran: the workspace suite once, with cargo nextest (one test per process) and the doctests nextest does not run (cargo test --doc). The gate's step 2 is skipped in this job with SIGHA_GATE_NO_SUITE naming the nextest command, so the suite is not run twice: on 10 December a duplicate step took 197 s of a 585 s job and proved nothing the gate had not already proved."
             echo "- ran: the gate (cargo xtask gates: the workspace build, one shard per package, the bar, the harness checks, the warning pin, the clippy pin, fuzz, the memory graph)"
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
