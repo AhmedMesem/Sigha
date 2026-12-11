@@ -51,7 +51,7 @@ src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: c
 src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:769
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
 src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1738
-src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481
+src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:615
 src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:747
 src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:42
 src/svg.rs	gap: no provenance recorded for this format's fixtures	on-path: src/svg_draw.rs:2
