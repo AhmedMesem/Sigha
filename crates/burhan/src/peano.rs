@@ -41,6 +41,9 @@ pub const TRUSTED: &[&str] = &[
     "z_elim:       ZEq(a, b, c, d)  |-  a + d = c + b",
     "imp_intro:    q under the hypothesis p  |-  p -> q   (the arrow is a proposition, because induction substitutes into the statement it inducts over)",
     "imp_elim:     p -> q and a proof of p  |-  q",
+    "or_intro_left:  p  |-  p or q",
+    "or_intro_right: q  |-  p or q",
+    "or_elim:      p or q, p -> r, q -> r  |-  r   (the case split: both branches start from a disjunct and end at the same proposition)",
 ];
 
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
@@ -420,6 +423,7 @@ pub fn show(p: &Prop) -> String {
             se(a), se(q), se(k), se(r), se(r), se(w), se(k)
         ),
         Prop::Imp(p, q) => format!("({} -> {})", show(p), show(q)),
+        Prop::Or(p, q) => format!("({} or {})", show(p), show(q)),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
         Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }
