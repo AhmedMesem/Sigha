@@ -386,7 +386,7 @@ pub fn esds(d: &[u8], entry: usize) -> Result<(u8, Vec<u8>)> {
     Ok((oti, Vec::new()))
 }
 
-fn descriptor(d: &[u8], mut p: usize, end: usize) -> Result<(u8, usize, usize)> {
+pub(crate) fn descriptor(d: &[u8], mut p: usize, end: usize) -> Result<(u8, usize, usize)> {
     if p >= end { return err("mp4: descriptor past end"); }
     let tag = d[p];
     p += 1;
