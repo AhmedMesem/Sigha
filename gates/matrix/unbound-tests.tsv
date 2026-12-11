@@ -18,8 +18,8 @@
 # Checked both ways: a test that is neither bound nor here fails, a row whose test is now
 # bound fails, and a row whose test is gone fails.
 #
-# tree: 3f5302e8ca094eed
-# measured at: abba0b7 (2026-12-11), which is not a condition
+# tree: c4d1d80ec24ce6af
+# measured at: 574a70f (2026-12-11), which is not a condition
 crates/burhan/tests/and.rs::a_conjunction_carries_both_halves_and_gives_them_back	rule
 crates/burhan/tests/and.rs::a_conjunction_carries_the_hypotheses_of_both_premises	rule
 crates/burhan/tests/and.rs::a_left_elimination_of_something_that_is_not_a_conjunction_is_refused	rule

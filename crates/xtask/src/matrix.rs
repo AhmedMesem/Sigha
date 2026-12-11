@@ -336,8 +336,20 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 /// The files are the ones the checker reads: the crate's `src/*.rs` (not `bin/`,
 /// which holds the matrix's own printer) and its `tests/*.rs`.
 fn crate_fingerprint(root: &Path) -> Result<String, String> {
+    // The matrix reads names, not bytes: which theorems exist and in what order,
+    // and which tests exist. A comment, a rename of a local, a line moved - none
+    // of those can change a cell. The fingerprint used to hash the whole crate,
+    // so any edit anywhere in it demanded a re-measure: on 11 December that cost
+    // a batch of merges at a time, and the number it produced was a statement
+    // about a file tree rather than about what the matrix reads.
+    //
+    // What it must include is everything that can change the output. That is the
+    // theorem names (a new or renamed theorem changes `unclaimed` and can claim a
+    // cell) and the test names (they are what `unbound-tests.tsv` counts). If a
+    // future reading is added, it goes in here, or the stamp passes a change that
+    // matters - which is worse than re-measuring too often.
     let mut files: Vec<PathBuf> = Vec::new();
-    for (dir, nested) in [(SRC, false), ("crates/burhan/tests", false)] {
+    for dir in [SRC, TESTS] {
         let path = root.join(dir);
         let entries = match std::fs::read_dir(&path) {
             Ok(e) => e,
@@ -348,9 +360,7 @@ fn crate_fingerprint(root: &Path) -> Result<String, String> {
             .map(|e| e.path())
             .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("rs"))
             .collect();
-        if nested {
-            here.retain(|_| true);
-        }
+        here.sort();
         files.extend(here);
     }
     files.sort();
@@ -361,31 +371,52 @@ fn crate_fingerprint(root: &Path) -> Result<String, String> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        for b in name.bytes().chain(text.iter().copied()) {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for b in name.bytes() {
             h ^= b as u64;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        for theorem in theorems_in(&text) {
+            for b in theorem.bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+            h ^= b'\n' as u64;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        for test in test_names(&text) {
+            for b in test.bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+            h ^= b'\t' as u64;
             h = h.wrapping_mul(0x100_0000_01b3);
         }
     }
     Ok(format!("{h:016x}"))
 }
 
-/// What `origin/main` says each cell is. A branch that turns a `proved` cell back
-/// into `unwritten` is not a conflict, it is a regression: the numbers get worse
-/// when it lands, and nothing in the diff says so.
-fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
-    let text = git(root, &["show", &format!("origin/main:{CELLS}")])?;
-    let mut out = BTreeMap::new();
-    for line in text.lines() {
-        if line.starts_with('#') || line.trim().is_empty() {
-            continue;
+/// The `#[test]` function names in a file, in the order they appear.
+fn test_names(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(p) = text[at..].find("fn ") {
+        let start = at + p + "fn ".len();
+        let name: String = text[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let before = &text[..at + p];
+        let attributed = before
+            .rsplit_once('\n')
+            .map(|(_, line)| line.trim_start().starts_with("#[test]"))
+            .unwrap_or(false);
+        if attributed && !name.is_empty() {
+            out.push(name);
         }
-        let f: Vec<&str> = line.split('\t').collect();
-        if f.len() >= 3 {
-            out.insert(format!("{}/{}", f[0], f[1]), f[2].to_string());
-        }
+        at = start;
     }
-    Some(out)
+    out
 }
 
 /// The first word of a data file's `# tree:` line.
@@ -438,6 +469,24 @@ fn write_stamps(root: &Path) -> Result<String, String> {
         std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(fingerprint)
+}
+
+/// What `origin/main` says each cell is. A branch that turns a `proved` cell back
+/// into `unwritten` is not a conflict, it is a regression: the numbers get worse
+/// when it lands, and nothing in the diff says so.
+fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
+    let text = git(root, &["show", &format!("origin/main:{CELLS}")])?;
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() >= 3 {
+            out.insert(format!("{}/{}", f[0], f[1]), f[2].to_string());
+        }
+    }
+    Some(out)
 }
 
 /// The stamp is the crate's fingerprint, so it goes red when the crate changes
@@ -1620,6 +1669,39 @@ pub fn add_comm_at(a: &Expr) -> Result<Thm, Error> { todo!() }
 pub fn mentions(p: &Prop, e: &Expr) -> bool { todo!() }
 pub fn subst(t: &Thm) -> Result<Thm, Error> { todo!() }
 ";
+
+    /// The defect this pins: the stamp hashed every byte of `crates/burhan`, so a
+    /// comment, a moved line or a renamed local demanded a re-measure, and a batch
+    /// of merges could not land because of a file nobody's cell reads. The stamp
+    /// hashes the inventory instead - the theorem names and the test names - so a
+    /// comment cannot move it and a new theorem must.
+    #[test]
+    fn the_stamp_is_the_inventory_and_not_the_bytes() {
+        let root = std::env::temp_dir().join(format!("xtask-matrix-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("crates/burhan/src")).expect("src");
+        std::fs::create_dir_all(root.join("crates/burhan/tests")).expect("tests");
+        let file = root.join("crates/burhan/src").join("peano.rs");
+        std::fs::write(&file, "pub fn add_comm() -> Result<Thm, Error> { todo!() }\n").expect("write");
+        let first = crate_fingerprint(&root).expect("fingerprint");
+        std::fs::write(
+            &file,
+            "// a comment changes no cell\npub fn add_comm() -> Result<Thm, Error> { todo!() }\n",
+        )
+        .expect("write");
+        assert_eq!(crate_fingerprint(&root).expect("fingerprint"), first, "a comment moved the stamp");
+        std::fs::write(
+            &file,
+            "pub fn add_comm() -> Result<Thm, Error> { todo!() }\npub fn mul_comm() -> Result<Thm, Error> { todo!() }\n",
+        )
+        .expect("write");
+        assert_ne!(
+            crate_fingerprint(&root).expect("fingerprint"),
+            first,
+            "a new theorem did not move the stamp"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// A name is a whole name: `add_comm` is not a prefix of `add_comm_at`.
     /// The second file has the instance and not the theorem, so a lookup that
