@@ -18,7 +18,7 @@
 use crate::kernel::*;
 
 /// The arithmetic axioms and the eleven logic rules a caller asks for by name,
-/// as strings: 30 of the kernel's 40 rules. Not one of them says
+/// as strings: 35 of the kernel's 45 rules. Not one of them says
 /// what `+`, `*` or `<=` *is*: the four equations define `+` and `*`,
 /// `succ_congr`/`succ_lit` say what a successor is, and `le_intro`/`le_elim`
 /// define `<=` as `a + k = b` with the witness written down. Everything else

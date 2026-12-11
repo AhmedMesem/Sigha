@@ -4,7 +4,7 @@
 //! rules are written down here by hand. What the test can do is check that
 //! hand-written list against the two places the tree already keeps the rules:
 //! the kernel source (every name in the list is a `pub fn` in `kernel.rs`, and
-//! the source holds 40 of them once the two helpers are taken out) and
+//! the source holds 45 of them once the two helpers are taken out) and
 //! `peano::TRUSTED` (the arithmetic axioms, the arrow's two, the disjunction's three,
 //! the conjunction's three, the false lane's two and the existential lane's two). So the
 //! numbers cannot drift quietly: a rule added to the kernel breaks the count,
@@ -107,6 +107,91 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
         arithmetic + LOGIC.len() + NUMERAL.len(),
         rules,
         "24 + 20 + 1 is the kernel's rule count, and the three lists have to add up to it"
+    );
+}
+
+/// The prose that states these numbers, read at compile time.
+const README: &str = include_str!("../README.md");
+const PEANO_SRC: &str = include_str!("../src/peano.rs");
+
+/// The integer written immediately before `needle`, if there is one.
+///
+/// The documentation states the counts in prose, and a prose number is written
+/// by hand and nothing re-runs it: the README said 40 rules and 30 of them
+/// trusted while the tree held 45 and 35, and `peano`'s own comment on
+/// `TRUSTED` said the same 30 of 40. A count that lives in two places drifts,
+/// and the prose is the copy people read, so the prose is the copy a test has
+/// to read as well.
+fn count_before(text: &str, needle: &str) -> Option<usize> {
+    let at = text.find(needle)?;
+    let head = &text[..at];
+    let digits: String = head
+        .chars()
+        .rev()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<Vec<char>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().ok()
+}
+
+/// The integer written immediately after `needle`, if there is one.
+fn count_after(text: &str, needle: &str) -> Option<usize> {
+    let at = text.find(needle)? + needle.len();
+    text[at..]
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+#[test]
+fn the_documented_counts_are_the_measured_ones() {
+    let rules = public_fns().len() - HELPERS;
+    let names = trusted_names();
+    let logic_in_trusted = LOGIC.iter().filter(|n| names.contains(n)).count();
+    let arithmetic = peano::TRUSTED.len() - logic_in_trusted;
+    let trusted = peano::TRUSTED.len();
+
+    let cases: [(&str, &str, &str, usize); 5] = [
+        ("README.md", README, " rules are trusted, in three lists", rules),
+        ("README.md", README, " arithmetic axioms", arithmetic),
+        ("README.md", README, " logic rules", LOGIC.len()),
+        ("README.md", README, " numeral computation", NUMERAL.len()),
+        ("src/peano.rs", PEANO_SRC, " of the kernel's", trusted),
+    ];
+    for (file, text, needle, measured) in cases {
+        let Some(said) = count_before(text, needle) else {
+            panic!(
+                "{file} no longer states a count before `{needle}`: the sentence was rewritten and this test can no longer read it, so the number it guarded is unguarded again"
+            );
+        };
+        assert_eq!(
+            said, measured,
+            "{file} says {said} before `{needle}` and the tree has {measured} ({rules} rules = {arithmetic} arithmetic + {} logic + {} numeral; {trusted} in TRUSTED). The prose is written by hand and nothing re-runs it, so it moves in the same commit as the rule, or the rule comes back out.",
+            LOGIC.len(),
+            NUMERAL.len()
+        );
+    }
+
+    // `TRUSTED` names N of M: both numbers come after the phrase.
+    let named = count_after(README, "`peano::TRUSTED` names ").expect("the README states how many rules TRUSTED names");
+    assert_eq!(
+        named, trusted,
+        "the README says `TRUSTED` names {named} rules and TRUSTED has {trusted} entries"
+    );
+    // `TRUSTED` names N of M: the M is the rule count, and it is stated after the N.
+    let at = README.find("`peano::TRUSTED` names").expect("the README states how many rules TRUSTED names");
+    let stated_total = count_after(&README[at..], " of ");
+    assert_eq!(
+        stated_total,
+        Some(rules),
+        "the README says `TRUSTED` names {} of {stated_total:?}, and the kernel holds {rules} rules",
+        trusted
     );
 }
 
