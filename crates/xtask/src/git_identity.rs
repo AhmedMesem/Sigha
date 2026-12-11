@@ -190,8 +190,49 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             .into_iter()
             .filter(|key| !body.lines().any(|line| line.starts_with(key)))
             .collect();
-        if !body.lines().any(|line| line.starts_with("Gates:")) && !legacy.iter().any(|s| s == sha) {
-            lacks.push("Gates:");
+        if !legacy.iter().any(|s| s == sha) {
+            // The trailer is only evidence when the tree it names is the tree
+            // that lands. A `--amend` that edits the message keeps the tree, so
+            // it stays true; one that edits code does not, and that is the
+            // shape of the mistake that put a stale sha in a message on 11
+            // December. The commit cannot name its own sha, so the comparison
+            // is by tree, which is what the gates actually measured.
+            match gates_trailer(root, &body) {
+                Gates::Missing => lacks.push("Gates:"),
+                Gates::Unreadable(line, why) => {
+                    lacks.push("Gates:");
+                    eprintln!(
+                        "git-identity: {} has `{line}`, which cannot be checked: {why}",
+                        short(sha)
+                    );
+                }
+                Gates::Tree(sha_in_trailer, named) => {
+                    // The gate names are read from the list `xtask push` runs,
+                    // not from a string typed here: a sixth gate added to that
+                    // list must be enforced the day it lands, and a trailer
+                    // that names four of five gates is a push where one gate
+                    // was optional.
+                    let want: Vec<String> =
+                        crate::push::GATES.iter().map(|g| g.split(' ').next().unwrap_or(g).to_string()).collect();
+                    let have: Vec<String> = named.split(',').map(|n| n.trim().to_string()).collect();
+                    let missing: Vec<&String> =
+                        want.iter().filter(|g| !have.iter().any(|h| h == *g)).collect();
+                    if !missing.is_empty() {
+                        lacks.push("Gates:");
+                        eprintln!(
+                            "git-identity: {} cites gates {:?} and not {:?}; the trailer names the gates that ran, and every one of them runs on a push",
+                            short(sha), have, missing
+                        );
+                    }
+                    if !same_tree(root, &sha_in_trailer, sha) {
+                        lacks.push("Gates:");
+                        eprintln!(
+                            "git-identity: {} cites `{sha_in_trailer}`, which is not the tree this commit lands",
+                            short(sha)
+                        );
+                    }
+                }
+            }
         }
         if lacks.is_empty() {
             println!("git-identity: {} names its checker and its lane", short(sha));
@@ -344,6 +385,61 @@ fn unexpected_paths(root: &Path, sha: &str, body: &str) -> Vec<String> {
         out.push(path);
     }
     out
+}
+
+/// What a `Gates:` line says, and whether it can be checked.
+enum Gates {
+    /// No `Gates:` line at all.
+    Missing,
+    /// A `Gates:` line whose sha could not be read, or whose sha `git` does not
+    /// have. "Cannot check" is not "checked": a shallow clone and a typo look
+    /// the same here, and both are a trailer nobody can rely on.
+    Unreadable(String, String),
+    /// The sha the line cites, which has to name the same tree as the commit,
+    /// and the gate names it lists.
+    Tree(String, String),
+}
+
+fn gates_trailer(root: &std::path::Path, body: &str) -> Gates {
+    let Some(line) = body.lines().find(|l| l.starts_with("Gates:")) else {
+        return Gates::Missing;
+    };
+    let Some(sha) = line.rsplit('@').next().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Gates::Unreadable(line.to_string(), "no `@ <sha>`".to_string());
+    };
+    let named = line
+        .trim_start_matches("Gates:")
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Gates::Unreadable(line.to_string(), format!("`{sha}` is not a sha"));
+    }
+    if tree_of(root, sha).is_none() {
+        return Gates::Unreadable(line.to_string(), format!("git has no object `{sha}`"));
+    }
+    Gates::Tree(sha.to_string(), named)
+}
+
+fn tree_of(root: &std::path::Path, sha: &str) -> Option<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--verify", &format!("{sha}^{{tree}}")])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn same_tree(root: &std::path::Path, cited: &str, commit: &str) -> bool {
+    match (tree_of(root, cited), tree_of(root, commit)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The commits that predate the `Gates:` trailer, one full sha per line.
