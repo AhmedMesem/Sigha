@@ -203,21 +203,23 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
 }
 
 #[test]
-fn the_axiom_count_is_pinned_at_twenty_two() {
+fn the_axiom_count_is_pinned_at_twenty_five() {
     // A pin, like the linter's: adding an axiom fails here until the number is
     // raised in the same commit, with the reason written down. The count walks
     // one way only.
     //
-    // 22 = 17 + the implication lane's two rules (`imp_intro` discharges a
+    // 25 = 17 + the implication lane's two rules (`imp_intro` discharges a
     // hypothesis the premise carries, `imp_elim` applies the arrow to a proof of
     // its antecedent) + the disjunction lane's three (`or_intro_left`,
-    // `or_intro_right`, `or_elim`). None of the five can be derived: the arrow
-    // and the disjunction are propositions the kernel has to know how to
+    // `or_intro_right`, `or_elim`) + the conjunction lane's three (`and_intro`,
+    // `and_elim_left`, `and_elim_right`). None of the eight can be derived: the
+    // arrow, the disjunction and the conjunction are propositions the kernel has
+    // to know how to
     // introduce and eliminate, and before the arrow existed cancellation could
     // not even be stated.
     assert_eq!(
         burhan::peano::TRUSTED.len(),
-        22,
+        25,
         "the trusted list changed; raise this pin in the same commit and say why the new \
          axiom cannot be derived, or derive it and lower the pin"
     );

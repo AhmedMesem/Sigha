@@ -90,6 +90,12 @@ pub enum Prop {
     /// `or_intro_left` and `or_intro_right` are the two ways in, `or_elim` is
     /// the way out, and the way out cannot be derived from the ways in.
     Or(Box<Prop>, Box<Prop>),
+    /// `And(p, q)`: `p` and `q`.
+    ///
+    /// A conjunction says both hold, so it takes two proofs to state and gives
+    /// either half back. `and_intro` carries both, `and_elim_left` and
+    /// `and_elim_right` name the half they return; none of them guesses.
+    And(Box<Prop>, Box<Prop>),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -138,6 +144,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| names_definition(e)),
         Prop::Imp(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::Or(p, q) => names_definition_in(p) || names_definition_in(q),
+        Prop::And(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::All(_, body) => names_definition_in(body),
     }
 }
@@ -399,6 +406,33 @@ pub fn or_elim(t: &Thm, left: &Thm, right: &Thm) -> Result<Thm, Error> {
     mk(merge(&merge(&t.hyps, &left.hyps), &right.hyps), (**left_to).clone())
 }
 
+/// `p`, `q`  |-  `p and q`.
+///
+/// Both proofs are carried and neither is dropped: a conjunction is as strong
+/// as its two halves together, so it takes both to make one.
+pub fn and_intro(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
+    mk(
+        merge(&t1.hyps, &t2.hyps),
+        Prop::And(Box::new(t1.concl.clone()), Box::new(t2.concl.clone())),
+    )
+}
+
+/// `p and q`  |-  `p`.
+pub fn and_elim_left(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::And(p, _) => mk(t.hyps.clone(), (**p).clone()),
+        _ => Err(Error::Shape("and_elim_left needs a conjunction")),
+    }
+}
+
+/// `p and q`  |-  `q`.
+pub fn and_elim_right(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::And(_, q) => mk(t.hyps.clone(), (**q).clone()),
+        _ => Err(Error::Shape("and_elim_right needs a conjunction")),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -480,6 +514,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| mentions_expr(e, name)),
         Prop::Imp(p, q) => mentions(p, name) || mentions(q, name),
         Prop::Or(p, q) => mentions(p, name) || mentions(q, name),
+        Prop::And(p, q) => mentions(p, name) || mentions(q, name),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -548,6 +583,10 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             Box::new(subst(q, name, with)?),
         )),
         Prop::Or(p, q) => Ok(Prop::Or(
+            Box::new(subst(p, name, with)?),
+            Box::new(subst(q, name, with)?),
+        )),
+        Prop::And(p, q) => Ok(Prop::And(
             Box::new(subst(p, name, with)?),
             Box::new(subst(q, name, with)?),
         )),

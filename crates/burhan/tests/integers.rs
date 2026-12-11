@@ -149,13 +149,14 @@ fn a_wrong_integer_identity_is_refused() {
 /// The trusted base grew by exactly the two rules that define the integer
 /// equality, and both are named here so the count cannot move quietly.
 ///
-/// The count is 22 because the implication lane added `imp_intro` and
-/// `imp_elim` and the disjunction lane added `or_intro_left`, `or_intro_right`
-/// and `or_elim` after this lane landed; the claim this test makes is about the
+/// The count is 25 because the implication lane added `imp_intro` and
+/// `imp_elim`, the disjunction lane added `or_intro_left`, `or_intro_right` and
+/// `or_elim`, and the conjunction lane added `and_intro`, `and_elim_left` and
+/// `and_elim_right` after this lane landed; the claim this test makes is about the
 /// two integer rules, and they are still the only integer rules in the list.
 #[test]
 fn the_trusted_base_grew_by_the_two_integer_rules() {
-    assert_eq!(peano::TRUSTED.len(), 22);
+    assert_eq!(peano::TRUSTED.len(), 25);
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_intro:")));
     assert!(peano::TRUSTED.iter().any(|r| r.starts_with("z_elim:")));
 }
