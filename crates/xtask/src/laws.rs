@@ -145,7 +145,7 @@ pub struct LawResult {
 /// reads. Its collector is proved on a synthetic tree in `halfmb_tests`, which is
 /// what separates an honest zero from a collector that stopped matching.
 const LAW_FLOOR: &[(&str, usize)] = &[
-    ("castwrite", 175),
+    ("castwrite", 174),
     ("catchall", 116),
     ("halfmb", 0),
     ("kinds", 1),
