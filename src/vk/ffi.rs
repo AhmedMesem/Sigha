@@ -162,7 +162,13 @@ pub struct XlibSurfaceCreateInfo {
     pub pNext: *const c_void,
     pub flags: u32,
     pub dpy: *mut c_void,
-    pub window: u64,
+    // `unsigned long` in Xlib's own header, and `c_ulong` here for the same
+    // reason the field is not `u64`: the two are the same type on Linux and not
+    // on Windows, where `c_ulong` is 32 bits. `XlibWindowHandle.window` is a
+    // `c_ulong` too, so this is the type that takes it without a cast - and a
+    // cast was what this was, until `clippy::unnecessary_cast` removed it as a
+    // no-op on the one platform it was read on and broke the build on the other.
+    pub window: std::ffi::c_ulong,
 }
 #[repr(C)]
 pub struct XcbSurfaceCreateInfo {
