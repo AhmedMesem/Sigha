@@ -91,69 +91,67 @@ struct Fixture {
     refused: bool,
 }
 
-fn corpus() -> Vec<Fixture> {
-    let rgba = Rgba8::from_fn(17, 9, |x, y| {
+/// The 17 by 9 picture the small cases are written from.
+fn small_pix() -> Pix {
+    Pix::Rgba8(Rgba8::from_fn(17, 9, |x, y| {
         [(x * 15) as u8, (y * 29) as u8, 128, if x % 3 == 0 { 255 } else { 40 }]
-    });
-    let pix = Pix::Rgba8(rgba);
-    // A second, larger tiff, because the small one is a single strip and the
-    // strip table is where a damaged directory does its damage. Its length
-    // decides the stride so the sweep stays around five thousand reads.
-    let wide = Pix::Rgba8(Rgba8::from_fn(600, 600, |x, y| {
+    }))
+}
+
+/// The 600 by 600 picture, for the three cases that need a size the small one
+/// cannot reach.
+fn wide_pix() -> Pix {
+    Pix::Rgba8(Rgba8::from_fn(600, 600, |x, y| {
         [(x % 251) as u8, (y % 241) as u8, ((x * y) % 253) as u8, 255]
-    }));
-    let wide_tiff = fileconv::tiff_write::encode(&wide);
-    let wide_stride = (wide_tiff.len() / 5000).max(1);
-    // The same shape for the two formats whose damage is not a strip table:
-    // a 600 by 600 png has several data chunks and every row filter, and a
-    // 600 by 600 jpeg has many block rows, so both reach code a 17 by 9 file
-    // never touches.
-    let wide_png = fileconv::png_write::encode(&wide);
-    let wide_jpeg = fileconv::jpeg_write::encode_image(&wide, &Default::default())
-        .expect("a wide jpeg is written");
-    // A decode of a 600 by 600 picture costs tens of milliseconds in this
-    // build, so every length of a file this size is most of an hour. Both are
-    // swept at about a hundred and fifty lengths, which the test prints, and the
-    // number is the trade rather than a hidden one.
-    let wide_png_stride = (wide_png.len() / 150).max(1);
-    let wide_jpeg_stride = (wide_jpeg.len() / 150).max(1);
-    vec![
-        Fixture {
+    }))
+}
+
+/// One case of the corpus, written when it is asked for.
+///
+/// The ten groups live in ten processes, so a function that wrote all ten left
+/// every group paying for the three 600 by 600 encodes it never read: the icon
+/// group spent about 860 ms of its three seconds writing a tiff, a png and a
+/// jpeg it does not sweep. The bytes each case holds are unchanged, and they are
+/// still written by this crate's own encoders; only how many of them a process
+/// writes.
+fn case(index: usize) -> Fixture {
+    match index {
+        0 => Fixture {
             name: "png",
-            bytes: fileconv::png_write::encode(&pix),
+            bytes: fileconv::png_write::encode(&small_pix()),
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
             refused: false,
         },
-        Fixture {
+        1 => Fixture {
             name: "bmp",
-            bytes: fileconv::bmp_write::encode(&pix).expect("a bmp is written"),
+            bytes: fileconv::bmp_write::encode(&small_pix()).expect("a bmp is written"),
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
             refused: false,
         },
-        Fixture {
+        2 => Fixture {
             name: "jpeg",
-            bytes: fileconv::jpeg_write::encode_image(&pix, &Default::default())
+            bytes: fileconv::jpeg_write::encode_image(&small_pix(), &Default::default())
                 .expect("a jpeg is written"),
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
             refused: false,
         },
-        Fixture {
+        3 => Fixture {
             name: "tiff",
-            bytes: fileconv::tiff_write::encode(&pix),
+            bytes: fileconv::tiff_write::encode(&small_pix()),
             size: (17, 9),
             stride: 1,
             mutations: MUTATIONS,
             refused: false,
         },
-        Fixture {
+        4 => Fixture {
             name: "webp",
-            bytes: fileconv::webp::encode_lossless(17, 9, pix.to_rgba8().as_raw())
+            bytes: fileconv::webp::encode_lossless(17, 9, small_pix().to_rgba8().as_raw())
                 .expect("a webp is written"),
             size: (17, 9),
             stride: 1,
@@ -163,7 +161,7 @@ fn corpus() -> Vec<Fixture> {
         // The header that cannot be true: SamplesPerPixel 0. Named tiff, because
         // the sweep picks the decoder by name, and 4 by 1, because that is what the
         // header claims.
-        Fixture {
+        5 => Fixture {
             name: "tiff",
             bytes: tiff_samples_per_pixel_zero(),
             size: (4, 1),
@@ -171,31 +169,54 @@ fn corpus() -> Vec<Fixture> {
             mutations: MUTATIONS,
             refused: true,
         },
-        Fixture {
-            name: "tiff",
-            bytes: wide_tiff,
-            size: (600, 600),
-            stride: wide_stride,
-            mutations: 64,
-            refused: false,
-        },
-        Fixture {
-            name: "png",
-            bytes: wide_png,
-            size: (600, 600),
-            stride: wide_png_stride,
-            mutations: 64,
-            refused: false,
-        },
-        Fixture {
-            name: "jpeg",
-            bytes: wide_jpeg,
-            size: (600, 600),
-            stride: wide_jpeg_stride,
-            mutations: 64,
-            refused: false,
-        },
-        Fixture {
+        // A second, larger tiff, because the small one is a single strip and the
+        // strip table is where a damaged directory does its damage. Its length
+        // decides the stride so the sweep stays around five thousand reads.
+        6 => {
+            let wide_tiff = fileconv::tiff_write::encode(&wide_pix());
+            let stride = (wide_tiff.len() / 5000).max(1);
+            Fixture {
+                name: "tiff",
+                bytes: wide_tiff,
+                size: (600, 600),
+                stride,
+                mutations: 64,
+                refused: false,
+            }
+        }
+        // The same shape for the two formats whose damage is not a strip table:
+        // a 600 by 600 png has several data chunks and every row filter, and a
+        // 600 by 600 jpeg has many block rows, so both reach code a 17 by 9 file
+        // never touches. A decode of a 600 by 600 picture costs tens of
+        // milliseconds in this build, so every length of a file this size is most
+        // of an hour. Both are swept at about a hundred and fifty lengths, which
+        // the test prints, and the number is the trade rather than a hidden one.
+        7 => {
+            let wide_png = fileconv::png_write::encode(&wide_pix());
+            let stride = (wide_png.len() / 150).max(1);
+            Fixture {
+                name: "png",
+                bytes: wide_png,
+                size: (600, 600),
+                stride,
+                mutations: 64,
+                refused: false,
+            }
+        }
+        8 => {
+            let wide_jpeg = fileconv::jpeg_write::encode_image(&wide_pix(), &Default::default())
+                .expect("a wide jpeg is written");
+            let stride = (wide_jpeg.len() / 150).max(1);
+            Fixture {
+                name: "jpeg",
+                bytes: wide_jpeg,
+                size: (600, 600),
+                stride,
+                mutations: 64,
+                refused: false,
+            }
+        }
+        9 => Fixture {
             name: "icon",
             bytes: std::fs::read(ICON).unwrap_or_else(|e| {
                 panic!("the sweep needs {ICON}, read relative to the crate root, and it did not open: {e}")
@@ -210,7 +231,8 @@ fn corpus() -> Vec<Fixture> {
             mutations: 64,
             refused: false,
         },
-    ]
+        other => panic!("the corpus has no case {other}"),
+    }
 }
 
 /// The number of truncation lengths a case has: 0, stride, 2 stride, ... up to
@@ -309,12 +331,24 @@ fn install_hook() {
 /// changed, and each case is still swept once.
 fn sweep_a_group_of_cases(plan: &[(usize, usize, usize, usize, usize)]) {
     install_hook();
-    let all = corpus();
+    // Only the cases this group sweeps are written. The other groups are other
+    // processes: writing a case here that this process does not read was the
+    // work every group used to do for all ten.
+    let mut written: Vec<(usize, Fixture)> = Vec::new();
+    for (index, ..) in plan {
+        if !written.iter().any(|(i, _)| i == index) {
+            written.push((*index, case(*index)));
+        }
+    }
     // (case, first length, one past the last length, whether it owns the mutations)
     let slices: Vec<(&Fixture, usize, usize, usize, usize)> = plan
         .iter()
         .map(|(case, part, parts, mpart, mparts)| {
-            let f = all.get(*case).unwrap_or_else(|| panic!("the corpus has no case {case}"));
+            let f = written
+                .iter()
+                .find(|(i, _)| i == case)
+                .map(|(_, f)| f)
+                .unwrap_or_else(|| panic!("the corpus has no case {case}"));
             let total = length_count(f);
             let parts = (*parts).max(1);
             let from = total * (*part) / parts;
