@@ -260,7 +260,10 @@ const WARNING_PIN: usize = 0;
 /// one - the negated comparison on a partial order in `src/video.rs` - needed a
 /// line that says NaN out loud rather than a comparison that lets it through.
 /// The pin comes down with the sites, and it may only go down from here.
-pub(crate) const CLIPPY_PIN: usize = 224;
+/// It was 224. This lane fixes five clippy sites in `lawha` (an unsafe argument
+/// it now names, and a constant written with more digits than a `f64` has), so
+/// the pin comes down with them, in the same change.
+pub(crate) const CLIPPY_PIN: usize = 219;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is

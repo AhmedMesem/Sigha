@@ -241,10 +241,22 @@ impl Window {
                 std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".to_string())
             ));
         }
-        Window::from_display(lib, display, title, app_id, size, min)
+        // The display just came back from `wl_display_connect` and was checked
+        // for null above; nothing else in this process holds it, and the window
+        // takes it for the rest of its life.
+        unsafe { Window::from_display(lib, display, title, app_id, size, min) }
     }
 
-    pub fn from_display(
+    /// Build a window on a display the caller already connected.
+    ///
+    /// # Safety
+    ///
+    /// `display` must be a live `wl_display` returned by `wl_display_connect`,
+    /// and must not be disconnected while the window is alive: the window keeps
+    /// the pointer and every request on it goes through it. The function reads
+    /// and dereferences it from the first line, which is why it is `unsafe`
+    /// rather than a function that merely takes a pointer.
+    pub unsafe fn from_display(
         lib: &'static Lib,
         display: *mut Display,
         title: &str,
