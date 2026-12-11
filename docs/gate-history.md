@@ -31,3 +31,12 @@ after it. Twenty rows were invisible that way, in nine files, all of them shippe
 code written above a test module. Found when moving a test module to the end of
 `pixels.rs` made a comparison in `check_pixels` appear as new. `without_test_items`
 blanks the test items and keeps the rest of the file.
+
+## `cargo xtask clippy-sites` reads a log, it does not measure
+
+`clippy-sites` parses a recorded gate log (`target/xtask-gates.log` by default, or
+`--log FILE`) and counts the sites in it. It does not run clippy. A count asked
+for from a tree that had moved on came back as the number from the old log, and
+read like a measurement of the current tree. The measurement is
+`cargo clippy --offline --workspace --all-targets --message-format=json -- --cap-lints warn`
+in a cold target directory, counted by distinct file and line.
