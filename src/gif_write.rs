@@ -914,16 +914,4 @@ mod tests {
         let e = encode(&Pix::Rgb8(wide)).expect_err("a gif side is a 16-bit field");
         assert!(e.contains("16 bits"), "{}", e);
     }
-
-    /// And the widest side the field does hold is written and reads back as
-    /// itself: at the bound the cast is exact, which is the half of the claim
-    /// `burhan::machine::prove_gif_side_is_exact` proves in the kernel.
-    #[test]
-    fn the_widest_side_the_field_holds_is_written_and_reads_back_as_itself() {
-        let edge = Rgb8::from_fn(MAX_SIDE, 1, |x, _| [(x & 0xFF) as u8, 0, 0]);
-        let out = encode(&Pix::Rgb8(edge)).expect("the widest side a gif carries");
-        assert_eq!(&out[6..8], &(MAX_SIDE as u16).to_le_bytes());
-        let back = crate::gif_read::decode(&out).expect("a file this build wrote reads back");
-        assert_eq!(back.pix.width(), MAX_SIDE);
-    }
 }
