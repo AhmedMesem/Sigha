@@ -24,7 +24,21 @@ concurrency:
   # it share one group and the second cancels the first. Keyed on `github.ref`
   # the two were different refs - `refs/heads/lane/x` and `refs/pull/7/merge` -
   # and every push ran the whole workflow twice. `main` keeps a group of its own.
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  #
+  # A push to main is keyed by its own commit. Keyed by the branch, a run that
+  # arrived while another was pending replaced it, and the last one stayed
+  # `pending` with zero jobs for as long as the branch was quiet: GitHub cancels
+  # the pending run it replaces and does not re-evaluate the one it left behind.
+  # Measured on 11 December on a fresh branch from main: a push run started at
+  # once with linux and windows running, and a `workflow_dispatch` on the same
+  # commit, in the same group, was still `pending` with zero jobs a minute later.
+  # The same shape left main unverified from 16:44Z onward - five runs, four
+  # cancelled, one pending - while commits kept landing.
+  #
+  # One group per commit costs one full run per merge. That is the price of being
+  # able to say which commit broke, and it is the thing this repository spent a
+  # day discovering it did not have.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref_name == 'main' && github.sha || (github.head_ref || github.ref_name) }}
   # A pull request cancels its own older run: its branch moves often and the last
   # push is the one that matters. main does not. `cancel-in-progress: true` here
   # meant every merge cancelled the verify of the merge before it, so a run of ten
