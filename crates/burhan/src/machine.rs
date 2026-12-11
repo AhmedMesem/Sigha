@@ -138,7 +138,15 @@ pub fn prove_double_plus_one(bound: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr),
 ///
 /// The `w*h` node needs no budget at all: the largest product the type allows
 /// is 18_446_744_065_119_617_025, which is 8_589_934_590 below u64::MAX.
-fn prove_raster_bytes(per_pixel: u128, budget: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
+///
+/// Public because the two wrappers below are not the only per-pixel widths a
+/// raster can have: a caller with another width passes its own and the budget a
+/// site actually enforces for it. The proof says nothing about whether that
+/// budget is the right one - it closes for any budget at or below `u64::MAX`,
+/// because the third hypothesis is assumed and only `budget <= u64::MAX` is
+/// proved - so a caller whose raster has no byte ceiling in the tree is
+/// supplying a hypothesis nothing establishes.
+pub fn prove_raster_bytes(per_pixel: u128, budget: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
     let (w, h) = (Expr::var("w"), Expr::var("h"));
     let (kw, kh, kb) = (Expr::var("kw"), Expr::var("kh"), Expr::var("kb"));
     let u32max = u32::MAX as u128; // 4_294_967_295
