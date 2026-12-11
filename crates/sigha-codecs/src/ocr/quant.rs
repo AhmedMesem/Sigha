@@ -867,8 +867,6 @@ fn pack_b_q4(blocks: &[Q4Block], bpr: usize, pc: usize, kc: usize, jc: usize, nc
 }
 
 #[allow(clippy::too_many_arguments)]
-
-#[allow(clippy::too_many_arguments)]
 fn pack_b_q4k(blocks: &[Q4KBlock], bpr: usize, pc: usize, kc: usize, jc: usize, nc: usize, nrows: usize, buf: &mut [f32]) {
     let mut tile: BTile = [0.0; 16 * KC];
     let mut o = 0;
