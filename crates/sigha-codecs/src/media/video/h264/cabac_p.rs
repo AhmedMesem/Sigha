@@ -279,11 +279,10 @@ impl<'a> CabacP<'a> {
             if mbx > 0 { self.r.mb_at(mbx - 1, mby) } else { None },
             if mby > 0 { self.r.mb_at(mbx, mby - 1) } else { None },
         ] {
-            if let Some(m) = m {
-                if m.kind.is_some() && m.chroma_pred != 0 {
+            if let Some(m) = m
+                && m.kind.is_some() && m.chroma_pred != 0 {
                     inc += 1;
                 }
-            }
         }
         if self.decision(64 + inc)? == 0 {
             return Ok(0);

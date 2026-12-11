@@ -360,11 +360,10 @@ fn read_script(meta: &mut Meta, body: &[u8]) -> bool {
             },
             // Some muxers state the duration as a string of digits.
             Value::Str(s) => {
-                if key == "duration" {
-                    if let Ok(n) = s.parse::<f64>() {
+                if key == "duration"
+                    && let Ok(n) = s.parse::<f64>() {
                         meta.duration = Some(n);
                     }
-                }
             }
             _ => {}
         }

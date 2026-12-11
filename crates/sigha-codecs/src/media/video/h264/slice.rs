@@ -187,14 +187,13 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
     if slice_type == SliceType::B {
         direct_spatial_mv_pred = r.flag()?;
     }
-    if matches!(slice_type, SliceType::P | SliceType::Sp | SliceType::B) {
-        if r.flag()? {
+    if matches!(slice_type, SliceType::P | SliceType::Sp | SliceType::B)
+        && r.flag()? {
             num_ref_idx_l0 = r.ue()? + 1;
             if slice_type == SliceType::B {
                 num_ref_idx_l1 = r.ue()? + 1;
             }
         }
-    }
     if !slice_type.is_intra() {
         if r.flag()? {
             list_modification = true;

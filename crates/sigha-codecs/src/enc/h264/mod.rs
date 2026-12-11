@@ -186,15 +186,14 @@ impl Encoder {
     }
 
     pub fn encode(&mut self, y: &[u8], u: &[u8], v: &[u8]) -> Result<Picture> {
-        if let Some(total) = self.cfg.total_frames {
-            if self.frames as u64 >= total as u64 {
+        if let Some(total) = self.cfg.total_frames
+            && self.frames as u64 >= total as u64 {
                 return err(format!(
                     "h264 encoder: frame {} is past the {} frames this encode declared; a size budget cannot be met by encoding more frames than it was given",
                     self.frames + 1,
                     total
                 ));
             }
-        }
         self.rate_control_step();
         let (w, h) = (self.cfg.width, self.cfg.height);
         let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
@@ -951,23 +950,21 @@ impl Encoder {
 
         let mut choice = 0u8;
         let mut best = skip.sad;
-        if let Some(p) = &inter {
-            if p.sad < best {
+        if let Some(p) = &inter
+            && p.sad < best {
                 best = p.sad;
                 choice = 1;
             }
-        }
 
         let intra = if best * 2 < self.intra_dc_sad(mb_x, mb_y, src) {
             None
         } else {
             Some(self.plan_intra(mb_x, mb_y, src))
         };
-        if let Some(p) = &intra {
-            if p.sad < best {
+        if let Some(p) = &intra
+            && p.sad < best {
                 choice = 2;
             }
-        }
 
         match choice {
             0 => {

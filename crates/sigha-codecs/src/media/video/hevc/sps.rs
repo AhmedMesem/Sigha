@@ -380,11 +380,10 @@ impl Sps {
         s.max_transform_hierarchy_depth_inter = b.ue()?;
         s.max_transform_hierarchy_depth_intra = b.ue()?;
         s.scaling_list_enabled = b.flag()?;
-        if s.scaling_list_enabled {
-            if b.flag()? {
+        if s.scaling_list_enabled
+            && b.flag()? {
                 parse_scaling_list_data(&mut b)?;
             }
-        }
         s.amp_enabled = b.flag()?;
         s.sao_enabled = b.flag()?;
         s.pcm_enabled = b.flag()?;

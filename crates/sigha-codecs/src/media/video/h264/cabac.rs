@@ -133,11 +133,10 @@ impl<'a> Cabac<'a> {
 
     pub fn log_ctx(&mut self, ctx: &mut Ctx, ctx_idx: usize) -> Result<u32> {
         let bin = self.decision(ctx)?;
-        if let Some(ref mut log) = self.log {
-            if log.len() < 4096 {
+        if let Some(ref mut log) = self.log
+            && log.len() < 4096 {
                 log.push((ctx_idx, ctx.state, ctx.mps, bin, self.offset));
             }
-        }
         Ok(bin)
     }
 

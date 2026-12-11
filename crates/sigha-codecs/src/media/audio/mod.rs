@@ -445,12 +445,11 @@ pub fn open_source(path: &str) -> Result<Box<dyn Source>> {
         // refused by the layer it states rather than handed to the Layer III
         // decoder, which would hunt for its own sync word inside it. A Layer II
         // file is read by read_file, which routes it to the Layer II decoder.
-        if let Some(layer) = mpeg_audio_layer(&head[..n]) {
-            if layer == 1 {
+        if let Some(layer) = mpeg_audio_layer(&head[..n])
+            && layer == 1 {
                 return err("mp3: this file's frames are MPEG audio Layer 1, and this build decodes \
                            Layer III and Layer II; nothing was written");
             }
-        }
         let b = read_file(path)?;
         let frames = b.frames();
         let f2 = stream_int(b.stream.sample_rate, b.stream.channels(), b.stream.source_bits)?.with_total_frames(frames as u64);

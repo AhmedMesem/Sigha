@@ -529,21 +529,19 @@ impl<'a> Walk<'a> {
         };
         for y in 0..2 * n {
             let sy = y0 as isize + y as isize - 1;
-            if sy >= 0 && (sy as usize) < ph {
-                if x0 > 0 {
+            if sy >= 0 && (sy as usize) < ph
+                && x0 > 0 {
                     nb.left[y + 1] = self.sample(x0 - 1, sy as usize, c_idx) as i32;
                     nb.left_available[y + 1] = true;
                 }
-            }
         }
         for x in 0..2 * n {
             let sx = x0 as isize + x as isize - 1;
-            if sx >= 0 && (sx as usize) < pw {
-                if y0 > 0 {
+            if sx >= 0 && (sx as usize) < pw
+                && y0 > 0 {
                     nb.top[x + 1] = self.sample(sx as usize, y0 - 1, c_idx) as i32;
                     nb.top_available[x + 1] = true;
                 }
-            }
         }
         nb.substitute(n, self.cfg.bit_depth);
         let filtered = nb.filter(n, mode, c_idx, self.cfg.bit_depth, self.cfg.flags);

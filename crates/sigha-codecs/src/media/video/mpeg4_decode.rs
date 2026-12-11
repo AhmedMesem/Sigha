@@ -101,13 +101,12 @@ fn read_plain(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     let mut code = 0u32;
     for len in 1..=13u8 {
         code = (code << 1) | b.u(1)?;
-        if len >= 2 {
-            if let Some(mut ev) = lookup(table, code, len) {
+        if len >= 2
+            && let Some(mut ev) = lookup(table, code, len) {
                 let sign = b.u(1)?;
                 if sign == 1 { ev.level = -ev.level; }
                 return Ok(ev);
             }
-        }
     }
     err("mpeg4: no VLC matched in 13 bits, so the coefficient stream is misaligned")
 }
@@ -116,13 +115,12 @@ fn read_event(b: &mut Bits, table: &[(u32, u8, u8, u8, u16)]) -> Result<Ev> {
     let mut code = 0u32;
     for len in 1..=13u8 {
         code = (code << 1) | b.u(1)?;
-        if len >= 2 && len != 7 {
-            if let Some(mut ev) = lookup(table, code, len) {
+        if len >= 2 && len != 7
+            && let Some(mut ev) = lookup(table, code, len) {
                 let sign = b.u(1)?;
                 if sign == 1 { ev.level = -ev.level; }
                 return Ok(ev);
             }
-        }
         if len == 7 {
             if code == 0b0000011 {
                 if b.u(1)? == 0 {
@@ -558,11 +556,10 @@ impl IntraFrame {
                     }
                 }
             }
-            if let (Ok(mbx), Ok(mby)) = (std::env::var("M4V_MBX"), std::env::var("M4V_MBY")) {
-                if mbx.parse::<usize>().ok() == Some(mx) && mby.parse::<usize>().ok() == Some(my) {
+            if let (Ok(mbx), Ok(mby)) = (std::env::var("M4V_MBX"), std::env::var("M4V_MBY"))
+                && mbx.parse::<usize>().ok() == Some(mx) && mby.parse::<usize>().ok() == Some(my) {
                     eprintln!("ourblk n={blk} dc={} qf={:?}", dc_f / scaler, &qf[..]);
                 }
-            }
             coeffs[0] = dc_f;
             for k in 1..64 { coeffs[k] = dequant(qf[k], quant, false, scaler); }
             let mut row = [0i32; 7];

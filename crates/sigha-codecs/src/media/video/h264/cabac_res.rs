@@ -262,16 +262,14 @@ impl<'a> Reader<'a> {
             None
         };
         let mut inc = 0usize;
-        if let Some(v) = left {
-            if v != 255 && v != 2 {
+        if let Some(v) = left
+            && v != 255 && v != 2 {
                 inc += 1;
             }
-        }
-        if let Some(v) = top {
-            if v != 255 && v != 2 {
+        if let Some(v) = top
+            && v != 255 && v != 2 {
                 inc += 1;
             }
-        }
         inc
     }
 
@@ -392,16 +390,14 @@ impl<'a> Reader<'a> {
             _ => (x, y.wrapping_sub(1), 1),
         };
         let mut inc = 0usize;
-        if nx < self.width_mbs && ny < self.height_mbs {
-            if let Some(m) = self.mb_at(nx, ny) {
-                if m.kind.is_some() {
+        if nx < self.width_mbs && ny < self.height_mbs
+            && let Some(m) = self.mb_at(nx, ny)
+                && m.kind.is_some() {
                     let prior = if bit == 0 { decoded != 0 } else { decoded > 1 };
                     if (m.luma_cbp >> bit) & 1 != 0 || prior {
                         inc = 1;
                     }
                 }
-            }
-        }
         inc
     }
 
@@ -411,14 +407,13 @@ impl<'a> Reader<'a> {
             if x > 0 { self.mb_at(x - 1, y) } else { None },
             if y > 0 { self.mb_at(x, y - 1) } else { None },
         ] {
-            if let Some(m) = m {
-                if m.kind.is_some() {
+            if let Some(m) = m
+                && m.kind.is_some() {
                     let hit = if bin == 0 { m.chroma_cbp != 0 } else { m.chroma_cbp == 2 };
                     if hit {
                         inc += 1;
                     }
                 }
-            }
         }
         inc
     }

@@ -57,9 +57,8 @@ fn trak_avcc(trak: &[u8]) -> Option<&[u8]> {
         let child_start = 78usize;
         if body.len() > child_start {
             let kids = &body[child_start..];
-            if ty == b"avc1" || ty == b"avc3" {
-                if let Some(a) = child(kids, b"avcC") { return Some(a); }
-            }
+            if (ty == b"avc1" || ty == b"avc3")
+                && let Some(a) = child(kids, b"avcC") { return Some(a); }
             
             if let Some(a) = child(kids, b"avcC") { return Some(a); }
         }

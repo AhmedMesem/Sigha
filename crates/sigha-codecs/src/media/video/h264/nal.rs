@@ -37,9 +37,8 @@ pub fn split_annex_b(data: &[u8]) -> Vec<Nal<'_>> {
         let end = starts.get(n + 1).map(|&(begin, _)| begin).unwrap_or(data.len());
         let mut stop = end;
         while stop > body && data[stop - 1] == 0 { stop -= 1; }
-        if stop > body {
-            if let Ok(nal) = Nal::from_bytes(&data[body..stop]) { out.push(nal); }
-        }
+        if stop > body
+            && let Ok(nal) = Nal::from_bytes(&data[body..stop]) { out.push(nal); }
     }
     out
 }

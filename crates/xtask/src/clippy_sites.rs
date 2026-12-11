@@ -202,11 +202,10 @@ fn integers(line: &str) -> Vec<u64> {
             cur.clear();
         }
     }
-    if !cur.is_empty() {
-        if let Ok(v) = cur.parse() {
+    if !cur.is_empty()
+        && let Ok(v) = cur.parse() {
             out.push(v);
         }
-    }
     out
 }
 
