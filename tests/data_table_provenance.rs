@@ -180,7 +180,9 @@ fn every_table_names_its_source_and_every_table_is_listed() {
         let path = PathBuf::from(&e.path);
         assert!(
             path.is_file(),
-            "{} is listed in {} and is not in the tree",
+            "{} is listed in {} and is not in the tree. The row describes a file that is \
+             gone, so the fix is to delete that one row: a manifest row is one line, and the \
+             path is its first column",
             e.path,
             MANIFEST
         );
@@ -220,9 +222,9 @@ fn every_table_names_its_source_and_every_table_is_listed() {
     assert!(
         unlisted.is_empty(),
         "these shipped files carry a data table and are not in {}: {:?}. \
-         Add each one with the document or dataset it came from, and say in its \
-         header where the values came from - or, when nobody knows, say that \
-         nobody knows.",
+         Add one row per file, tab separated, as: <path>\\t<table|code>\\t<the document \
+         or dataset the values came from>\\t- . Say in the file's own header where the \
+         values came from - or, when nobody knows, say that nobody knows.",
         MANIFEST,
         unlisted
     );
