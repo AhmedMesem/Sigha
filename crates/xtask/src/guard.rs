@@ -50,13 +50,18 @@ fn write_back(root: &Path, file: &str, original: &str) -> Result<(), String> {
 }
 
 /// Where the bytes of a file are kept between the edit and the way back: under
-/// the cargo target directory, so they are never committed and never mistaken
+/// the tree the run was given, so they are never committed and never mistaken
 /// for a source.
+///
+/// It is resolved from `root` and from nothing else. It used to read
+/// `CARGO_TARGET_DIR` first, so every test in one process recorded into the same
+/// directory whenever that variable was exported, and the guard, mutate and
+/// prove tests each assumed they owned it: under the default parallel harness one
+/// test's `recover_originals` emptied the index another was reading. A test that
+/// is only correct while a variable happens to be unset is not correct, and a
+/// shared target directory says nothing about the tree a run is working on.
 pub fn originals_dir(root: &Path) -> PathBuf {
-    std::env::var("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("target"))
-        .join("xtask-originals")
+    root.join("target").join("xtask-originals")
 }
 
 const INDEX: &str = "index.txt";
@@ -125,6 +130,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch dir");
         dir
+    }
+
+    /// The defect this pins: the originals directory was resolved from
+    /// `CARGO_TARGET_DIR`, so two tests in one process shared one index and the
+    /// first `recover_originals` emptied it under the others. Two roots have to
+    /// resolve to two directories, whatever the environment says.
+    #[test]
+    fn two_roots_get_two_originals_directories() {
+        let a = scratch("distinct-a");
+        let b = scratch("distinct-b");
+        let da = originals_dir(&a);
+        let db = originals_dir(&b);
+        assert_ne!(da, db, "both roots resolve to {}", da.display());
+        assert!(da.starts_with(&a), "{} is not under {}", da.display(), a.display());
+        assert!(db.starts_with(&b), "{} is not under {}", db.display(), b.display());
+    }
+
+    /// The same thing as a run, not as a path: two users of the helper at once
+    /// each get their own bytes back, and neither empties the other's index.
+    #[test]
+    fn two_runs_at_once_do_not_empty_each_other() {
+        let mut joins = Vec::new();
+        for name in ["race-a", "race-b"] {
+            let root = scratch(name);
+            std::fs::write(root.join("a.rs"), "fn a() {}\n").expect("write");
+            joins.push(std::thread::spawn(move || {
+                let dir = originals_dir(&root);
+                record_originals(&root, &dir, &["a.rs".to_string()]).expect("record");
+                std::fs::write(root.join("a.rs"), "fn mutant() {}\n").expect("mutate");
+                let repaired = recover_originals(&root, &dir).expect("recover");
+                (repaired, std::fs::read_to_string(root.join("a.rs")).expect("read"))
+            }));
+        }
+        for join in joins {
+            let (repaired, text) = join.join().expect("thread");
+            assert_eq!(repaired, vec!["a.rs".to_string()]);
+            assert_eq!(text, "fn a() {}\n");
+        }
     }
 
     /// The defect this pins: a run killed between the edit and the put-back left
