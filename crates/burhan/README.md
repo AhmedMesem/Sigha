@@ -10,7 +10,7 @@ Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w
     cargo test --offline
     cargo run --offline --example prove_double
     cargo run --offline --example axioms      # the trusted list and what is derived
-    cargo run --offline --example prove_double
+    cargo run --offline --example definitions # a name is unfolded, then checked
 
 ## Layout
 - src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one): the
@@ -19,11 +19,14 @@ Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w
   what a caller may take without proof
 - src/order.rs   `<=`, derived from its definition: `a <= b` when some `k` makes `a + k = b`
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
+- src/defs.rs    definitions: a checked table of `name | parameters | body`, unfolded before
+  the kernel sees a term. A name is notation, never a rule
 - tests/proofs.rs 6 tests: accepts bound 2^63-1; rejects 2^63, forged numerals, broken chains, missing/wrong/extra-hypothesis certificates, x*x+1
 
 ## Limits
 - Naturals with +, *, <= only. No subtraction, division, signed types, loops or proof search. Proofs are written by hand. `forall` and induction exist; induction is on one named variable at a time, not a general induction schema.
-- Kernel is ~260 lines, reviewed only by its author, not formally verified. Eight rules are trusted (`peano::TRUSTED`), and all eight are definitions or logic: the two equations defining +, the two defining *, `succ_congr`/`succ_lit` for the successor, and `le_intro`/`le_elim`, which define `<=` as `a + k = b` with the witness written down. Not one of them says a fact about +, * or <=. Everything else is a theorem in `peano` and `order`, and `peano::report` rebuilds all of them on every call.
+- Kernel is ~430 lines, reviewed only by its author, not formally verified. Fifteen rules are trusted (`peano::TRUSTED`), and all fifteen are definitions or logic: the two equations defining +, the two defining *, `succ_congr`/`succ_lit`/`succ_inj` for the successor, `le_intro`/`le_elim` defining `<=` as `a + k = b`, and `divmod_intro`/`divmod_eq`/`divmod_lt` and `ceil_intro`/`ceil_up`/`ceil_down`, which write a division and a ceiling as equations. Not one of them says a fact about +, * or <=. Everything else is a theorem in `peano`, `order` and `divmod`, and `peano::report` rebuilds all of them on every call.
+- Definitions are notation and recursion is not supported. `defs::Defs` accepts `name | parameters | body`, refuses a body that mentions its own name or that closes a cycle, and unfolds every application before the kernel sees a term; `mk` refuses a theorem that still names one. A recursive definition would need a termination check and a rule that is not notation, so it is refused rather than accepted and unrolled.
 - `subst` refuses a term that a binder would capture, and `induction` refuses a premise that depends on the induction variable. It refuses; it never renames.
 - Binding to real code is by single-source generics over the `Arith` trait; it does not read arbitrary Rust. Compiler behaviour is assumed to match the u64 reading.
 - Overflow model matches debug-mode panics; release wrapping is not modelled.

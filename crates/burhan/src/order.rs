@@ -23,7 +23,7 @@ pub fn le_refl(a: &Expr) -> Result<Thm, Error> {
 
 /// `0 <= n`, witness `n`.
 pub fn zero_le(n: &Expr) -> Result<Thm, Error> {
-    le_intro(&Expr::lit(0), n, n, &zero_add_ax(n))
+    le_intro(&Expr::lit(0), n, n, &zero_add_ax(n)?)
 }
 
 /// `Lit a <= Lit c` when it is true, witness `c - a`.
@@ -44,7 +44,7 @@ pub fn le_of_eq(t: &Thm) -> Result<Thm, Error> {
     };
     let z = Expr::lit(0);
     let step = chain(&[
-        add_congr(t, &refl(&z))?,          // a + 0 = c + 0
+        add_congr(t, &refl(&z)?)?,          // a + 0 = c + 0
         all_elim(&add_zero()?, c)?,        // c + 0 = c
     ])?;
     le_intro(a, c, &z, &step)
@@ -55,9 +55,9 @@ pub fn add_le_right(t: &Thm, c: &Expr) -> Result<Thm, Error> {
     let (a, b, k) = split(t)?;
     let step = chain(&[
         add_assoc_at(&a, c, &k)?,                    // (a + c) + k = a + (c + k)
-        add_congr(&refl(&a), &add_comm_at(c, &k)?)?, // a + (c + k) = a + (k + c)
+        add_congr(&refl(&a)?, &add_comm_at(c, &k)?)?, // a + (c + k) = a + (k + c)
         sym(&add_assoc_at(&a, &k, c)?)?,             // a + (k + c) = (a + k) + c
-        add_congr(&le_elim(t)?, &refl(c))?,          // (a + k) + c = b + c
+        add_congr(&le_elim(t)?, &refl(c)?)?,          // (a + k) + c = b + c
     ])?;
     le_intro(&(a.clone() + c.clone()), &(b.clone() + c.clone()), &k, &step)
 }
@@ -69,7 +69,7 @@ pub fn mul_le_left(t: &Thm, c: &Expr) -> Result<Thm, Error> {
     let ck = c.clone() * k.clone();
     let step = chain(&[
         sym(&distrib_at(c, &a, &k)?)?,           // c*a + c*k = c * (a + k)
-        mul_congr(&refl(c), &le_elim(t)?)?,      // c * (a + k) = c * b
+        mul_congr(&refl(c)?, &le_elim(t)?)?,      // c * (a + k) = c * b
     ])?;
     le_intro(&(c.clone() * a.clone()), &(c.clone() * b.clone()), &ck, &step)
 }
@@ -93,7 +93,7 @@ pub fn le_congr_left(eq: &Thm, t: &Thm) -> Result<Thm, Error> {
         _ => return Err(Error::Shape("le_congr_left needs an equation")),
     };
     let step = chain(&[
-        add_congr(eq, &refl(&k))?,               // a' + k = a + k
+        add_congr(eq, &refl(&k)?)?,               // a' + k = a + k
         le_elim(t)?,                             // a + k = b
     ])?;
     let _ = a;
@@ -107,7 +107,7 @@ pub fn le_trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
     let sum = k1.clone() + k2.clone();
     let step = chain(&[
         sym(&add_assoc_at(&a, &k1, &k2)?)?,      // a + (k1 + k2) = (a + k1) + k2
-        add_congr(&le_elim(t1)?, &refl(&k2))?,   // (a + k1) + k2 = b + k2
+        add_congr(&le_elim(t1)?, &refl(&k2)?)?,   // (a + k1) + k2 = b + k2
         le_elim(t2)?,                            // b + k2 = c
     ])?;
     le_intro(&a, &c, &sum, &step)
@@ -117,13 +117,13 @@ pub fn le_trans(t1: &Thm, t2: &Thm) -> Result<Thm, Error> {
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
     let (x, y, z) = (Expr::var("x"), Expr::var("y"), Expr::var("z"));
     let (k1, k2) = (Expr::var("k1"), Expr::var("k2"));
-    let h1 = assume(Prop::Le(x.clone(), y.clone(), k1));
-    let h2 = assume(Prop::Le(y.clone(), z.clone(), k2));
+    let h1 = assume(Prop::Le(x.clone(), y.clone(), k1))?;
+    let h2 = assume(Prop::Le(y.clone(), z.clone(), k2))?;
     Ok(vec![
         ("le_refl", le_refl(&x)?),
         ("zero_le", zero_le(&y)?),
         ("lit_le", lit_le(7, 9)?),
-        ("le_of_eq", le_of_eq(&refl(&x))?),
+        ("le_of_eq", le_of_eq(&refl(&x)?)?),
         ("add_le_right", add_le_right(&h1, &Expr::lit(1))?),
         ("mul_le_left", mul_le_left(&h1, &Expr::lit(2))?),
         ("le_trans", le_trans(&h1, &h2)?),
