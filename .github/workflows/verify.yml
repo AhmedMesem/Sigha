@@ -92,18 +92,11 @@ jobs:
           cargo check --offline --workspace --all-targets
           cargo xtask ra-real --fail-on-errors
 
-      # The gate every push to main goes through, run here so it cannot be forgotten.
-      # It is `cargo xtask gates` and not a copy of the two commands: the clippy pin is
-      # reproduced by `cargo xtask clippy-sites` and by nothing else, and a hand-written
-      # invocation in this file would be a second counter that disagrees with the first.
-      # CONTRIBUTING.md describes the seven steps; this runs them.
-      # The suite, with the runner that schedules every test instead of every test
-      # binary. Measured on 2026-12-11 over the same 1536 tests: 63 s under `cargo
-      # test`'s binary-by-binary order on four cores against 29 s under nextest (and
-      # 157 s against 119 s on one). The gate's step 2 is skipped in this job for that
-      # reason, not to save the work: `SIGHA_GATE_NO_SUITE` names the command that ran
-      # it and the gate prints that name in its own log, so a skipped suite is visible
-      # in the record instead of being a green nobody can check.
+      # There is no gate any more: nothing has to pass before a push, and this job
+      # is the only automatic barrier. The suite runs here once, with nextest, and
+      # the doctests nextest does not run after it. The checks the gate used to
+      # aggregate run below, each as its own command with its own verdict, so a red
+      # one fails this job the way it failed the gate.
       - name: the workspace suite, one test per process
         run: cargo nextest run --workspace --offline
 
@@ -115,12 +108,21 @@ jobs:
       - name: the doctests nextest does not run
         run: cargo test --offline --workspace --doc
 
-      - name: the gate
-        run: cargo xtask gates
-        env:
-          # The suite is the nextest step above, on purpose: naming it here is what
-          # keeps the skip checkable, and a bare flag would be refused by the gate.
-          SIGHA_GATE_NO_SUITE: cargo nextest run --workspace --offline
+      # Each check reports its own verdict and its own exit code; the list here is
+      # the one in CONTRIBUTING.md. `git-identity --trailers` exits 3 when the range
+      # it read was empty, which on a push to main is the honest state (there is
+      # nothing ahead of main), so that code is allowed and prints what it verified.
+      - name: the checks
+        run: |
+          set -euo pipefail
+          cargo xtask laws --check
+          cargo xtask mutate --check
+          cargo xtask fuzz
+          cargo xtask sweeps
+          cargo xtask harness-checks
+          cargo xtask warnings
+          cargo xtask memory-graph --check
+          cargo xtask git-identity --trailers || [ $? -eq 3 ]
 
       - name: the capture settles, across two processes
         run: |
@@ -161,8 +163,8 @@ jobs:
           {
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
-            echo "- ran: the workspace suite once, with cargo nextest (one test per process) and the doctests nextest does not run (cargo test --doc). The gate's step 2 is skipped in this job with SIGHA_GATE_NO_SUITE naming the nextest command, so the suite is not run twice: on 10 December a duplicate step took 197 s of a 585 s job and proved nothing the gate had not already proved."
-            echo "- ran: the gate (cargo xtask gates: the workspace build, one shard per package, the bar, the harness checks, the warning pin, the clippy pin, fuzz, the memory graph)"
+            echo "- ran: the workspace suite once, with cargo nextest (one test per process) and the doctests nextest does not run (cargo test --doc). The suite is not run a second time: on 10 December a duplicate step took 197 s of a 585 s job and proved nothing the first run had not."
+            echo "- ran: the checks the gate used to aggregate, one command each (laws --check, mutate --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
             echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"

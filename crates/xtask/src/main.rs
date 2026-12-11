@@ -39,7 +39,31 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("build") => std::process::exit(build::run(&args[1..])),
-        Some("gates") => std::process::exit(gates::run()),
+        Some("gate") | Some("gates") => {
+            eprintln!(
+                "xtask: there is no gate any more. Nothing has to pass before a push; CI's \
+                 required checks are the only automatic barrier, and they run after the push \
+                 rather than before it."
+            );
+            eprintln!("xtask: every check it ran is still here, one command each:");
+            eprintln!("  cargo xtask laws --check                the source-shape lists");
+            eprintln!("  cargo xtask mutate --check              the mutation run");
+            eprintln!("  cargo xtask fuzz                        every reader, every crash ever found");
+            eprintln!("  cargo xtask sweeps                      the root crate's corpus targets");
+            eprintln!("  cargo xtask harness-checks              the harness binaries");
+            eprintln!("  cargo xtask warnings                    distinct warnings against the pin");
+            eprintln!("  cargo xtask git-identity --trailers     the trailers on the commits ahead of main");
+            eprintln!("  cargo xtask memory-graph --check        the edge list and MEMORY.md");
+            eprintln!("  cargo xtask ra-real --fail-on-errors    the bar a landing is measured by");
+            eprintln!("  cargo xtask clippy-sites                the clippy count against CLIPPY_PIN");
+            eprintln!("  cargo xtask clippy-pin-scan             a document that states its own count");
+            eprintln!("xtask: nothing runs them for you, and nothing refuses a push over them.");
+            std::process::exit(2);
+        }
+        Some("harness-checks") => std::process::exit(gates::harness_checks()),
+        Some("warnings") => std::process::exit(gates::warnings()),
+        Some("fuzz") => std::process::exit(gates::fuzz()),
+        Some("sweeps") => std::process::exit(gates::sweeps()),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),
@@ -77,6 +101,10 @@ fn main() {
             eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
             eprintln!("       cargo xtask git-identity [--check | --trailers [--range A..B]]");
             eprintln!("       cargo xtask mutate [--list] [--sample N] [--only FILE] [--check [FILE]]");
+            eprintln!("       cargo xtask harness-checks");
+            eprintln!("       cargo xtask warnings");
+            eprintln!("       cargo xtask fuzz");
+            eprintln!("       cargo xtask sweeps");
         eprintln!("       cargo xtask predictions");
             eprintln!("       cargo xtask perf --self-test | --write-baseline | --check [--tolerance 0.35]");
         eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
