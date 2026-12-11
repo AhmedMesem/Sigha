@@ -20,10 +20,16 @@ fn the_render_rgb_bytes_chain_is_a_proof_the_kernel_checks() {
 /// The chain's third input is the budget the crate enforces. If the constant
 /// moves and the chain does not, this fails: that is the binding, and it is the
 /// reason the chain cannot drift away from the number it is about.
+///
+/// The constant is read from `sigha_limits`, which is the copy the function the
+/// chain is about enforces. It used to be read from `sigha_base::pixels`, a
+/// second copy of the same number that `render_rgb_bytes` does not read: that
+/// left this test green while `sigha_limits::MAX_RENDER_BYTES` moved, so the
+/// test passed for a number the proof was not about.
 #[test]
 fn the_budget_the_chain_names_is_the_one_the_crate_uses() {
     let text = chain("render_rgb_bytes.chain");
-    let n = sigha_base::pixels::MAX_RENDER_BYTES;
+    let n = sigha_limits::MAX_RENDER_BYTES;
     assert!(
         text.contains(&format!("<= {} (kb)", n)),
         "the chain does not name MAX_RENDER_BYTES = {} as its guard",
