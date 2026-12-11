@@ -270,7 +270,6 @@ crates/sigha-formats/src/pdf.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if found.len() > MAX_OBJECTS {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if items.len() > 1_000_000 {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if out.len() > MAX_STREAM {	none: unrecorded
-crates/sigha-formats/src/pdf.rs|cmp|if pdf.entries.len() > MAX_OBJECTS {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|if revisions > MAX_REVISIONS {	none: unrecorded
 crates/sigha-formats/src/pdf.rs|cmp|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: unrecorded
 crates/sigha-formats/src/pdf_cff.rs|checked|let code = u16::from(first).checked_add(k)?;	none: unrecorded
