@@ -2,6 +2,7 @@ mod build;
 mod casts;
 mod clippy_sites;
 mod gates;
+mod fixtures;
 mod graph;
 mod guard;
 mod git_identity;
@@ -132,6 +133,7 @@ fn main() {
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),
         Some("matrix") => std::process::exit(matrix::run(&args[1..])),
+        Some("fixtures") => std::process::exit(fixtures::run(&args[1..])),
         Some("checks-wired") => std::process::exit(wiring::run(&args[1..])),
         Some("prove") => std::process::exit(prove::run(&args[1..])),
         Some("ra-diagnostics") => std::process::exit(ra_diagnostics::run(&args[1..])),

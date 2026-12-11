@@ -3,18 +3,19 @@
 //! The pre-push hook (`tools/hooks/pre-push`) does this where git calls it, but
 //! this sandbox sets `core.hookspath=/dev/null` in `GIT_CONFIG_PARAMETERS`, so
 //! the hook never runs here and a hook is not protection for an agent. This
-//! command is: it runs the same four gates, refuses on any failure, and pushes
+//! command is: it runs the same five gates, refuses on any failure, and pushes
 //! only when they pass - printing the line a `Gates:` trailer cites.
 //!
 //! It is not a wall. `git push` still exists and nobody has to use this. What it
-//! does is make the right path the shorter one: the same four commands, one
+//! does is make the right path the shorter one: the same six commands, one
 //! command, and the line for the trailer printed for you.
 
 use std::process::Command;
 
-pub(crate) const GATES: [&str; 5] = [
+pub(crate) const GATES: [&str; 6] = [
     "laws --check",
     "matrix --check",
+    "fixtures --check",
     "checks-wired --check",
     "warnings",
     // 1 second when the crates are fresh and 36 when the flags changed: the
@@ -79,7 +80,7 @@ pub fn run(args: &[String]) -> i32 {
 
     if gates_only {
         println!(
-            "Gates: laws,matrix,checks-wired,warnings,casts @ {}",
+            "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {}",
             &head[..head.len().min(7)]
         );
         return 0;
@@ -113,7 +114,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     println!(
-        "Gates: laws,matrix,checks-wired,warnings,casts @ {}",
+        "Gates: laws,matrix,fixtures,checks-wired,warnings,casts @ {}",
         &head[..head.len().min(7)]
     );
     0

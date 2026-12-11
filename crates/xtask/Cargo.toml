@@ -11,3 +11,4 @@ publish = false
 
 [dependencies]
 sigha-kinds = { path = "../sigha-kinds" }
+sigha-base = { path = "../sigha-base" }

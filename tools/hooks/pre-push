@@ -6,7 +6,7 @@
 # went in behind a red gate. A gate that runs where the push happens is the last
 # line, so it is not advisory: any gate that fails stops the push.
 #
-# It runs the four gates whose verdict is about the tree as a whole and whose
+# It runs the five gates whose verdict is about the tree as a whole and whose
 # answer is a word, not a number: `laws --check`, `matrix --check`,
 # `checks-wired --check` and `warnings`. `mutate`, `fuzz` and the suite are the
 # runner's job; they are minutes, not seconds, and a push hook that takes ten
@@ -38,6 +38,7 @@ fi
 gates=(
   "laws --check"
   "matrix --check"
+  "fixtures --check"
   "checks-wired --check"
   "warnings"
 )
@@ -58,4 +59,4 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 
-echo "pre-push: laws, matrix, checks-wired, warnings passed on $(git rev-parse HEAD)"
+echo "pre-push: laws, matrix, fixtures, checks-wired, warnings passed on $(git rev-parse HEAD)"

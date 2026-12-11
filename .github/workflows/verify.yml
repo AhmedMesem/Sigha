@@ -198,6 +198,7 @@ jobs:
           set -euo pipefail
           cargo xtask laws --check
           cargo xtask matrix --check
+          cargo xtask fixtures --check
           cargo xtask checks-wired --check
           cargo xtask mutate --check
           cargo xtask fuzz
