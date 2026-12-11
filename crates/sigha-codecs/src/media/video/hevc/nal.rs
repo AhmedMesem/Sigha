@@ -248,7 +248,7 @@ impl<'a> Bits<'a> {
     pub fn se(&mut self) -> Result<i32> {
         let k = self.ue()?;
         if k & 1 == 1 {
-            Ok(((k + 1) / 2) as i32)
+            Ok(k.div_ceil(2) as i32)
         } else {
             Ok(-((k / 2) as i32))
         }

@@ -573,9 +573,9 @@ pub(crate) fn decode_image_with_key(
         }
     }
     let filter = filter_name(stream);
-    if filter.split(',').last() == Some("DCTDecode") {
+    if filter.split(',').next_back() == Some("DCTDecode") {
         
-        if filter.split(',').last() == Some("DCTDecode") {
+        if filter.split(',').next_back() == Some("DCTDecode") {
             
             let jpeg = pdf
                 .decode_stream(stream)

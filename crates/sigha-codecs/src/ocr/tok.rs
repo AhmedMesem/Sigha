@@ -217,15 +217,14 @@ impl Tokenizer {
             match l {
                 's' | 't' | 'm' | 'd' => return Some(i + 2),
                 'r' | 'v' => {
-                    if i + 2 < n && ch[i + 2].to_ascii_lowercase() == 'e' {
+                    if i + 2 < n && ch[i + 2].eq_ignore_ascii_case(&'e') {
                         return Some(i + 3);
                     }
                 }
-                'l' => {
-                    if i + 2 < n && ch[i + 2].to_ascii_lowercase() == 'l' {
+                'l'
+                    if i + 2 < n && ch[i + 2].eq_ignore_ascii_case(&'l') => {
                         return Some(i + 3);
                     }
-                }
                 _ => {}
             }
         }

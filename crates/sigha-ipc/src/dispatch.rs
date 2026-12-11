@@ -938,7 +938,7 @@ mod tests {
         );
         let message = note.get("params").and_then(|p| p.get("message")).and_then(Value::str).unwrap_or("");
         assert!(message.starts_with("step "), "the note says what the cell says: {message}");
-        let answer = run.wire.lines().filter(|line| line.contains("\"id\":11")).next().expect("the answer");
+        let answer = run.wire.lines().find(|line| line.contains("\"id\":11")).expect("the answer");
         assert_eq!(parse_line(answer).get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(false)));
     }
 
@@ -989,7 +989,7 @@ mod tests {
         );
         let run = Run { wire: out.text(), log: String::new(), result };
         assert!(run.result.is_ok());
-        let answer = run.wire.lines().filter(|line| line.contains("\"id\":13")).next().expect("the answer");
+        let answer = run.wire.lines().find(|line| line.contains("\"id\":13")).expect("the answer");
         let response = parse_line(answer);
         assert_eq!(refusal_kind(&response).as_deref(), Some("cancel_too_late"));
         assert_eq!(response.get("result").and_then(|r| r.get("isError")), Some(&Value::Bool(true)));

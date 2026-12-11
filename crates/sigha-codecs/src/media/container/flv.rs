@@ -121,7 +121,7 @@ pub fn audio_label(format: u8) -> &'static str {
         1 => "ADPCM",
         2 => "mp3",
         3 => "PCM, little-endian",
-        4 | 5 | 6 => "Nellymoser",
+        4..=6 => "Nellymoser",
         7 => "G.711 A-law",
         8 => "G.711 mu-law",
         10 => "aac",

@@ -132,9 +132,9 @@ fn first_strong(cls: &[Class], pdi_of: &[Option<usize>], start: usize, end: usiz
         match cls[i] {
             L => return Some(0),
             R | AL => return Some(1),
-            LRI | RLI | FSI => match pdi_of[i] {
-                Some(p) => i = p,
-                None => return None,
+            LRI | RLI | FSI => {
+                let p = pdi_of[i]?;
+                i = p
             },
             _ => {}
         }
@@ -705,7 +705,7 @@ mod tests {
             got,
             vec![
                 (false, "2026".to_string()),
-                (true, format!("\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ")),
+                (true, "\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ".to_string()),
                 (false, ".pdf".to_string()),
             ],
             "the number comes first in a left to right paragraph, and the arabic run keeps its \
@@ -740,7 +740,7 @@ mod tests {
                 (false, "pdf".to_string()),
                 (true, ".".to_string()),
                 (false, "2026".to_string()),
-                (true, format!("\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ")),
+                (true, "\u{0627}\u{0644}\u{0641}\u{0627}\u{062a}\u{0648}\u{0631}\u{0629} ".to_string()),
             ]
         );
     }

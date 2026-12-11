@@ -616,9 +616,7 @@ fn insert_text_edit(model: &mut DocModel, at: Pos, text: &str) -> Res<()> {
         let next = para.runs.iter().find(|r| r.char_start == at.char_off);
         if let Some(next) = next
             && next.style != run.style {
-                return Err(format!(
-                    "the caret is between two runs with different formatting, and Phase 1 does not choose one of them (refused: edit_refusal_cross_run)"
-                ));
+                return Err("the caret is between two runs with different formatting, and Phase 1 does not choose one of them (refused: edit_refusal_cross_run)".to_string());
             }
     }
     let (rs, re) = run_span_in(model, at.para, run.run_index)?;

@@ -751,7 +751,7 @@ mod tests {
         let c = host.render_offscreen(&cmds, 1.0, [0.0, 0.0, 0.0, 1.0]).expect("host offscreen");
         assert_eq!(g.len(), c.len(), "the two frames are different sizes");
         let total = g.len() / 4;
-        let differing = g.chunks_exact(4).zip(c.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        let differing = g.as_chunks::<4>().0.iter().zip(c.chunks_exact(4)).filter(|(a, b)| a != b).count();
         eprintln!("offscreen 64x64, one opaque rect: {differing} of {total} pixels differ from the host");
         assert_eq!(differing, 0, "the device and the host disagree on {differing} of {total} pixels");
     }

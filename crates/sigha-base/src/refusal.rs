@@ -91,7 +91,7 @@ impl Refusal {
         
         if let Some((_, rest)) = low.split_once("language data missing:") {
             let lang = rest
-                .split(|c: char| c == ',' || c == '\n')
+                .split([',', '\n'])
                 .next()
                 .unwrap_or("")
                 .trim()

@@ -793,7 +793,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                     total: 1,
                 }
             }
-            Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
+            Err(e) => Preview::Error(Fail::Unreadable, e.to_string()),
         },
         "txt" | "md" | "html" => match std::fs::read(path)
             .map_err(|e| format!("{path}: {e}"))
@@ -814,7 +814,7 @@ fn load_preview_inner(path: &str, kind: &str) -> Preview {
                     Preview::Text(lines)
                 }
             }
-            Err(e) => Preview::Error(Fail::Unreadable, format!("{e}")),
+            Err(e) => Preview::Error(Fail::Unreadable, e.to_string()),
         },
         
         // The office kinds all go through the reader the converter uses, which
@@ -4556,7 +4556,7 @@ impl Demo {
                 fill_w: true,
                 center: false,
                 children: vec![
-                    self.row_icon(&self.path_of(&r.name).to_string(), &r.name, false, r.accepted),
+                    self.row_icon(self.path_of(&r.name), &r.name, false, r.accepted),
                     boxed(MinBox {
                         w: (body_w - 28.0).max(40.0),
                         h: 20.0,
@@ -4683,7 +4683,7 @@ impl Demo {
                 fill_w: true,
                 center: false,
                 children: vec![
-                    self.row_icon(&self.path_of(name).to_string(), name, false, selected),
+                    self.row_icon(self.path_of(name), name, false, selected),
                     boxed(MinBox {
                         w: name_w,
                         h: 24.0,
@@ -5694,7 +5694,6 @@ impl Demo {
             }
             self.pane_b = Some(path.to_string());
         } else if self.split && self.pane_b.as_deref() == Some(path) {
-            return;
         } else {
             self.open_tab(path);
         }
@@ -7964,7 +7963,7 @@ measured: None,
         });
         
         let _ = pane;
-        return area;
+        area
     }
 
     fn top_page(&self, preview: &Preview, w: f32, pane: usize) -> usize {
@@ -10429,8 +10428,14 @@ measured: None,
         self.hits = h;
         self.frames_rendered += 1;
         self.last_secs = now_secs;
-        return (cmds, uploads);
+        (cmds, uploads)
 
+    }
+}
+
+impl Default for Demo {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

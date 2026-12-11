@@ -84,9 +84,9 @@ impl Ifd {
         
         let count = match at {
             None => count,
-            Some(base) => match d.len().checked_sub(base) {
-                Some(room) => count.min(room / size),
-                None => return None,
+            Some(base) => {
+                let room = d.len().checked_sub(base)?;
+                count.min(room / size)
             },
         };
         let mut out = Vec::with_capacity(count);
@@ -395,7 +395,7 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
             Ok(out)
         }
         32773 => Ok(packbits(chunk, expected)),
-        2 | 3 | 4 => {
+        2..=4 => {
             let (k, align) = match comp {
                 2 => (0, false),
                 3 => {
@@ -456,7 +456,7 @@ fn packbits(src: &[u8], expected: usize) -> Vec<u8> {
 /// compression it applies to the samples, and nothing reversed them, so a file
 /// that set the tag came back with each byte's bits mirrored.
 fn undo_fill_order(raw: &mut [u8], l: &Layout) {
-    if l.fill_order != 2 || l.bits >= 8 || matches!(l.compression, 2 | 3 | 4) {
+    if l.fill_order != 2 || l.bits >= 8 || matches!(l.compression, 2..=4) {
         return;
     }
     for b in raw.iter_mut() {

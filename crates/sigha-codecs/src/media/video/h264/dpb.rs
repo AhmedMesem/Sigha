@@ -167,13 +167,8 @@ impl<T> Dpb<T> {
             .filter(|(_, p)| p.is_short_term())
             .min_by_key(|(_, p)| self.frame_num_wrap(p.frame_num, current_frame_num))
             .map(|(i, _)| i);
-        match oldest {
-            Some(i) => {
-                self.pics.remove(i);
-            }
-            None => {
-                
-            }
+        if let Some(i) = oldest {
+            self.pics.remove(i);
         }
     }
 
@@ -198,14 +193,14 @@ impl<T> Dpb<T> {
     }
 
     pub fn flush(&mut self) -> Vec<Picture<T>> {
-        let mut all: Vec<Picture<T>> = self.pics.drain(..).collect();
+        let mut all: Vec<Picture<T>> = std::mem::take(&mut self.pics);
         all.sort_by_key(|p| p.poc);
         self.released.extend(all.iter().map(|p| p.poc));
         all
     }
 
     fn flush_into_output(&mut self) {
-        let mut all: Vec<Picture<T>> = self.pics.drain(..).collect();
+        let mut all: Vec<Picture<T>> = std::mem::take(&mut self.pics);
         all.sort_by_key(|p| p.poc);
         self.released.extend(all.iter().map(|p| p.poc));
     }

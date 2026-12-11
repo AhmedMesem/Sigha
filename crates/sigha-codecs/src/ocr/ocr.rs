@@ -177,7 +177,7 @@ pub fn run(args: &OcrArgs) -> Result<String, String> {
             }
             let mut ids = Vec::with_capacity(m);
             ids.extend_from_slice(&prefix);
-            ids.extend(std::iter::repeat(pad_id).take(n_img));
+            ids.extend(std::iter::repeat_n(pad_id, n_img));
             ids.extend_from_slice(&suffix);
 
             let mut pos3 = Vec::with_capacity(m);

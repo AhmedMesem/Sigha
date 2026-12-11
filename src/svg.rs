@@ -1286,7 +1286,7 @@ pub fn color(value: &str) -> Option<[f32; 4]> {
     }
     if let Some(rest) = v.strip_prefix("rgb(").or_else(|| v.strip_prefix("rgba(")) {
         let inner = rest.strip_suffix(')')?;
-        let parts: Vec<&str> = inner.split(|c| c == ',' || c == ' ').filter(|s| !s.is_empty()).collect();
+        let parts: Vec<&str> = inner.split([',', ' ']).filter(|s| !s.is_empty()).collect();
         let channel = |s: &str| -> Option<f32> {
             if let Some(p) = s.strip_suffix('%') {
                 return number(p).map(|v| v / 100.0);
@@ -1297,7 +1297,7 @@ pub fn color(value: &str) -> Option<[f32; 4]> {
         let g = channel(parts.get(1).copied()?)?;
         let b = channel(parts.get(2).copied()?)?;
         let a = match parts.get(3) {
-            Some(s) => number(*s)?,
+            Some(s) => number(s)?,
             None => 1.0,
         };
         return Some([r, g, b, a]);

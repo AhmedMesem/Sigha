@@ -161,3 +161,9 @@ impl Picker {
         Some(self.name_of(&g.code).unwrap_or(&g.code).to_string())
     }
 }
+
+impl Default for Picker {
+    fn default() -> Self {
+        Self::new()
+    }
+}

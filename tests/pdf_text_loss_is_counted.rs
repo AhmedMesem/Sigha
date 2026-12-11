@@ -41,9 +41,7 @@ fn one_page_pdf(text: &str, no_character: bool) -> Vec<u8> {
     out.push_str("%PDF-1.4\n");
     out.push_str("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
     out.push_str("2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n");
-    out.push_str(&format!(
-        "3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n"
-    ));
+    out.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>\nendobj\n");
     out.push_str(&format!("4 0 obj\n{font}\nendobj\n"));
     out.push_str(&format!(
         "5 0 obj\n<</Length {}>>\nstream\n{}\nendstream\nendobj\n",

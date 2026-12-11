@@ -179,8 +179,8 @@ impl Subsampling {
     
     pub fn chroma_size(self, w: usize, h: usize) -> (usize, usize) {
         match self {
-            Subsampling::S420 => ((w + 1) / 2, (h + 1) / 2),
-            Subsampling::S422 => ((w + 1) / 2, h),
+            Subsampling::S420 => (w.div_ceil(2), h.div_ceil(2)),
+            Subsampling::S422 => (w.div_ceil(2), h),
             Subsampling::S444 => (w, h),
         }
     }

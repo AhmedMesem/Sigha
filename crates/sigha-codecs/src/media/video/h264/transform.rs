@@ -183,7 +183,7 @@ pub fn scale_dc(values: &mut [i32], q_p: i32, scaling0: i32, shift: u32) {
     let left = shift as i32;
     if q >= left {
         for v in values.iter_mut() {
-            *v = *v * scale << (q - left);
+            *v = (*v * scale) << (q - left);
         }
     } else {
         let down = (left - q) as u32;

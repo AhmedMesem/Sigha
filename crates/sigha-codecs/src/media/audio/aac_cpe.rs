@@ -128,7 +128,7 @@ pub fn write_sce(w: &mut BitWriter, plan: &FramePlan) -> Result<()> {
     let global_gain = plan.bands.iter().take(max_sfb).find(|b| b.book != 0).map(|b| b.sf).unwrap_or(100);
     w.put(global_gain as u32, 8);
     write_ics_info(w, max_sfb);
-    write_channel_rest(w, plan, max_sfb, &bk, global_gain)?;
+    write_channel_rest(w, plan, max_sfb, bk, global_gain)?;
     w.put(7, 3); 
     Ok(())
 }
@@ -143,8 +143,8 @@ pub fn write_cpe(w: &mut BitWriter, left: &FramePlan, right: &FramePlan, ms_used
     for b in 0..max_sfb {
         w.put_bit(*ms_used.get(b).unwrap_or(&false));
     }
-    write_channel(w, left, max_sfb, &bk)?;
-    write_channel(w, right, max_sfb, &bk)?;
+    write_channel(w, left, max_sfb, bk)?;
+    write_channel(w, right, max_sfb, bk)?;
     w.put(7, 3); 
     Ok(())
 }
@@ -167,7 +167,7 @@ impl Menus {
             (0..bands.len())
                 .map(|b| {
                     let x = &spec[bands.edges[b] as usize..bands.edges[b + 1] as usize];
-                    (0..=64).filter_map(|o| plan_band_at_offset(x, o, &bk)).collect()
+                    (0..=64).filter_map(|o| plan_band_at_offset(x, o, bk)).collect()
                 })
                 .collect()
         };

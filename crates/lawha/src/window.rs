@@ -1146,13 +1146,13 @@ impl Shell {
                 dirty_arg = after.map(|a| phys(a, scale, surf_w, surf_h));
             }
         }
-        let frame_stats;
-        match state.gfx.render(&cmds, scale, crate::theme::CLEAR, dirty_arg) {
+        
+        let frame_stats = match state.gfx.render(&cmds, scale, crate::theme::CLEAR, dirty_arg) {
             Ok(fs) => {
                 self.stats.draws += fs.draws;
                 self.stats.quads += fs.quads;
                 self.not_ready_since = None;
-                frame_stats = fs;
+                fs
             }
             Err(RenderFail::NotReady) => {
                 
@@ -1176,7 +1176,7 @@ impl Shell {
                 *quit = true;
                 return;
             }
-        }
+        };
         
         let render_ms = t1.elapsed().as_secs_f32() * 1000.0;
         if let Some((first, last, events, rounds)) = self.input_flight.finish() {
@@ -1588,10 +1588,7 @@ impl Shell {
                     },
                     x,
                     y,
-                    match self.demo.hit_name_at(*x, *y) {
-                        Some(n) => n,
-                        None => "none",
-                    }
+                    self.demo.hit_name_at(*x, *y).unwrap_or("none")
                 );
             }
         self.demo.handle(&ev);

@@ -101,7 +101,7 @@ pub fn dequant(levels: &[i32], n: usize, qp: i32, bit_depth: u32) -> Result<Vec<
         if level == 0 {
             continue;
         }
-        let v = ((level as i64) * 16 * scale << shift) + round;
+        let v = (((level as i64) * 16 * scale) << shift) + round;
         let d = (v >> bd_shift) as i32;
         out[i] = d.clamp(coeff_min(), coeff_max());
     }

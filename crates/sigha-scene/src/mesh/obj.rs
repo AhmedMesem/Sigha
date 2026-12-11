@@ -219,29 +219,6 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
     finish(mesh, report, "OBJ")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const A_LINE_AND_A_FACE: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2\nf 1 2 3\n";
-
-    #[test]
-    fn a_line_element_is_skipped_and_the_face_survives() {
-        let Ok((mesh, report)) = read(A_LINE_AND_A_FACE.as_bytes()) else {
-            assert!(false, "a file with one line element and one face must still read");
-            return;
-        };
-        assert_eq!(mesh.triangles.len(), 1, "the face is kept");
-        assert!(report.has("obj.elements_skipped"), "and the skipped line is announced");
-    }
-
-    #[test]
-    fn a_file_with_no_faces_and_only_lines_is_refused() {
-        let only_lines = "v 0 0 0\nv 1 0 0\nl 1 2\n";
-        assert!(read(only_lines.as_bytes()).is_err(), "there is nothing in it to convert");
-    }
-}
-
 fn sanitize(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c }).collect();
     if t.is_empty() { "part".into() } else { t }
@@ -288,4 +265,27 @@ pub fn write(mesh: &Mesh) -> Result<Written, Error> {
         }
     }
     Ok(Written { bytes: s.into_bytes(), report })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A_LINE_AND_A_FACE: &str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2\nf 1 2 3\n";
+
+    #[test]
+    fn a_line_element_is_skipped_and_the_face_survives() {
+        let Ok((mesh, report)) = read(A_LINE_AND_A_FACE.as_bytes()) else {
+            assert!(false, "a file with one line element and one face must still read");
+            return;
+        };
+        assert_eq!(mesh.triangles.len(), 1, "the face is kept");
+        assert!(report.has("obj.elements_skipped"), "and the skipped line is announced");
+    }
+
+    #[test]
+    fn a_file_with_no_faces_and_only_lines_is_refused() {
+        let only_lines = "v 0 0 0\nv 1 0 0\nl 1 2\n";
+        assert!(read(only_lines.as_bytes()).is_err(), "there is nothing in it to convert");
+    }
 }

@@ -185,7 +185,7 @@ impl Dec {
         buf.extend_from_slice(data);
         self.reservoir.extend_from_slice(data);
         if self.reservoir.len() > 511 { let cut = self.reservoir.len() - 511; self.reservoir.drain(..cut); }
-        if !ok { out.extend(std::iter::repeat(0.0).take(576 * ngr * nch)); return Ok(()); }
+        if !ok { out.extend(std::iter::repeat_n(0.0, 576 * ngr * nch)); return Ok(()); }
 
         let sfb_t = sfb_tables(h.ver_group, h.sr_idx); let sfb = &sfb_t;
         let mut pos = 0usize;
@@ -263,7 +263,7 @@ impl Dec {
             for g in 0..ngr {
                 let (l, r) = (&outg[g][0], &outg[g][1]);
                 let d = &mut dst[g * 1152..g * 1152 + 1152];
-                for (chunk, (a, b)) in d.chunks_exact_mut(2).zip(l.iter().zip(r.iter())) { chunk[0] = *a; chunk[1] = *b; }
+                for (chunk, (a, b)) in d.as_chunks_mut::<2>().0.iter_mut().zip(l.iter().zip(r.iter())) { chunk[0] = *a; chunk[1] = *b; }
             }
         } else {
             for g in 0..ngr { for c in 0..nch { let src = &outg[g][c]; let d = &mut dst[g * 576 * nch..]; for i in 0..576 { d[i * nch + c] = src[i]; } } }
@@ -344,7 +344,7 @@ const POW2_FRAC: [f32; 4] = [1.0, 1.189_207_1, 1.414_213_6, 1.681_792_9];
 fn pow2_q4(k: i32) -> f32 {
     let n = k >> 2;
     let f = (k & 3) as usize;
-    let base = if n >= -126 && n <= 127 { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };
+    let base = if (-126..=127).contains(&n) { f32::from_bits(((n + 127) as u32) << 23) } else if n < -126 { 0.0 } else { f32::INFINITY };
     base * POW2_FRAC[f]
 }
 

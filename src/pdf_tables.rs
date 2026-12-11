@@ -459,7 +459,7 @@ fn best_gutter(strips: &[Vec<(f32, f32)>], lo: f32, hi: f32, need: usize, min_wi
 fn drop_boxes(rules: &[Rule], tol: f32, box_max: f32) -> Vec<Rule> {
     let mut drop = vec![false; rules.len()];
     let closed = |x: f32, lo: f32, hi: f32| {
-        rules.iter().enumerate().any(|(_k, v)| {
+        rules.iter().any(|v| {
             !v.horizontal && (v.at - x).abs() <= tol && v.from <= lo + tol && v.to >= hi - tol
         })
     };
@@ -587,10 +587,7 @@ fn tables_on_page(page: &Page, warnings: &mut Vec<String>) -> Result<Vec<(Sheet,
                 }
             })
             .collect();
-        match build_sheet(&inside, (top, bottom, left, right), &page.runs, tol, median, page.number, warnings)? {
-            Some((sheet, geom)) => found.push((geom.top, geom.left, sheet, geom)),
-            None => {}
-        }
+        if let Some((sheet, geom)) = build_sheet(&inside, (top, bottom, left, right), &page.runs, tol, median, page.number, warnings)? { found.push((geom.top, geom.left, sheet, geom)) }
     }
     join_fragments(&mut found, &rules, tol, page.number, warnings);
     if found.is_empty() && !rules.is_empty() {

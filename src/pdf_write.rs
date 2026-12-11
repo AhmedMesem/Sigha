@@ -2148,7 +2148,7 @@ mod tests {
         // fitted on a line and the two baselines it drew were the Arabic and the
         // Latin baseline of the same line, not two lines.
         let unit = "\u{628}\u{646}\u{62f} \u{627}\u{644}\u{645}\u{62c}\u{645}\u{648}\u{639} {ENGLISH}";
-        let mixed = vec![unit; 6].join(" ");
+        let mixed = [unit; 6].join(" ");
         let doc = doc_of(vec![Block::Para(plain(&mixed))]);
         let (ys, size) = drawn_baselines(&doc, None);
         assert!(

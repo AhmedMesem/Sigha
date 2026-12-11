@@ -62,8 +62,8 @@ struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     fn new(cfg: &'a Config, frame: &'a mut Frame) -> Self {
-        let grid_w = (cfg.width + 3) / 4;
-        let grid_h = (cfg.height + 3) / 4;
+        let grid_w = cfg.width.div_ceil(4);
+        let grid_h = cfg.height.div_ceil(4);
         Walk {
             cfg,
             frame,

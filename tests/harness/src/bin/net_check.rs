@@ -329,7 +329,7 @@ fn local_checks(t: &mut Tally) {
     match fetch(&format!("{base}/nolen"), &Options::default()) {
         Ok(got) => {
             t.is("to close: framing", got.framing, "to close");
-            t.is("to close: body", &String::from_utf8_lossy(&got.bytes).to_string(), "no length here");
+            t.is("to close: body", String::from_utf8_lossy(&got.bytes).as_ref(), "no length here");
         }
         Err(e) => t.yes("to close", false, &e.to_string()),
     }
@@ -337,7 +337,7 @@ fn local_checks(t: &mut Tally) {
     match fetch(&format!("{base}/echo/a b?x=1&y=%2F"), &Options::default()) {
         Ok(got) => t.is(
             "target encoding",
-            &String::from_utf8_lossy(&got.bytes).to_string(),
+            String::from_utf8_lossy(&got.bytes).as_ref(),
             "target=/echo/a%20b?x=1&y=%2F",
         ),
         Err(e) => t.yes("target encoding", false, &e.to_string()),
@@ -346,7 +346,7 @@ fn local_checks(t: &mut Tally) {
     match fetch(&format!("{base}/echo?x=1#frag"), &Options::default()) {
         Ok(got) => t.is(
             "the fragment never crosses the wire",
-            &String::from_utf8_lossy(&got.bytes).to_string(),
+            String::from_utf8_lossy(&got.bytes).as_ref(),
             "target=/echo?x=1",
         ),
         Err(e) => t.yes("the fragment never crosses the wire", false, &e.to_string()),

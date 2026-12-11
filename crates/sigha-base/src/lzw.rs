@@ -67,7 +67,7 @@ pub fn lzw_decode_with(
     let clear = base;
     let eod = base + 1;
     let first = base + 2;
-    let start_width = u32::from(base.trailing_zeros()) + 1;
+    let start_width = base.trailing_zeros() + 1;
     let mut b = Bits { d: data, pos: 0, low_first };
     let mut out: Vec<u8> = Vec::new();
 

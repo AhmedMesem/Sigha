@@ -360,7 +360,7 @@ pub fn unreadable_format(b: &[u8]) -> Option<&'static str> {
     if starts(b"8BPS") {
         return Some("Photoshop document");
     }
-    if b.len() >= 2 && b.get(0) == Some(&0xFF) && b.get(1) == Some(&0x0A) {
+    if b.len() >= 2 && b.first() == Some(&0xFF) && b.get(1) == Some(&0x0A) {
         return Some("JPEG XL");
     }
     if starts(b"MThd") {
@@ -391,7 +391,7 @@ fn looks_like_text(b: &[u8]) -> bool {
     if b.is_empty() {
         return false;
     }
-    if b.iter().any(|c| *c == 0) {
+    if b.contains(&0) {
         return false;
     }
     let odd = b

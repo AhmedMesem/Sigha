@@ -155,8 +155,8 @@ pub(crate) fn run(args: &[String]) -> i32 {
                 if d == 0 {
                     direct.push((from, line));
                 }
-                if !depth.contains_key(&from) {
-                    depth.insert(from, d + 1);
+                if let std::collections::hash_map::Entry::Vacant(e) = depth.entry(from) {
+                    e.insert(d + 1);
                     queue.push((from, d + 1));
                 }
             }
@@ -499,9 +499,9 @@ fn item_decl(line: &str) -> Option<(&'static str, String)> {
         if let Some(rest) = t.strip_prefix("extern ") {
             let rest = rest.trim_start();
             t = match rest.strip_prefix('"') {
-                Some(r) => match r.find('"') {
-                    Some(q) => r[q + 1..].trim_start(),
-                    None => return None,
+                Some(r) => {
+                    let q = r.find('"')?;
+                    r[q + 1..].trim_start()
                 },
                 None => rest,
             };

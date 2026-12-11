@@ -157,19 +157,15 @@ impl Stats {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Default)]
 enum ColourSpace {
+    #[default]
     Gray,
     Rgb,
     Cmyk,
     Other(String),
 }
 
-impl Default for ColourSpace {
-    
-    fn default() -> Self {
-        ColourSpace::Gray
-    }
-}
 
 impl ColourSpace {
     
@@ -791,7 +787,7 @@ fn space_for(doc: &Pdf, name: &str, res: Option<&Resources>, stats: &mut Stats) 
             return alt;
         }
     }
-    match st.dict.get("N").and_then(|o| acc::num(o)) {
+    match st.dict.get("N").and_then(acc::num) {
         Some(n) if n == 1.0 => {
             stats.iccbased_components += 1;
             ColourSpace::Gray
@@ -1135,7 +1131,7 @@ fn paint_shading(
         return false;
     }
     let space = match d.get("ColorSpace") {
-        Some(Obj::Name(n)) => ColourSpace::named(&n),
+        Some(Obj::Name(n)) => ColourSpace::named(n),
         _ => ColourSpace::Other("none".to_string()),
     };
     
@@ -2628,11 +2624,10 @@ impl<'a, 'd> Interp<'a, 'd> {
                                         }
                                     }
                                 }
-                                Tok::Num(v) => {
-                                    if phase == 0.0 {
+                                Tok::Num(v)
+                                    if phase == 0.0 => {
                                         phase = *v;
                                     }
-                                }
                                 _ => {}
                             }
                         }
@@ -3412,7 +3407,7 @@ fn refusal_of(doc: &Pdf, oid: Oid) -> Option<&'static str> {
     let d = &stream.dict;
     let last = match d.get("Filter") {
         Some(Obj::Name(n)) => n.clone(),
-        Some(Obj::Array(a)) => a.iter().filter_map(acc::name_str).map(String::from).last().unwrap_or_default(),
+        Some(Obj::Array(a)) => a.iter().filter_map(acc::name_str).map(String::from).next_back().unwrap_or_default(),
         _ => String::new(),
     };
     image_refusal_reason(&last)

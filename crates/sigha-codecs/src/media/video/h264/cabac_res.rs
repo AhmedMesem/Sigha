@@ -448,8 +448,8 @@ impl<'a> Reader<'a> {
             if m.kind == Some(KIND_SKIP) || m.kind.is_none() {
                 return 0;
             }
-            let v = if comp == 0 { m.mvdx[part.min(15)] } else { m.mvdy[part.min(15)] };
-            v
+            
+            if comp == 0 { m.mvdx[part.min(15)] } else { m.mvdy[part.min(15)] }
         };
         let a = if x > 0 { self.mb_at(x - 1, y).map(pick).unwrap_or(0) } else { 0 };
         let b = if y > 0 { self.mb_at(x, y - 1).map(pick).unwrap_or(0) } else { 0 };

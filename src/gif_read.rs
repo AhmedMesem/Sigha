@@ -41,7 +41,7 @@ fn sub_blocks(d: &[u8], mut at: usize) -> Result<(Vec<u8>, usize), String> {
 
 fn colour_table(d: &[u8], at: usize, size: usize) -> Result<(Vec<[u8; 3]>, usize), String> {
     let table = d.get(at..at + size * 3).ok_or("a colour table is cut short")?;
-    let colours = table.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let colours = table.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
     Ok((colours, at + size * 3))
 }
 
@@ -149,7 +149,7 @@ pub fn decode(d: &[u8]) -> Result<Gif, String> {
     // its first frame: a frame may sit inside it at an offset.
     let hole = transparent.is_some();
     let mut rgba = vec![0u8; width * height * 4];
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let fill = if hole {
             [0, 0, 0, 0]
         } else {
@@ -188,10 +188,10 @@ pub fn decode(d: &[u8]) -> Result<Gif, String> {
         }
     }
 
-    let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+    let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
     let pix = if opaque {
         let mut rgb = Vec::with_capacity(width * height * 3);
-        for p in rgba.chunks_exact(4) {
+        for p in rgba.as_chunks::<4>().0 {
             rgb.extend_from_slice(&p[..3]);
         }
         Pix::Rgb8(Rgb8::from_raw(width as u32, height as u32, rgb).ok_or("the picture is not whole")?)

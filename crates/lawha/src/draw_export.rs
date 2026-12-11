@@ -93,11 +93,11 @@ pub fn text_face() -> Option<&'static TextFace> {
 /// of `text_face` with the lookup passed in, so the fallback can be tested on a
 /// machine that has every font: the search is the whole of it, and a test can
 /// say which slot each lookup answers for.
-fn first_face(mut try_face: impl FnMut(fileconv::font_source::Slot) -> Option<fileconv::font_source::Face>) -> Option<fileconv::font_source::Face> {
+fn first_face(try_face: impl FnMut(fileconv::font_source::Slot) -> Option<fileconv::font_source::Face>) -> Option<fileconv::font_source::Face> {
     use fileconv::font_source::Slot;
     [Slot::Latin, Slot::Mono, Slot::Arabic]
         .into_iter()
-        .find_map(|slot| try_face(slot))
+        .find_map(try_face)
 }
 
 /// The page a drawing exports as, at the width asked for and the drawing's own

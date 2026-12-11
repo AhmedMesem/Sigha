@@ -87,6 +87,12 @@ impl Md5 {
     }
 }
 
+impl Default for Md5 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 
 /// What a container told us that changes what this reader can promise about
 /// the file, without stopping it from reading. The route turns these into the
@@ -111,27 +117,6 @@ pub fn container_notes(skipped: usize, trailing: usize) -> Vec<TrackNote> {
         v.push(TrackNote::TrailingBytes(trailing));
     }
     v
-}
-
-#[cfg(test)]
-mod container_note_tests {
-    use super::*;
-
-    #[test]
-    fn a_container_with_nothing_to_report_has_no_notes() {
-        assert!(container_notes(0, 0).is_empty());
-    }
-
-    #[test]
-    fn what_was_left_out_is_said_before_what_the_end_is_missing() {
-        let notes = container_notes(2, 40);
-        assert_eq!(
-            notes,
-            vec![TrackNote::Skipped(2), TrackNote::TrailingBytes(40)]
-        );
-        assert_eq!(notes[0], TrackNote::Skipped(2));
-        assert_eq!(notes[1], TrackNote::TrailingBytes(40));
-    }
 }
 
 
@@ -160,6 +145,12 @@ impl BitWriter {
     pub fn bit_len(&self) -> usize { self.out.len() * 8 + self.n as usize }
     
     pub fn reset(&mut self) { self.out.clear(); self.acc = 0; self.n = 0; }
+}
+
+impl Default for BitWriter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 const fn crc16_slice_tables() -> [[u16; 256]; 8] {
@@ -204,4 +195,25 @@ pub fn crc16_8(d: &[u8]) -> u16 {
     }
     while i < d.len() { c = (c << 8) ^ CRC16[((c >> 8) as u8 ^ d[i]) as usize]; i += 1; }
     c
+}
+
+#[cfg(test)]
+mod container_note_tests {
+    use super::*;
+
+    #[test]
+    fn a_container_with_nothing_to_report_has_no_notes() {
+        assert!(container_notes(0, 0).is_empty());
+    }
+
+    #[test]
+    fn what_was_left_out_is_said_before_what_the_end_is_missing() {
+        let notes = container_notes(2, 40);
+        assert_eq!(
+            notes,
+            vec![TrackNote::Skipped(2), TrackNote::TrailingBytes(40)]
+        );
+        assert_eq!(notes[0], TrackNote::Skipped(2));
+        assert_eq!(notes[1], TrackNote::TrailingBytes(40));
+    }
 }

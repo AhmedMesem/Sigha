@@ -80,7 +80,7 @@ pub fn encode(p: &Pix) -> Result<Vec<u8>, String> {
             }
             _ => out.extend_from_slice(row),
         }
-        out.extend(std::iter::repeat(0u8).take(pad));
+        out.extend(std::iter::repeat_n(0u8, pad));
     }
     debug_assert_eq!(out.len(), total as usize, "{}x{} at {} bytes per pixel", w, h, bpp);
     Ok(out)

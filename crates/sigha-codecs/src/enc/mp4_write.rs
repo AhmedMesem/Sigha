@@ -239,10 +239,7 @@ impl Mp4Writer {
                 out.extend_from_slice(&self.samples[i].bytes);
             }
         }
-        let audio_part = match audio {
-            None => None,
-            Some(a) => Some((a, &self.audio_samples[..], &audio_offsets[..])),
-        };
+        let audio_part = audio.map(|a| (a, &self.audio_samples[..], &audio_offsets[..]));
         out.extend_from_slice(&moov_box(spec, &self.samples, &video_offsets, audio_part)?);
         Ok(out)
     }
@@ -816,7 +813,7 @@ mod tests {
                 if len < 8 || p + len > cur.len() {
                     break;
                 }
-                if &cur[p + 4..p + 8] == &ty[..] {
+                if cur[p + 4..p + 8] == ty[..] {
                     found = Some(&cur[p + 8..p + len]);
                     break;
                 }

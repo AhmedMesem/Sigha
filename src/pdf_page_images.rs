@@ -63,21 +63,17 @@ pub(crate) fn annotation_placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6
         let Some(ap) = ap else { continue };
         
         let mut forms: Vec<Oid> = Vec::new();
-        match ap.get("N") {
-            Some(Obj::Ref(n, g)) => match pdf.object(*n, *g).ok().flatten() {
-                Some(Obj::Stream(_)) => forms.push((*n, *g)),
-                Some(Obj::Dict(d)) => {
-                    for (_, v) in d.entries() {
-                        if let Obj::Ref(nn, gg) = v {
-                            forms.push((*nn, *gg));
-                        }
+        if let Some(Obj::Ref(n, g)) = ap.get("N") { match pdf.object(*n, *g).ok().flatten() {
+            Some(Obj::Stream(_)) => forms.push((*n, *g)),
+            Some(Obj::Dict(d)) => {
+                for (_, v) in d.entries() {
+                    if let Obj::Ref(nn, gg) = v {
+                        forms.push((*nn, *gg));
                     }
                 }
-                _ => {}
-            },
-            
+            }
             _ => {}
-        }
+        } }
         for id in forms {
             
             if seen.contains(&id) {

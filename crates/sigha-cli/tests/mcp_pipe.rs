@@ -88,7 +88,7 @@ fn initialize(server: &mut Server) -> Value {
     server.read()
 }
 
-fn result<'a>(answer: &'a Value) -> &'a Value {
+fn result(answer: &Value) -> &Value {
     answer.get("result").unwrap_or_else(|| panic!("expected a result, got {answer:?}"))
 }
 

@@ -42,10 +42,10 @@ fn weighted(sample: i32, log2: u32, w: i32, o: i32) -> i32 {
     v.clamp(0, 255)
 }
 
-fn weight_for<'a>(
-    weights: Option<&'a PredWeights>,
+fn weight_for(
+    weights: Option<&PredWeights>,
     idx: u32,
-) -> Result<Option<(&'a PredWeights, &'a Weight)>> {
+) -> Result<Option<(&PredWeights, &Weight)>> {
     let Some(w) = weights else { return Ok(None) };
     match w.l0.get(idx as usize) {
         Some(entry) => Ok(Some((w, entry))),

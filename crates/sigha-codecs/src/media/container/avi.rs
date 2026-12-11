@@ -357,7 +357,7 @@ impl Ctx {
                 }
                 b"idx1" => {
                     let mut entries = Vec::with_capacity(ch.body.len() / 16);
-                    for e in ch.body.chunks_exact(16) {
+                    for e in ch.body.as_chunks::<16>().0 {
                         entries.push((le32(e, 8).unwrap_or(0), le32(e, 4).unwrap_or(0)));
                     }
                     self.index = Some(entries);
@@ -397,11 +397,10 @@ impl Ctx {
                     self.width = le32(ch.body, 32).unwrap_or(0);
                     self.height = le32(ch.body, 36).unwrap_or(0);
                 }
-                b"LIST" => {
-                    if ch.body.starts_with(b"strl") {
+                b"LIST"
+                    if ch.body.starts_with(b"strl") => {
                         self.strl(d, ch.at + 12, ch.at + 8 + ch.body.len())?;
                     }
-                }
                 _ => {}
             }
         }

@@ -117,10 +117,7 @@ mod tests {
     use super::*;
 
     fn dark(index: u8) -> [u8; 3] {
-        match rgb(index, Background::Dark) {
-            Some(c) => c,
-            None => [9, 9, 9],
-        }
+        rgb(index, Background::Dark).unwrap_or([9, 9, 9])
     }
 
     #[test]

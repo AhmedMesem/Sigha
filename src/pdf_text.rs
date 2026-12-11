@@ -691,13 +691,13 @@ fn type3_declared_widths(doc: &Pdf, dict: &Dict) -> Vec<(u32, f32)> {
             other => other.clone(),
         }
     };
-    let procs = match dict.get("CharProcs").map(|o| deref(o)) {
+    let procs = match dict.get("CharProcs").map(&deref) {
         Some(Obj::Dict(d)) => d,
         _ => return out,
     };
     let mut codes: Vec<(String, u32)> = Vec::new();
-    if let Some(Obj::Dict(ed)) = dict.get("Encoding").map(|o| deref(o))
-        && let Some(Obj::Array(arr)) = ed.get("Differences").map(|o| deref(o)) {
+    if let Some(Obj::Dict(ed)) = dict.get("Encoding").map(&deref)
+        && let Some(Obj::Array(arr)) = ed.get("Differences").map(&deref) {
             let mut code = 0u32;
             for t in &arr {
                 let t = deref(t);
@@ -1732,7 +1732,7 @@ fn push_run(out: &mut Vec<Run>, text: &str, tm: [f32; 6], ctm: [f32; 6], size: f
     });
 }
 
-fn split_blocks<'a>(runs: Vec<&'a Run>, depth: u32) -> Vec<Vec<&'a Run>> {
+fn split_blocks(runs: Vec<&Run>, depth: u32) -> Vec<Vec<&Run>> {
     if depth > 6 || runs.len() < 16 {
         return vec![runs];
     }

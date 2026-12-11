@@ -1263,7 +1263,7 @@ mod avi_sound_tests {
         let mp3 = mp3_bytes();
         let mut d = demux_with_mp3_only(&mp3);
         d.streams[0].number = 1;
-        let e = crate::media::container::avi_mux::write(&d).err().expect("refused").to_string();
+        let e = crate::media::container::avi_mux::write(&d).expect_err("refused").to_string();
         assert!(e.contains("position"), "the refusal names the rule: {e}");
     }
 }

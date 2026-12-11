@@ -221,13 +221,13 @@ impl<'a> Cabac<'a> {
     pub fn bypass(&mut self) -> u32 {
         self.bypass_bins += 1;
         self.offset = (self.offset << 1) | self.src.bit();
-        let bin;
-        if self.offset >= self.range {
+        
+        let bin = if self.offset >= self.range {
             self.offset -= self.range;
-            bin = 1;
+            1
         } else {
-            bin = 0;
-        }
+            0
+        };
         self.bins += 1;
         bin
     }

@@ -96,7 +96,7 @@ pub fn read(d: &[u8]) -> Result<Container> {
     }
     let major = &body[0..4];
     let compatible = &body[8..];
-    let names_jxl = major == b"jxl " || compatible.chunks_exact(4).any(|c| c == b"jxl ");
+    let names_jxl = major == b"jxl " || compatible.as_chunks::<4>().0.iter().any(|c| c == b"jxl ");
     if !names_jxl {
         return Err(refuse(refusal::BRAND, "the ftyp box does not name the jxl brand"));
     }

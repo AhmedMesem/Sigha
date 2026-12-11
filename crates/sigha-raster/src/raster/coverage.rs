@@ -819,7 +819,7 @@ mod tests {
         assert_eq!(nz.get(4 * 8 + 4).copied(), Some(255), "nonzero fills the inner loop");
         assert_eq!(eo.get(4 * 8 + 4).copied(), Some(0), "even-odd leaves it empty");
         // (1,1) is inside the outer loop only: both rules fill it.
-        assert_eq!(nz.get(1 * 8 + 1).copied(), Some(255), "nonzero fills the ring");
-        assert_eq!(eo.get(1 * 8 + 1).copied(), Some(255), "even-odd fills the ring");
+        assert_eq!(nz.get(8 + 1).copied(), Some(255), "nonzero fills the ring");
+        assert_eq!(eo.get(8 + 1).copied(), Some(255), "even-odd fills the ring");
     }
 }

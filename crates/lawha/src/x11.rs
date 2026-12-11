@@ -987,13 +987,10 @@ fn decode(p: &[u8; 32], wm_protocols: u32, wm_delete: u32) -> Option<Event> {
         
         EV_CONFIGURE => Event::Configure { width: u16_at(20), height: u16_at(22) },
         
-        EV_CLIENT_MESSAGE => {
-            if u32_at(8) == wm_protocols && u32_at(16) == wm_delete {
+        EV_CLIENT_MESSAGE
+            if u32_at(8) == wm_protocols && u32_at(16) == wm_delete => {
                 Event::Close
-            } else {
-                return None;
             }
-        }
         _ => return None,
     })
 }
