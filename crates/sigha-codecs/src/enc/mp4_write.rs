@@ -242,6 +242,11 @@ impl Mp4Writer {
         }
         let audio_part = audio.map(|a| (a, &self.audio_samples[..], &audio_offsets[..]));
         out.extend_from_slice(&moov_box(spec, &self.samples, &video_offsets, audio_part)?);
+        // Every box states its own size in four bytes and `boxed` is the one
+        // writer of those sizes, so the file's ceiling bounds every box inside
+        // it. One check here is what keeps every one of them true; a box that
+        // is past the field is only possible in a file that is too.
+        Size32::try_from(out.len())?;
         Ok(out)
     }
 }
@@ -269,6 +274,11 @@ impl Mp4Writer {
             out.extend_from_slice(&s.bytes);
         }
         out.extend_from_slice(&moov_box_audio_only(a, &self.audio_samples, &offsets)?);
+        // Every box states its own size in four bytes and `boxed` is the one
+        // writer of those sizes, so the file's ceiling bounds every box inside
+        // it. One check here is what keeps every one of them true; a box that
+        // is past the field is only possible in a file that is too.
+        Size32::try_from(out.len())?;
         Ok(out)
     }
 }
@@ -298,6 +308,10 @@ fn refuse<T>(name: &str, detail: &str) -> Result<T> {
     Err(MediaError(format!("mp4_write: {name} is not written here ({detail})")))
 }
 
+/// A box is its body and a four-byte size. This is the only place that writes
+/// that size, so the check that makes the cast safe is the one on the whole
+/// file: a box inside a file is never larger than the file, and `finish` refuses
+/// a file past `u32::MAX` before it returns. Two assembly points, one ceiling.
 fn boxed(ty: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(body.len() + 8);
     v.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
