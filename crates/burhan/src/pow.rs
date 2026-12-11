@@ -8,6 +8,21 @@
 
 use crate::kernel::*;
 
+/// `Pow(a, S(0), a)`: the first power of a base is the base.
+///
+/// `pow_zero` gives `Pow(a, 0, 1)`, and `pow_succ` needs one more thing: the
+/// product of the value so far with the base. That product is `1 * a`, which is
+/// `a` by `mul_comm` and `mul_one`. No induction: the exponent is one numeral.
+pub fn pow_identity(a: &Expr) -> Result<Thm, Error> {
+    let one = Expr::lit(1);
+    let zero = pow_zero(a)?; // Pow(a, 0, 1)
+    let one_times_a = crate::peano::chain(&[
+        crate::peano::mul_comm_at(&one, a)?, // 1 * a = a * 1
+        crate::divmod::mul_one(a)?,           // a * 1 = a
+    ])?;
+    pow_succ(&zero, &one_times_a)
+}
+
 /// `forall b c c'. (Pow(a, b, c) -> (Pow(a, b, c') -> c = c'))`.
 pub fn pow_unique(a: &Expr) -> Result<Thm, Error> {
     let b = Expr::var("b");

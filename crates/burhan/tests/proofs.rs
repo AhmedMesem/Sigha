@@ -569,3 +569,19 @@ fn a_length_with_a_stated_bound_is_written_whole() {
         "the record's length is no longer written as a u16"
     );
 }
+
+/// The first power of a base is the base: `Pow(a, 1, a)`. `pow_zero` and
+/// `pow_succ` with the product `1 * a`, which is `a` by commutativity and
+/// `mul_one`; the exponent is a numeral, so nothing is inducted.
+#[test]
+fn the_first_power_of_a_base_is_the_base() {
+    use burhan::kernel::*;
+    let a = Expr::var("a");
+    let t = burhan::pow::pow_identity(&a).expect("the kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::Pow(a.clone(), Expr::Succ(Box::new(Expr::lit(0))), a.clone()),
+        "the claim is: a ^ 1 = a"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+}
