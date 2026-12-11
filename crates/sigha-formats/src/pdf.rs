@@ -500,13 +500,15 @@ impl ObjectMap {
     }
 
     fn replace(&mut self, at: usize, entry: Entry) {
-        let number = self.rows[at].0 & NUMBER_MASK;
-        self.rows[at] = row_of(number, entry);
+        if let Some(slot) = self.rows.get_mut(at) {
+            let number = slot.0 & NUMBER_MASK;
+            *slot = row_of(number, entry);
+        }
     }
 
     fn get(&self, number: u32) -> Option<Entry> {
         if let Ok(at) = self.rows.binary_search_by_key(&number, |r| r.0 & NUMBER_MASK) {
-            return Some(entry_of(self.rows[at]));
+            return self.rows.get(at).map(|r| entry_of(*r));
         }
         self.staging
             .iter()
@@ -538,26 +540,29 @@ impl ObjectMap {
             std::mem::swap(&mut self.rows, &mut self.staging);
             return;
         }
-        let staged = std::mem::take(&mut self.staging);
+        let mut staged = std::mem::take(&mut self.staging);
         let mut out: Vec<(u32, u32, u32)> = Vec::with_capacity(self.rows.len() + staged.len());
         let (mut i, mut j) = (0usize, 0usize);
-        while i < self.rows.len() && j < staged.len() {
-            let a = self.rows[i].0 & NUMBER_MASK;
-            let b = staged[j].0 & NUMBER_MASK;
-            if a < b {
-                out.push(self.rows[i]);
+        // `get` rather than `rows[i]`: the indices are in range by the loop's own
+        // condition, and the workspace denies `clippy::indexing_slicing`, so a
+        // walk that says so in the type rather than in an invariant comment is
+        // the one that can be read as safe.
+        while let (Some(a), Some(b)) = (self.rows.get(i), staged.get(j)) {
+            let (an, bn) = (a.0 & NUMBER_MASK, b.0 & NUMBER_MASK);
+            if an < bn {
+                out.push(*a);
                 i += 1;
-            } else if a > b {
-                out.push(staged[j]);
+            } else if an > bn {
+                out.push(*b);
                 j += 1;
             } else {
-                out.push(self.rows[i]);
+                out.push(*a);
                 i += 1;
                 j += 1;
             }
         }
-        out.extend_from_slice(&self.rows[i..]);
-        out.extend_from_slice(&staged[j..]);
+        out.extend(self.rows.drain(i..));
+        out.extend(staged.drain(j..));
         self.rows = out;
     }
 }
