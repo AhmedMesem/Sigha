@@ -53,3 +53,17 @@ fn an_undeclared_node_fails_by_name() {
     assert!(e.contains("undeclared node"), "{}", e);
     assert!(e.contains("(w * h)"), "{}", e);
 }
+
+/// The key names `render_rgb_bytes`. This is the assertion that the chain is
+/// about that function, and not about a term that merely looks like it: without
+/// it, editing the chain's `term:` line to `(w*h)*4` leaves every other test
+/// green and the proof is about nothing the code does.
+#[test]
+fn the_term_the_chain_proves_is_the_term_the_function_computes() {
+    let term = burhan::chain::claim_term(&chain("render_rgb_bytes.chain")).expect("the chain names a term");
+    assert_eq!(
+        term,
+        burhan::machine::render_rgb_bytes(burhan::Expr::var("w"), burhan::Expr::var("h")),
+        "the chain's term is not the term sigha-limits::render_rgb_bytes computes"
+    );
+}
