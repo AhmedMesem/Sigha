@@ -421,6 +421,7 @@ fn warning_measurement(packages: usize) -> Result<(), String> {
 /// the number in the output names where it came from.
 fn warning_step() -> i32 {
     let dir = std::env::temp_dir().join(format!("sigha-warnings-{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
     println!("xtask warnings: measuring in {}", dir.display());
     let out = match std::process::Command::new("cargo")
         .args(["check", "--offline", "--all-targets", "--message-format=json"])
@@ -468,6 +469,25 @@ fn warning_step() -> i32 {
     }
     0
 }
+
+/// Removes a directory when it goes out of scope, whatever path the function
+/// takes out of it: the early returns are the ones a hand-written cleanup misses.
+struct Cleanup(std::path::PathBuf);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The directory `warning_step` built in, removed once the number is out of it.
+///
+/// The directory is a whole `target/` - 0.5 GB on this tree - and it was left
+/// behind every run. Measured on 11 December: seven of them in sixteen minutes
+/// took the machine's temporary filesystem to 96%, and a full disk fails the next
+/// build in a way that reads as a code problem. The path is still printed when
+/// the run starts, because the number in the output should name where it came
+/// from; what changed is that it does not stay there.
 
 /// The fuzz harness can still see a crash.
 ///
