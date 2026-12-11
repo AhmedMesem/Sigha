@@ -96,8 +96,14 @@ pub struct LawResult {
     pub checked: usize,
     pub new: Vec<String>,
     pub dead: Vec<String>,
-    /// Entries that say no test drives them yet.
+    /// Entries that say no test drives them yet: a row somebody looked at and
+    /// recorded as having no witness.
     pub unwitnessed: usize,
+    /// Rows with no second column at all: nobody has looked at them. Counted
+    /// apart from `unwitnessed` on purpose - "examined and found no witness" and
+    /// "never examined" are different facts, and a metric that adds them is the
+    /// same mistake as stamping `none: unrecorded` on a row nobody opened.
+    pub unrecorded: usize,
     /// Entries that say no test can drive them.
     pub untestable: usize,
     /// Entries that say the number is not a limit on input at all.
@@ -1264,6 +1270,7 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     let mut known: HashSet<String> = HashSet::new();
     let mut new: Vec<String> = Vec::new();
     let mut gaps = 0usize;
+    let mut unrecorded = 0usize;
     let mut dead: Vec<String> = Vec::new();
     for line in text.lines() {
         let line = line.trim();
@@ -1281,8 +1288,11 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
             dead.push(reader.clone());
             continue;
         }
-        if status.starts_with("gap:") || status.is_empty() {
+        if status.starts_with("gap:") {
             gaps += 1;
+        }
+        if status.is_empty() {
+            unrecorded += 1;
         }
         let on_path = parts.next().unwrap_or("").trim().to_string();
         match call_site(files, &reader) {
@@ -1322,6 +1332,7 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         new,
         dead,
         unwitnessed: gaps,
+        unrecorded,
         untestable: 0,
         not_a_limit: 0,
         duplicates,
@@ -1817,8 +1828,21 @@ fn unwitnessed(path: &Path) -> usize {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter(|l| {
             let w = l.split('\t').nth(1).unwrap_or("").trim();
-            w.is_empty() || w.starts_with("none:")
+            w.starts_with("none:")
         })
+        .count()
+}
+
+/// The rows nobody has written a second column for. These are not sites without
+/// a witness: they are sites nobody examined, and the difference is the whole
+/// point of the column.
+fn unrecorded(path: &Path) -> usize {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| l.split('\t').nth(1).unwrap_or("").trim().is_empty())
         .count()
 }
 
@@ -1891,8 +1915,16 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let checked = now.len();
     let floor = floor_of(name);
     let below_floor = if checked < floor { Some((floor, checked)) } else { None };
-    let (unwitnessed_n, untestable_n, not_a_limit_n) =
-        (unwitnessed(path), count_status(path, "untestable:"), count_status(path, "not-a-limit:"));
+    let (unwitnessed_n, untestable_n, not_a_limit_n, unrecorded_n) = (
+        unwitnessed(path),
+        count_status(path, "untestable:"),
+        count_status(path, "not-a-limit:"),
+        // Only a list that has a status column can have a row with none. The
+        // four lists that are `file:line` and nothing else have no second column
+        // to leave empty, and counting them here would say every row of every
+        // one of them is unexamined.
+        if name == "limits" { unrecorded(path) } else { 0 },
+    );
     let mut ratchet: Vec<(&'static str, usize, usize)> = Vec::new();
     for (key, n) in [
         ("without a witness", unwitnessed_n),
@@ -1909,6 +1941,7 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         new,
         dead,
         unwitnessed: unwitnessed_n,
+        unrecorded: unrecorded_n,
         untestable: untestable_n,
         not_a_limit: not_a_limit_n,
         duplicates,
@@ -2110,6 +2143,7 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         new,
         dead,
         unwitnessed: sites,
+        unrecorded: 0,
         untestable: 0,
         not_a_limit: 0,
         duplicates,
@@ -2143,6 +2177,12 @@ pub fn report(results: &[LawResult]) -> bool {
             "xtask gates: [5c] {}: {} sites checked, {} not in the list, {} dead entries",
             r.name, r.checked, r.new.len(), r.dead.len()
         );
+        if r.unrecorded > 0 {
+            println!(
+                "xtask gates: [5c] {}: {} rows with no status recorded (nobody has examined them)",
+                r.name, r.unrecorded
+            );
+        }
         for s in &r.new {
             eprintln!("xtask gates: laws: new    {s}");
         }
