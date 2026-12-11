@@ -27,11 +27,7 @@
 # 0 unviable, 0 timed out, 50 s. The number that matters is the 41, and it is not
 # a failure of this step: it is the measurement of what the suite does not drive.
 crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
-crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym < 256 {	none: no test drives it
 crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, 1, limit)?;	none: the literal-byte arm's check is not driven
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#1	none: no test drives the output ceiling, which is the limit that stops a stream from growing
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#2	none: the second call, in the stored-block arm, has no test either
 crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len() > MAX_STREAM {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|decode_stream|if data.len() > MAX_STREAM {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it

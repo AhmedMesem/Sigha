@@ -628,3 +628,128 @@ pub fn flate_decode(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
         },
     }
 }
+
+#[cfg(test)]
+mod limit_tests {
+    //! The ceiling that stops a decompression bomb, stood on at N and N+1.
+    //!
+    //! `check_limit` is called from three places, one for each way a block can
+    //! grow the output: a stored block's length, one literal, and one
+    //! back-reference. A test of the function alone would pass with any of the
+    //! three calls deleted, so each stream here is built by hand and read
+    //! through `inflate_limited`, the way a file reaches it.
+    use super::*;
+
+    /// Deflate packs Huffman codes most significant bit first and the fields
+    /// around them least significant bit first, so this writes one bit at a
+    /// time rather than shifting a word.
+    struct Bits {
+        out: Vec<u8>,
+        bit: u8,
+        at: u32,
+    }
+
+    impl Bits {
+        fn new() -> Bits {
+            Bits { out: Vec::new(), bit: 0, at: 0 }
+        }
+
+        fn bit(&mut self, one: bool) {
+            if one {
+                self.bit |= 1 << self.at;
+            }
+            self.at += 1;
+            if self.at == 8 {
+                self.out.push(self.bit);
+                self.bit = 0;
+                self.at = 0;
+            }
+        }
+
+        /// A plain field: least significant bit first.
+        fn field(&mut self, value: u32, width: u32) {
+            for i in 0..width {
+                self.bit((value >> i) & 1 == 1);
+            }
+        }
+
+        /// A Huffman code: most significant bit first.
+        fn code(&mut self, value: u32, width: u32) {
+            for i in (0..width).rev() {
+                self.bit((value >> i) & 1 == 1);
+            }
+        }
+
+        fn done(mut self) -> Vec<u8> {
+            if self.at > 0 {
+                self.out.push(self.bit);
+            }
+            self.out
+        }
+    }
+
+    /// The first bit of a fixed-Huffman block, and the last: final block, and
+    /// the end-of-block code.
+    fn open_fixed(b: &mut Bits) {
+        b.bit(true);
+        b.field(1, 2);
+    }
+
+    fn close(b: &mut Bits) {
+        b.code(0, 7);
+    }
+
+    fn literal(b: &mut Bits, byte: u8) {
+        b.code(0x30 + u32::from(byte), 8);
+    }
+
+    /// One copy of three bytes from one byte back: the shortest back-reference
+    /// there is, so the block grows the output by three and nothing else.
+    fn copy_three(b: &mut Bits) {
+        b.code(1, 7);
+        b.code(0, 5);
+    }
+
+    #[test]
+    fn a_stored_block_past_the_limit_is_refused() {
+        let mut data: Vec<u8> = vec![0x01, 0x0B, 0x00, 0xF4, 0xFF];
+        data.extend_from_slice(b"hello world");
+        let fits = inflate_limited(&data, Some(11)).expect("eleven bytes at a limit of eleven");
+        assert_eq!(fits, b"hello world");
+        assert!(
+            matches!(inflate_limited(&data, Some(10)), Err(InflateError::TooLarge)),
+            "a stored block of eleven bytes at a limit of ten was not refused"
+        );
+    }
+
+    #[test]
+    fn a_literal_past_the_limit_is_refused() {
+        let mut b = Bits::new();
+        open_fixed(&mut b);
+        literal(&mut b, b'A');
+        close(&mut b);
+        let data = b.done();
+        let fits = inflate_limited(&data, Some(1)).expect("one byte at a limit of one");
+        assert_eq!(fits, b"A");
+        assert!(
+            matches!(inflate_limited(&data, Some(0)), Err(InflateError::TooLarge)),
+            "one literal at a limit of nothing was not refused"
+        );
+    }
+
+    #[test]
+    fn a_back_reference_past_the_limit_is_refused() {
+        let mut b = Bits::new();
+        open_fixed(&mut b);
+        literal(&mut b, b'A');
+        copy_three(&mut b);
+        close(&mut b);
+        let data = b.done();
+        let fits = inflate_limited(&data, Some(4)).expect("four bytes at a limit of four");
+        assert_eq!(fits, b"AAAA");
+        assert!(
+            matches!(inflate_limited(&data, Some(3)), Err(InflateError::TooLarge)),
+            "a copy of three bytes past a limit of three was not refused"
+        );
+    }
+}
