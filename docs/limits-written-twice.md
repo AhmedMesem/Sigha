@@ -10,16 +10,21 @@ and hides the real one.
 Method: every `const NAME: TYPE = <number>` in the tree (838 of them), grouped
 by value and by name, then each group read at its sites.
 
-## A correction that matters more than the inventory
+## A correction, corrected
 
-**`MAX_PIXELS` is one definition, one re-export, not a duplicate.**
-`crates/sigha-base/src/pixels.rs:101` is the number (80,000,000);
-`src/util.rs:752` is `pub use crate::base::pixels::MAX_PIXELS`, not a second
-number; `pixel.rs:83` holds no limit at all. The comment that sends a reader to
-`src/util.rs` for the number is a dead reference, and the two checks in
-`src/webp/lossless.rs:37` and `:72` are two checks against that one constant
-(the whole image, then a sub-image), not two definitions. Nothing here needs
-unifying; `:72`'s message just drops the number that `:37` carries.
+My first pass said `MAX_PIXELS` was one definition and one re-export. That was
+wrong, and the fuzz lane was right: there are **two definitions**, both live,
+both 80,000,000 - `crates/sigha-base/src/pixels.rs:110` and
+`crates/sigha-base/src/pixel.rs:83` - plus `pub use` in `src/util.rs:752`, which
+is not a third number. Each file's own `checked_pixels` compares against its own
+copy, so raising one and not the other lets one path hold 80,000,000 pixels and
+the other 160,000,000. It is now a group in `gates/laws/limits-shared.txt`, and
+the comment in `pixel.rs` that sends a reader to `src/util.rs` for the number is
+a dead reference, because the number is in that same file eight lines above it.
+
+The two checks in `src/webp/lossless.rs:37` and `:72` are still two checks
+against one constant, not two definitions; `:72`'s message just drops the number
+that `:37` carries.
 
 ## (a) Two different values, both paths live, same concept
 
