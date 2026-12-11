@@ -62,9 +62,9 @@ refused.
 | `divmod/monotone` | `remainder_le_divisor`, `quotient_le_dividend` | `divmod.rs:39, divmod.rs:47` | `S(r) <= kd (witness w)`; `(q * 2) <= a (witness r)` | two monotonicities: the remainder against the divisor, the quotient against the dividend |
 | `divmod/total` | `divmod_total` | `divmod.rs:255` | `forall m. forall a. exists w. exists r. exists q. a = q * S(m) + r and r + w = S(m)` | - |
 | `divmod/distinct` | `remainder_under_two` | `divmod.rs:56` | `S(r) <= 2 (witness w)` | the divisor is the literal 2; there is no lemma for a general divisor |
-| `pow/associative` | `pow_associative` | `pow.rs:239` | `forall a. forall m. forall b. forall n. forall c. (a ^ m = b -> (b ^ n = c -> a ^ (m * n) = c))` | - |
-| `pow/monotone` | `pow_monotone` | `pow.rs:355` | `forall j. forall m. forall k. forall n. forall b. forall c. (m <= n (witness k) -> (S(j) ^ m = b -> (S(j) ^ n = c -> exists w. b <= c (witness w))))` | - |
-| `pow/total` | `pow_total` | `pow.rs:461` | `forall a. forall b. exists c. a ^ b = c` | - |
+| `pow/associative` | `pow_associative` | `pow.rs:242` | `forall a. forall m. forall b. forall n. forall c. (a ^ m = b -> (b ^ n = c -> a ^ (m * n) = c))` | - |
+| `pow/monotone` | `pow_monotone` | `pow.rs:358` | `forall j. forall m. forall k. forall n. forall b. forall c. (m <= n (witness k) -> (S(j) ^ m = b -> (S(j) ^ n = c -> exists w. b <= c (witness w))))` | - |
+| `pow/total` | `pow_total` | `pow.rs:464` | `forall a. forall b. exists c. a ^ b = c` | - |
 | `pow/injective` | `pow_unique` | `pow.rs:15` | (no report builds it: no statement to read) | - |
 | `z/identity` | `z_refl` | `z.rs:29` | (no report builds it: no statement to read) | - |
 | `z/transport` | `z_trans`, `z_sym` | `z.rs:74, z.rs:35` | (no report builds it: no statement to read); (no report builds it: no statement to read) | - |
@@ -203,7 +203,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `ff5d4a3f86f8b3c8`: 16 of the 37
+- It does not say a proved cell is checked. Measured on `ee22fb7c07331102`: 16 of the 37
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 5 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on
