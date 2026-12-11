@@ -1356,11 +1356,18 @@ impl<'a> Pdf<'a> {
                         self.truncated.set(self.truncated.get() + 1);
                         break;
                     }
-                    items.push(self.parse_object(lx, depth + 1)?);
-                    sigha_guardmax::note(sigha_guardmax::PDF_ARRAY_ITEMS, items.len() as u64);
-                    if items.len() > 1_000_000 {
+                    // The ceiling is asked before the next item is parsed, not
+                    // after it is pushed. Asked after, the array was built one
+                    // item past its own number, that item was parsed in full -
+                    // a whole subtree, for a nested one - and the instrument
+                    // below reported the length past the limit rather than at
+                    // it. An array of exactly the limit still parses: the `]`
+                    // arm above is reached first.
+                    if items.len() >= 1_000_000 {
                         return Err(Error::Limit { what: "items in one array", limit: 1_000_000 });
                     }
+                    items.push(self.parse_object(lx, depth + 1)?);
+                    sigha_guardmax::note(sigha_guardmax::PDF_ARRAY_ITEMS, items.len() as u64);
                 }
                 Ok(Obj::Array(items))
             }
