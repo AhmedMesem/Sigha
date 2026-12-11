@@ -14,7 +14,20 @@
 //! `(a + f) + d` and `(e + b) + d` out of the two premises, and cancellation
 //! drops the `d`.
 
-use crate::kernel::{add_congr, assume, imp_elim, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
+use crate::kernel::{
+    Error,
+    Expr,
+    Prop,
+    Thm,
+    add_congr,
+    assume,
+    imp_elim,
+    imp_intro,
+    refl,
+    sym,
+    z_elim,
+    z_intro,
+};
 use crate::peano;
 
 /// The four terms of an integer equality.
@@ -90,6 +103,35 @@ pub fn z_add_assoc(a: &Expr, b: &Expr, c: &Expr, d: &Expr, e: &Expr, f: &Expr) -
     ];
     let eq = peano::chain(&steps)?;
     z_intro(&ace, &bdf, &(a.clone() + c_e), &(b.clone() + d_f), &eq)
+}
+
+/// `ZEq(a+c, b+d, e+c, f+d)  |-  ZEq(a, b, e, f)`: an integer cancels out of a
+/// sum.
+///
+/// The hypothesis is `(a+c) + (f+d) = (e+c) + (b+d)`, and `add4_at` interchanges
+/// each side into the shape `(a+f) + (c+d)`, which is the shape `add_cancel_at`
+/// needs. Dropping the `c+d` leaves `a + f = e + b`, which is `ZEq(a, b, e, f)`.
+pub fn z_cancel_right(
+    a: &Expr,
+    b: &Expr,
+    c: &Expr,
+    d: &Expr,
+    e: &Expr,
+    f: &Expr,
+) -> Result<Thm, Error> {
+    let (ac, bd) = (a.clone() + c.clone(), b.clone() + d.clone());
+    let (ec, fd) = (e.clone() + c.clone(), f.clone() + d.clone());
+    let hyp = Prop::ZEq(ac, bd, ec, fd);
+    let h = assume(hyp.clone())?;
+    let eq = z_elim(&h)?; // (a+c)+(f+d) = (e+c)+(b+d)
+    let left = peano::add4_at(a, c, f, d)?; // (a+c)+(f+d) = (a+f)+(c+d)
+    let right = peano::add4_at(e, c, b, d)?; // (e+c)+(b+d) = (e+b)+(c+d)
+    let to = peano::chain(&[sym(&left)?, eq, right])?; // (a+f)+(c+d) = (e+b)+(c+d)
+    let (af, eb, cd) = (a.clone() + f.clone(), e.clone() + b.clone(), c.clone() + d.clone());
+    let cancel = peano::add_cancel_at(&af, &eb, &cd)?;
+    let wanted = imp_elim(&cancel, &to)?; // a + f = e + b
+    let z = z_intro(a, b, e, f, &wanted)?;
+    imp_intro(&hyp, &z)
 }
 
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give
