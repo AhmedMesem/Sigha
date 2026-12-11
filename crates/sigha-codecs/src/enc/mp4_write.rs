@@ -646,7 +646,7 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
 
     let mut stsd = Vec::new();
     stsd.extend_from_slice(&1u32.to_be_bytes()); 
-    stsd.extend_from_slice(&mp4a_entry(a));
+    stsd.extend_from_slice(&mp4a_entry(a)?);
     b.extend_from_slice(&full_box(b"stsd", 0, 0, &stsd));
 
     let mut runs: Vec<(u32, u32)> = Vec::new();
@@ -693,7 +693,7 @@ fn audio_stbl_box(a: &AudioSpec, samples: &[AudioSample], offsets: &[u64]) -> Re
     Ok(b)
 }
 
-fn mp4a_entry(a: &AudioSpec) -> Vec<u8> {
+fn mp4a_entry(a: &AudioSpec) -> Result<Vec<u8>> {
     let mut e = Vec::new();
     e.extend_from_slice(&[0u8; 6]); 
     e.extend_from_slice(&1u16.to_be_bytes()); 
@@ -705,15 +705,15 @@ fn mp4a_entry(a: &AudioSpec) -> Vec<u8> {
     e.extend_from_slice(&0u16.to_be_bytes()); 
     e.extend_from_slice(&0u16.to_be_bytes()); 
     e.extend_from_slice(&(a.sample_rate << 16).to_be_bytes()); 
-    e.extend_from_slice(&esds_box(a));
-    boxed(b"mp4a", &e)
+    e.extend_from_slice(&esds_box(a)?);
+    Ok(boxed(b"mp4a", &e))
 }
 
-fn esds_box(a: &AudioSpec) -> Vec<u8> {
+fn esds_box(a: &AudioSpec) -> Result<Vec<u8>> {
     
     let mut dsi = Vec::new();
     dsi.push(0x05);
-    push_desc_len(&mut dsi, a.asc.len());
+    push_desc_len(&mut dsi, a.asc.len())?;
     dsi.extend_from_slice(&a.asc);
 
     let mut dcd = Vec::new();
@@ -728,19 +728,36 @@ fn esds_box(a: &AudioSpec) -> Vec<u8> {
     es.extend_from_slice(&0u16.to_be_bytes()); 
     es.push(0); 
     es.push(0x04);
-    push_desc_len(&mut es, dcd.len());
+    push_desc_len(&mut es, dcd.len())?;
     es.extend_from_slice(&dcd);
     
     es.extend_from_slice(&[0x06, 0x01, 0x02]);
 
     let mut b = Vec::new();
     b.push(0x03); 
-    push_desc_len(&mut b, es.len());
+    push_desc_len(&mut b, es.len())?;
     b.extend_from_slice(&es);
-    full_box(b"esds", 0, 0, &b)
+    Ok(full_box(b"esds", 0, 0, &b))
 }
 
-fn push_desc_len(out: &mut Vec<u8>, len: usize) {
+/// The most a descriptor length can say: four base-128 digits, seven bits each.
+///
+/// The format's own limit, not ours. A wider encoding would produce a file no
+/// conforming reader parses, so a length that does not fit is refused here and
+/// the caller decides what to do with the refusal.
+pub(crate) const MAX_DESC_LEN: usize = (1 << 28) - 1;
+
+fn push_desc_len(out: &mut Vec<u8>, len: usize) -> Result<()> {
+    if len > MAX_DESC_LEN {
+        return refuse(
+            "a descriptor length",
+            &format!(
+                "{len} bytes does not fit the four base-128 digits an MPEG-4 descriptor length has, \
+                 which carry at most {MAX_DESC_LEN}; the digits would drop every bit above the \
+                 twenty-eighth and a reader would reassemble a different number"
+            ),
+        );
+    }
     if len < 0x80 {
         out.push(len as u8);
     } else {
@@ -751,6 +768,7 @@ fn push_desc_len(out: &mut Vec<u8>, len: usize) {
             (len & 0x7f) as u8,
         ]);
     }
+    Ok(())
 }
 
 fn avc1_entry(spec: &VideoSpec) -> Vec<u8> {
@@ -876,16 +894,16 @@ mod tests {
 
 #[cfg(test)]
 mod desc_len_tests {
-    //! The descriptor length the writer emits and the length the reader gets
-    //! back are the same number only below 2^28.
+    //! A descriptor length the four base-128 digits cannot carry is refused, not
+    //! written as a different number.
     //!
-    //! `push_desc_len` writes four base-128 digits and masks each one with
-    //! `& 0x7f`, so every bit above the twenty-eighth is dropped rather than
-    //! refused. The reader, `mp4::descriptor`, reassembles with
-    //! `(len << 7) | (b & 0x7f)`, which cannot recover what was never written.
+    //! `push_desc_len` used to mask each digit with `& 0x7f`, so every bit above
+    //! the twenty-eighth was dropped and `mp4::descriptor` reassembled a
+    //! different number with no error on either side: 2^28 came back as 0, which
+    //! leaves an empty descriptor and moves the parse on by nothing.
 
-    use super::push_desc_len;
-    use crate::media::container::mp4::{descriptor, esds};
+    use super::{MAX_DESC_LEN, push_desc_len};
+    use crate::media::container::mp4::descriptor;
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
@@ -894,11 +912,11 @@ mod desc_len_tests {
     /// The digits the writer emits for `len`, and the number the reader
     /// reassembles out of them.
     ///
-    /// The parent's end is `usize::MAX` on purpose: this is about the number
-    /// the reader reassembles, not about whether a body that size is present.
+    /// The parent's end is `usize::MAX` on purpose: this is about the number the
+    /// reader reassembles, not about whether a body that size is present.
     fn round_trip(len: usize) -> (Vec<u8>, usize) {
         let mut v = vec![0x03];
-        push_desc_len(&mut v, len);
+        push_desc_len(&mut v, len).expect("a length the four digits can carry is written");
         let digits = v[1..].to_vec();
         let (tag, start, stop) =
             descriptor(&v, 0, usize::MAX).expect("the reader reads the digits the writer wrote");
@@ -906,44 +924,34 @@ mod desc_len_tests {
         (digits, stop - start)
     }
 
-    /// A whole esds box whose ES_Descriptor length is the digits the writer
-    /// emits for `len`, so the public reader can be asked what it makes of it.
-    fn esds_with_len(len: usize) -> Vec<u8> {
-        let mut es = Vec::new();
-        es.push(0x03);
-        push_desc_len(&mut es, len);
-        es.extend_from_slice(&[0x00, 0x01, 0x00]); // ES_ID, flags
-        es.extend_from_slice(&[0x04, 0x0d]); // DecoderConfigDescriptor, 13 bytes
-        es.extend_from_slice(&[0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        es.extend_from_slice(&[0x05, 0x02, 0x12, 0x10]); // DecoderSpecificInfo
-
-        let mut box_body = vec![0u8; 4]; // version + flags
-        box_body.extend_from_slice(&es);
-        let mut out = vec![0u8; 16]; // the entry: what `esds` skips before scanning
-        out.extend_from_slice(&((box_body.len() + 8) as u32).to_be_bytes());
-        out.extend_from_slice(b"esds");
-        out.extend_from_slice(&box_body);
-        out
+    #[test]
+    fn a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated() {
+        for (wrote, what) in [(1usize << 28, "2^28"), ((1usize << 28) + 1, "2^28 + 1")] {
+            let mut v = vec![0x03];
+            match push_desc_len(&mut v, wrote) {
+                Ok(()) => panic!(
+                    "{what}: wrote {wrote} into the digits {} instead of refusing a length the four digits cannot carry",
+                    hex(&v[1..])
+                ),
+                Err(e) => {
+                    println!("{what}: refused: {}", e.0);
+                    assert!(
+                        e.0.contains(&wrote.to_string()) && e.0.contains(&MAX_DESC_LEN.to_string()),
+                        "the refusal has to name the length it was given and the most it can carry; it said {}",
+                        e.0
+                    );
+                }
+            }
+            assert_eq!(v, vec![0x03], "a refused length writes no digits at all");
+        }
     }
 
     #[test]
-    fn a_descriptor_length_past_twenty_eight_bits_comes_back_as_a_different_number() {
-        let cases = [(1usize << 28, "2^28"), ((1usize << 28) + 1, "2^28 + 1")];
-        // Every case is printed before any of them is asserted, so the run that
-        // goes red still shows what each length came back as.
-        let mut got = Vec::new();
-        for (wrote, what) in cases {
-            let (digits, read) = round_trip(wrote);
-            println!("{what}: wrote {wrote}, digits {}, read back {read}", hex(&digits));
-            got.push((wrote, read, digits, what));
-        }
-        for (wrote, read, digits, what) in got {
-            assert_eq!(
-                read, wrote,
-                "{what}: wrote {wrote} and the reader read back {read} from the digits {}",
-                hex(&digits)
-            );
-        }
+    fn the_last_length_the_four_digits_carry_still_round_trips() {
+        let wrote = MAX_DESC_LEN;
+        let (digits, read) = round_trip(wrote);
+        println!("2^28 - 1: wrote {wrote}, digits {}, read back {read}", hex(&digits));
+        assert_eq!(read, wrote, "the boundary from the side that has to keep working");
     }
 
     #[test]
@@ -952,20 +960,6 @@ mod desc_len_tests {
             let (digits, read) = round_trip(wrote);
             println!("control: wrote {wrote}, digits {}, read back {read}", hex(&digits));
             assert_eq!(read, wrote, "wrote {wrote}, read back {read} from {}", hex(&digits));
-        }
-    }
-
-    #[test]
-    fn what_the_public_reader_makes_of_the_truncated_box() {
-        for wrote in [0x80usize, 1usize << 28, (1usize << 28) + 5] {
-            let made = esds_with_len(wrote);
-            match esds(&made, 0) {
-                Ok((oti, dsi)) => println!(
-                    "wrote {wrote}: the reader accepted the box, object type {oti:#04x}, {} byte(s) of DecoderSpecificInfo",
-                    dsi.len()
-                ),
-                Err(e) => println!("wrote {wrote}: the reader refused it: {}", e.0),
-            }
         }
     }
 }
