@@ -810,3 +810,34 @@ mod cell_ref_tests {
         assert_eq!(cell_ref("AA10"), Some((9, 26)));
     }
 }
+
+#[cfg(test)]
+mod date_text_tests {
+    //! The one carry in `date_text`: a fraction of a day that rounds up to a
+    //! whole day belongs to the next day, not to 24:00:00 of this one.
+    use super::*;
+
+    fn date(serial: f64) -> Option<String> {
+        let mut w: Vec<String> = Vec::new();
+        date_text(serial, DateKind { date: true, time: false }, false, "sheet", &mut w)
+    }
+
+    fn time(serial: f64) -> Option<String> {
+        let mut w: Vec<String> = Vec::new();
+        date_text(serial, DateKind { date: false, time: true }, false, "sheet", &mut w)
+    }
+
+    #[test]
+    fn a_fraction_that_rounds_to_a_whole_day_carries_into_the_next_one() {
+        // 45,000.9999999 is 86,399.99 seconds into its day, which rounds to
+        // 86,400: the seconds of the next day, at the date of this one.
+        let carried = date(45_000.999_999_9);
+        let whole = date(45_001.0);
+        assert_eq!(carried, whole, "a fraction that rounds to a whole day did not carry");
+        let clocked = time(45_000.999_999_9);
+        assert_eq!(clocked.as_deref(), Some("00:00:00"), "the carried clock reads {clocked:?}");
+        // One second short of the rounding stays where it is.
+        let short = time(45_000.999_988);
+        assert_eq!(short.as_deref(), Some("23:59:59"), "a second short reads {short:?}");
+    }
+}
