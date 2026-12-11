@@ -2066,3 +2066,115 @@ mod run_length_tests {
         assert_eq!(got, want);
     }
 }
+
+#[cfg(test)]
+mod guard_boundary_tests {
+    // A test fails by assertion, so an expect that carries a message is allowed
+    // here.
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    /// A document whose object 4 is `n` arrays wrapped around one number, so
+    /// the value at the bottom of the nest is parsed at depth `n`.
+    fn nested_pdf(n: usize) -> Vec<u8> {
+        let body = format!("{}1{}", "[".repeat(n), "]".repeat(n));
+        let objects: [&str; 4] = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            &body,
+        ];
+        let mut out = String::from("%PDF-1.7\n");
+        let mut offsets: Vec<usize> = Vec::new();
+        for (i, obj) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.push_str(&format!("{} 0 obj\n{obj}\nendobj\n", i + 1));
+        }
+        let xref_at = out.len();
+        out.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+        for off in &offsets {
+            out.push_str(&format!("{off:010} 00000 n \n"));
+        }
+        out.push_str(&format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n",
+            objects.len() + 1
+        ));
+        out.into_bytes()
+    }
+
+    /// A document carrying `n` cross-reference sections, each pointing back at
+    /// the one before it, which is how a file with `n` revisions is written.
+    fn revised_pdf(n: usize) -> Vec<u8> {
+        let mut out = String::from("%PDF-1.7\n");
+        let first = out.len();
+        out.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        let second = out.len();
+        out.push_str("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+        let third = out.len();
+        out.push_str("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n");
+        let mut prev: Option<usize> = None;
+        for _ in 0..n {
+            let at = out.len();
+            out.push_str(&format!(
+                "xref\n0 4\n0000000000 65535 f \n{first:010} 00000 n \n{second:010} 00000 n \n{third:010} 00000 n \ntrailer\n"
+            ));
+            match prev {
+                Some(p) => out.push_str(&format!("<< /Size 4 /Root 1 0 R /Prev {p} >>\n")),
+                None => out.push_str("<< /Size 4 /Root 1 0 R >>\n"),
+            }
+            prev = Some(at);
+        }
+        out.push_str(&format!("startxref\n{}\n%%EOF\n", prev.unwrap_or(0)));
+        out.into_bytes()
+    }
+
+    #[test]
+    fn a_value_at_the_depth_ceiling_is_read_and_one_past_it_is_refused() {
+        let at_bytes = nested_pdf(MAX_DEPTH);
+        let at = Pdf::open(&at_bytes).expect("a document at the depth ceiling");
+        let value = at.object(4, 0).expect("a value nested exactly at the ceiling");
+        assert!(value.is_some(), "the nested value was not read at all");
+        let past_bytes = nested_pdf(MAX_DEPTH + 1);
+        let past = Pdf::open(&past_bytes).expect("the file still opens");
+        let refused = past.object(4, 0);
+        assert!(
+            matches!(&refused, Err(Error::Pdf(why)) if why.contains("nested too deeply")),
+            "a value one level past the ceiling was not refused: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_with_the_most_revisions_is_followed_and_one_more_is_cut() {
+        let all_bytes = revised_pdf(MAX_REVISIONS);
+        let all = Pdf::open(&all_bytes).expect("a file at the revision ceiling");
+        assert!(
+            !all.warnings.iter().any(|w| w.contains("more revisions")),
+            "a file with exactly the ceiling of revisions was cut: {:?}",
+            all.warnings
+        );
+        let cut_bytes = revised_pdf(MAX_REVISIONS + 1);
+        let cut = Pdf::open(&cut_bytes).expect("the file still opens");
+        assert!(
+            cut.warnings.iter().any(|w| w.contains("more revisions")),
+            "a file one revision past the ceiling was followed to the end: {:?}",
+            cut.warnings
+        );
+    }
+
+    #[test]
+    fn a_decoded_stream_at_the_ceiling_is_read_and_one_byte_past_it_is_refused() {
+        let at = Stream { dict: Dict(Vec::new()), raw: vec![0u8; MAX_STREAM] };
+        let doc_bytes = nested_pdf(1);
+        let doc = Pdf::open(&doc_bytes).expect("a document to hold the stream");
+        let fits = doc.decode_stream(&at).expect("a stream exactly at the ceiling");
+        assert_eq!(fits.len(), MAX_STREAM);
+        let past = Stream { dict: Dict(Vec::new()), raw: vec![0u8; MAX_STREAM + 1] };
+        assert!(
+            matches!(
+                doc.decode_stream(&past),
+                Err(Error::Limit { what: "bytes in a decoded stream", limit }) if limit == MAX_STREAM as u64
+            ),
+            "a stream one byte past the ceiling was not refused with the ceiling named"
+        );
+    }
+}
