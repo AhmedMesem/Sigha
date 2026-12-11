@@ -924,6 +924,12 @@ fn render(
     out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
     out.push("3: nothing uses it yet.".into());
     out.push(String::new());
+    out.push("**Every note here is an estimate, not a measurement.** Each one was written by reading".into());
+    out.push("the rules that exist, and the proof is the measurement. Three cells said a lemma was".into());
+    out.push("missing and the proof found it was not: `le/cancellation` needed no new lemma,".into());
+    out.push("`le/distinct` needed no `zero_sum_at`, and `z/total` was not a proof at all. Read a note".into());
+    out.push("as \"where to start looking\", never as a size.".into());
+    out.push(String::new());
     out.push("| risk | cell | what it would take |".into());
     out.push("| --- | --- | --- |".into());
     let mut sorted: Vec<&Cell> = unwritten.clone();

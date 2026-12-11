@@ -11,6 +11,9 @@
 # risk: 1 (a number in the program rests on it), 2 (it blocks another proof),
 #       3 (nothing uses it yet). '-' for a cell that is not unwritten.
 # note: why, in one line. '-' when there is nothing to say.
+# estimate: every note and risk here is an estimate written by reading the rules, not
+#        a measurement. The proof is the measurement. Three cells said a lemma was
+#        missing and did not need one (`le/cancellation`, `le/distinct`, `z/total`).
 # shape: for an `undefined` cell, which category error it is - `order` (the law needs
 #        an order the row has none of), `operation` (the law needs an operation and the
 #        row is a relation), `second-operation` (the law needs a second operation).
@@ -47,7 +50,7 @@ le	identity	proved	theorem le_refl order.rs:19; theorem zero_le order.rs:25	-	-	
 le	cancellation	unwritten	-	3	a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma	-
 le	monotone	proved	theorem le_trans order.rs:104	-	-	-
 le	total	proved	theorem le_total total.rs:119; test crates/burhan/tests/total.rs::every_two_naturals_are_comparable	-	-	-
-le	distinct	unwritten	-	1	le_antisym: needs `zero_sum_at` (`k + j = 0 |- k = 0`), an induction on k whose step is `succ_ne_zero`; then three steps from `add_cancel_at`	-
+le	distinct	unwritten	-	1	le_antisym: `add_cancel_at` on the two witness equations gives `k + j = 0`, and the step from there needs no new lemma - this line said `zero_sum_at` and the proof found otherwise	-
 le	injective	undefined	-	-	injectivity is a property of a function; `Le(a, b, k)` is a relation with a witness	operation
 le	transport	proved	theorem le_congr_left order.rs:89; theorem le_congr_right order.rs:78	-	-	-
 divmod	commutative	undefined	-	-	`DivMod(a, k, q, r, w)` is a 5-ary relation whose two naturals have different roles, dividend and divisor; swapping them is a different division, not the same law	operation
@@ -62,12 +65,12 @@ divmod	distinct	proved	theorem remainder_under_two divmod.rs:55	-	the divisor is
 divmod	injective	undefined	-	-	same: injectivity presupposes the function the relation does not give	operation
 divmod	transport	unwritten	-	1	no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists	-
 pow	commutative	unwritten	-	3	false: 2^3 = 8 and 3^2 = 9; no test asserts it	-
-pow	associative	unwritten	-	2	pow_add: one induction on the exponent; the base is `pow_zero` and `mul_one`, the step is `pow_succ` with `distrib` and `pow_congr`, which is the rule that landed under `907f1d9`	-
+pow	associative	unwritten	-	2	Pow(a, m, b) -> Pow(b, n, c) -> Pow(a, m*n, c): three powers composed, because `Pow(a, b, c)` is a relation and `a^b` alone is not a term. One induction on n with `pow_congr` and `mul_comm`	-
 pow	distributive-left	undefined	-	-	a relation does not distribute over an operation	operation
 pow	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
 pow	identity	unwritten	-	3	a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction	-
 pow	cancellation	undefined	-	-	cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel	operation
-pow	monotone	unwritten	-	3	a <= b |- a^c <= b^c: an induction on c, and the statement needs `All` and `Imp` over the value the power relation gives	-
+pow	monotone	unwritten	-	3	Pow(a, m, b) and Pow(a, n, c) with `b <= c` between the values, not the exponents: the relation gives values and monotonicity is stated on them	-
 pow	total	unwritten	-	3	every base and exponent has a value: one induction on the exponent with `exists_intro`	-
 pow	distinct	undefined	-	-	distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function	operation
 pow	injective	proved	theorem pow_unique pow.rs:12; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
