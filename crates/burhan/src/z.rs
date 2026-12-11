@@ -39,6 +39,23 @@ pub fn z_sym(t: &Thm) -> Result<Thm, Error> {
     z_intro(&c, &d, &a, &b, &eq)
 }
 
+/// `ZEq(a + c, b + d, c + a, d + b)`: the sum of two integers does not depend on
+/// the order they are written in.
+///
+/// An integer is the pair `(x, y)` for `x - y`, and the sum of two of them is
+/// the pair whose sides are added: `(a, b) + (c, d) = (a + c, b + d)`. Writing
+/// the same sum the other way round is `(c + a, d + b)`, and the two pairs are
+/// the same integer because both sides of `z_intro`'s equation are the same
+/// natural number: `+` commutes twice, once inside each sum.
+pub fn z_add_comm(a: &Expr, b: &Expr, c: &Expr, d: &Expr) -> Result<Thm, Error> {
+    let (ac, bd) = (a.clone() + c.clone(), b.clone() + d.clone());
+    let eq = peano::chain(&[
+        add_congr(&refl(&ac)?, &peano::add_comm_at(&d, &b)?)?, // (a+c)+(d+b) = (a+c)+(b+d)
+        add_congr(&peano::add_comm_at(a, c)?, &refl(&bd)?)?, //              = (c+a)+(b+d)
+    ])?;
+    z_intro(&ac, &bd, &(c.clone() + a.clone()), &(d.clone() + b.clone()), &eq)
+}
+
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give
 /// `ZEq(a + e, b + f, c + g, d + h)`: the sum of two differences is the
 /// difference of the sums.
