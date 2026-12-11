@@ -182,3 +182,4 @@ publishes it with the run that made it. This file is the record and is never
 regenerated.
 
 | 2026-12-11 | burhan-distrib-right | `crates/burhan/src/peano.rs`, `crates/burhan/tests/proofs.rs`, `.github/LANES.md` (this row. `distrib_right`: `(a + b) * c = a * c + b * c`, the right-hand distribution, which `distrib` does not state. Three steps - `mul_comm_at`, `distrib_at`, then `add_congr` of two `mul_comm_at` - and no axiom, no induction, nothing about numerals. `peano::derived()` goes 10 -> 11) |
+| 2026-12-11 | burhan-z-commutative | `crates/burhan/src/z.rs`, `crates/burhan/tests/proofs.rs`, `.github/LANES.md` (this row. `z_add_comm`: `(a, b) + (c, d)` and `(c, d) + (a, b)` are the same integer. `+` commutes twice, once inside each side of the equation `z_intro` asks for; no axiom, no induction, nothing about numerals) |
