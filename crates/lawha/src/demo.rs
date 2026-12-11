@@ -1140,6 +1140,14 @@ fn wrap_words(s: &str, max: usize) -> Vec<String> {
     lines
 }
 
+/// The direction a piece of the user's own text is drawn in: its own, never the
+/// window's. A file called `report.pdf` keeps its full stop on the left in an
+/// Arabic window, and a file called `تقرير.pdf` keeps it on the right in an
+/// English one, because a name is content and the window around it is furniture.
+fn content_dir() -> fileconv::text::bidi::Dir {
+    fileconv::text::bidi::Dir::Auto
+}
+
 // what the preview draws for one line: the marker, if the line has one, the
 // side it stands on, the line without it, and the direction the line's words
 // resolve to. The marker comes off the line before the direction is decided,
@@ -2249,7 +2257,7 @@ impl Demo {
                 }
                 "reveal" => {
                     d.compact = true;
-                    d.pointer = (if d.flow() { 899.0 } else { 1.0 }, 300.0);
+                    d.pointer = (if d.chrome_rtl() { 899.0 } else { 1.0 }, 300.0);
                 }
                 "settings" => {
                     d.view = VIEW_SETTINGS;
@@ -2636,7 +2644,11 @@ impl Demo {
         crate::strings::s(self.ui_lang)
     }
 
-    fn flow(&self) -> bool {
+    /// The direction of the window itself: its panels, its menus, its own
+    /// labels. It is the interface language's, and it is not the answer to
+    /// which way a document runs - that is the document's own, asked of the
+    /// text (`content_dir`, and `bidi::paragraph_dir` under it).
+    fn chrome_rtl(&self) -> bool {
         self.ui_lang.rtl()
     }
 
@@ -2645,7 +2657,7 @@ impl Demo {
     /// right-to-left window the panel is the mirror of this one, which is the
     /// same window read the other way.
     fn panel_left(&self) -> bool {
-        !self.flow()
+        !self.chrome_rtl()
     }
 
     fn repair_words(&self, what: &fileconv::repair::RepairKind) -> String {
@@ -2811,7 +2823,7 @@ impl Demo {
         // throw away what was typed.
         let reopen = self.docx_view.as_ref().map(|v| v.path() != p).unwrap_or(true);
         if reopen {
-            match crate::docx_view::DocxView::open(&p, self.ui_lang, self.flow()) {
+            match crate::docx_view::DocxView::open(&p, self.ui_lang, self.chrome_rtl()) {
                 Ok(view) => {
                     self.docx_view = Some(view);
                     self.edit_error = None;
@@ -3874,7 +3886,7 @@ impl Demo {
                 if self.divider_drag {
                     let (cx, _, cw, _) = self.content_rect.get();
                     if cw > 16.0 {
-                        let local = if self.flow() {
+                        let local = if self.chrome_rtl() {
                             cx + cw - *x
                         } else {
                             *x - cx
@@ -4514,7 +4526,7 @@ impl Demo {
         let mark: Box<dyn Widget> = if r.dir {
             boxed(Disclosure {
                 open: r.open,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 size: mark_w,
                 rgb: rgb_of(theme::TEXT_SECONDARY),
             })
@@ -4528,7 +4540,7 @@ impl Demo {
                 h: 20.0,
                 child: boxed(Row {
                     spacing: 8.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: vec![boxed(Sized {
@@ -4558,7 +4570,7 @@ impl Demo {
             };
             boxed(Row {
                 spacing: 12.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -4568,17 +4580,13 @@ impl Demo {
                         h: 20.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![boxed({
                                 
                                 let mut t = Text::new(&r.name, 14.0, name_rgb);
-                                t.dir = if self.flow() {
-                                    fileconv::text::bidi::Dir::Rtl
-                                } else {
-                                    fileconv::text::bidi::Dir::Ltr
-                                };
+                                t.dir = content_dir();
                                 t
                             })],
                         }),
@@ -4605,7 +4613,7 @@ impl Demo {
                     radius: 12.0,
                     child: boxed(Row {
                         spacing: 8.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Gap(indent)), mark, body],
@@ -4685,7 +4693,7 @@ impl Demo {
             radius: 0.0,
             child: boxed(Row {
                 spacing: 12.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -4698,7 +4706,7 @@ impl Demo {
                             fill_w: true,
                             children: vec![boxed(Gap(4.0)), boxed(Row {
                                 spacing: 8.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: false,
                                 children: vec![boxed({
@@ -4715,11 +4723,7 @@ impl Demo {
                                             rgb_of(theme::TEXT_PRIMARY)
                                         },
                                     );
-                                    t.dir = if self.flow() {
-                                        fileconv::text::bidi::Dir::Rtl
-                                    } else {
-                                        fileconv::text::bidi::Dir::Ltr
-                                    };
+                                    t.dir = content_dir();
                                     t
                                 })],
                             })],
@@ -4735,7 +4739,7 @@ impl Demo {
                                 h: 24.0,
                                 child: boxed(Row {
                                     spacing: 0.0,
-                                    rtl: self.flow(),
+                                    rtl: self.chrome_rtl(),
                                     fill_w: true,
                                     center: false,
                                     children: vec![boxed(Text::new(
@@ -4756,7 +4760,7 @@ impl Demo {
                             id: ID_FILEREMOVE0 + i as u64,
                             child: boxed(Row {
                                 spacing: 0.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: true,
                                 children: vec![boxed(Text::ltr(
@@ -4770,7 +4774,7 @@ impl Demo {
                 ],
             }),
         });
-        let (first, second) = if self.flow() {
+        let (first, second) = if self.chrome_rtl() {
             (edge, inner)
         } else {
             (inner, edge)
@@ -4793,7 +4797,7 @@ impl Demo {
                     radius: ROW_RADIUS,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![first, second],
@@ -5045,7 +5049,7 @@ impl Demo {
                         radius: 8.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![boxed(Text::new(
@@ -5083,7 +5087,7 @@ impl Demo {
             h: 24.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -5092,7 +5096,7 @@ impl Demo {
                         h: 24.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![boxed(Text::new(
@@ -5104,7 +5108,7 @@ impl Demo {
                     }),
                     boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: false,
                         center: false,
                         children: vec![
@@ -5127,7 +5131,7 @@ impl Demo {
                 h: 20.0,
                 child: boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: vec![boxed({
@@ -5164,7 +5168,7 @@ impl Demo {
             h: 28.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: loc_kids,
@@ -5248,7 +5252,7 @@ impl Demo {
                         radius: 12.0,
                         child: boxed(Row {
                             spacing: 8.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![
@@ -5258,7 +5262,7 @@ impl Demo {
                                     h: 20.0,
                                     child: boxed(Row {
                                         spacing: 0.0,
-                                        rtl: self.flow(),
+                                        rtl: self.chrome_rtl(),
                                         fill_w: true,
                                         center: false,
                                         children: vec![boxed({
@@ -5268,11 +5272,7 @@ impl Demo {
                                                 14.0,
                                                 rgb_of(theme::TEXT_PRIMARY),
                                             );
-                                            t.dir = if self.flow() {
-                                                fileconv::text::bidi::Dir::Rtl
-                                            } else {
-                                                fileconv::text::bidi::Dir::Ltr
-                                            };
+                                            t.dir = content_dir();
                                             t
                                         })],
                                     }),
@@ -5304,7 +5304,7 @@ impl Demo {
                 h: 20.0,
                 child: boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: vec![boxed(Text::new(err_line, 14.0, rgb_of(theme::TEXT_SECONDARY)))],
@@ -5322,7 +5322,7 @@ impl Demo {
                 bar_inset: 0.0,
                 bar_rgb: [62, 67, 80],
                 bar_alpha: 0.4,
-                bar_rtl: self.flow(),
+                bar_rtl: self.chrome_rtl(),
                 lane: 0.0,
                 measured: None,
                 children: rows,
@@ -5401,7 +5401,7 @@ impl Demo {
                 radius: 0.0,
                 child: boxed(Row {
                     spacing: 12.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: vec![
@@ -5410,7 +5410,7 @@ impl Demo {
                             h: 32.0,
                             child: boxed(Row {
                                 spacing: 0.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: false,
                                 children: vec![boxed(Text::new(
@@ -5469,7 +5469,7 @@ impl Demo {
             h: 24.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -5478,7 +5478,7 @@ impl Demo {
                         h: 24.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![boxed(Text::new(
@@ -5503,11 +5503,7 @@ impl Demo {
         field.sel = nf.sel;
         field.focused = true;
         field.px = 14.0;
-        field.dir = if self.flow() {
-            fileconv::text::bidi::Dir::Rtl
-        } else {
-            fileconv::text::bidi::Dir::Ltr
-        };
+        field.dir = content_dir();
         field.bg = rgb_of(theme::BG_SUNKEN);
         field.border = rgb_of(theme::BORDER_SUBTLE);
         field.fg = rgb_of(theme::TEXT_PRIMARY);
@@ -5519,7 +5515,7 @@ impl Demo {
             h: 30.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: true,
                 children: vec![
@@ -5528,7 +5524,7 @@ impl Demo {
                         h: 30.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![boxed(Text::new(
@@ -5558,7 +5554,7 @@ impl Demo {
             h: 18.0,
             child: boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -5584,7 +5580,7 @@ impl Demo {
         cancel.full_w = true;
         cancel.radius = 8.0;
         cancel.ring = rgb_of(theme::FOCUS_RING);
-        cancel.dir = if self.flow() {
+        cancel.dir = if self.chrome_rtl() {
             fileconv::text::bidi::Dir::Rtl
         } else {
             fileconv::text::bidi::Dir::Ltr
@@ -5617,7 +5613,7 @@ impl Demo {
             h: 34.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -6107,7 +6103,7 @@ impl Demo {
                     radius: 10.0,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: true,
                         children: vec![icon],
@@ -6157,21 +6153,21 @@ impl Demo {
                     children: vec![
                         boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![self.activity_item(ID_ACT_FILES, self.view == VIEW_TREE, files_icon)],
                         }),
                         boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![self.activity_item(ID_ACT_SEARCH, self.view == VIEW_SEARCH, search_icon)],
                         }),
                         boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![self.activity_item(ID_ACT_CONV, self.view == VIEW_CONV, tabs_icon)],
@@ -6179,7 +6175,7 @@ impl Demo {
                         boxed(Gap((h - 168.0).max(8.0))),
                         boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![self.activity_item(ID_ACT_SETTINGS, self.view == VIEW_SETTINGS, gear)],
@@ -6221,7 +6217,7 @@ impl Demo {
                     radius: 8.0,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: true,
                         children: vec![if glyph == "split" {
@@ -6261,7 +6257,7 @@ impl Demo {
                     radius: 8.0,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: true,
                         children: vec![face],
@@ -6366,7 +6362,7 @@ impl Demo {
             radius: 0.0,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -6397,7 +6393,7 @@ impl Demo {
                             children: {
                                 let lines: Vec<Box<dyn Widget>> = vec![boxed(Gap(4.0)), boxed(Row {
                                     spacing: 0.0,
-                                    rtl: self.flow(),
+                                    rtl: self.chrome_rtl(),
                                     fill_w: true,
                                     center: false,
                                     
@@ -6432,7 +6428,7 @@ impl Demo {
                                     id: ID_REMOVE0 + i as u64,
                                     child: boxed(Row {
                                         spacing: 0.0,
-                                        rtl: self.flow(),
+                                        rtl: self.chrome_rtl(),
                                         fill_w: true,
                                         center: true,
                                         children: vec![boxed(Text::ltr(
@@ -6456,7 +6452,7 @@ impl Demo {
         
         let _ = h;
         let edge = boxed(Gap(2.0));
-        let (first, second) = if self.flow() {
+        let (first, second) = if self.chrome_rtl() {
             (edge, inner)
         } else {
             (inner, edge)
@@ -6479,7 +6475,7 @@ impl Demo {
                     radius: 12.0,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![first, second],
@@ -6516,7 +6512,7 @@ impl Demo {
                         radius: 8.0,
                         child: boxed(Row {
                             spacing: 8.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![
@@ -6544,7 +6540,7 @@ impl Demo {
         let mut lines: Vec<Box<dyn Widget>> = vec![
             boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![boxed(Text::new(
@@ -6611,7 +6607,7 @@ impl Demo {
                         h: 20.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![child],
@@ -6625,7 +6621,7 @@ impl Demo {
             h: SIDEBAR_TITLE_H,
             child: boxed(Row {
                 spacing: 8.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -6634,7 +6630,7 @@ impl Demo {
                         h: 20.0,
                         child: boxed(Row {
                             spacing: 8.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: group,
@@ -6643,7 +6639,7 @@ impl Demo {
                     button(
                         ID_SIDEBAR_TOGGLE,
                         boxed(Text::ltr(
-                            if self.flow() { "\u{bb}" } else { "\u{ab}" },
+                            if self.chrome_rtl() { "\u{bb}" } else { "\u{ab}" },
                             14.0,
                             rgb_of(theme::TEXT_SECONDARY),
                         )),
@@ -6739,7 +6735,7 @@ impl Demo {
                     h: 24.0,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Text::new(
@@ -6796,7 +6792,7 @@ impl Demo {
                 radius: 5.0,
                 child: boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Text::new(
@@ -6826,11 +6822,11 @@ impl Demo {
                         h: 20.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![boxed(Text::ltr(
-                                if self.flow() { "\u{ab}" } else { "\u{bb}" },
+                                if self.chrome_rtl() { "\u{ab}" } else { "\u{bb}" },
                                 15.0,
                                 rgb_of(theme::TEXT_PRIMARY),
                             ))],
@@ -6883,7 +6879,7 @@ impl Demo {
                     h: 28.0,
                     child: boxed(Row {
                         spacing: 8.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Text::new(
@@ -6914,7 +6910,7 @@ impl Demo {
                 bar_inset: 0.0,
                 bar_rgb: [62, 67, 80],
                 bar_alpha: 0.4,
-                bar_rtl: self.flow(),
+                bar_rtl: self.chrome_rtl(),
                 lane: 0.0,
                 measured: None,
                 children: rows,
@@ -6931,7 +6927,7 @@ impl Demo {
             1 => {
                 children.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: vec![boxed(Text::new(
@@ -6957,13 +6953,13 @@ impl Demo {
                             h: 28.0,
                             child: boxed(Row {
                                 spacing: 8.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: true,
                                 children: vec![
                                     boxed(Disclosure {
                                         open: !self.files_collapsed,
-                                        rtl: self.flow(),
+                                        rtl: self.chrome_rtl(),
                                         size: 16.0,
                                         rgb: rgb_of(theme::TEXT_SECONDARY),
                                     }),
@@ -6972,7 +6968,7 @@ impl Demo {
                                         h: 20.0,
                                         child: boxed(Row {
                                             spacing: 8.0,
-                                            rtl: self.flow(),
+                                            rtl: self.chrome_rtl(),
                                             fill_w: true,
                                             center: false,
                                             children: {
@@ -7016,7 +7012,7 @@ impl Demo {
                         h: 28.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![boxed(Text::new(
@@ -7032,7 +7028,7 @@ impl Demo {
                         h: 28.0,
                         child: boxed(Row {
                             spacing: 8.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![boxed(Text::new(
@@ -7056,7 +7052,7 @@ impl Demo {
                         if t.rows.is_empty() {
                             rows.push(boxed(Row {
                                 spacing: 0.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: false,
                                 children: vec![boxed(Text::new(
@@ -7103,7 +7099,7 @@ impl Demo {
                     bar_inset: 0.0,
                     bar_rgb: [62, 67, 80],
                     bar_alpha: 0.4,
-bar_rtl: self.flow(),
+bar_rtl: self.chrome_rtl(),
 lane: 0.0,
 measured: None,
                     children: rows,
@@ -7123,7 +7119,7 @@ measured: None,
         let mut kids: Vec<Box<dyn Widget>> = Vec::new();
         kids.push(boxed(Row {
             spacing: 0.0,
-            rtl: self.flow(),
+            rtl: self.chrome_rtl(),
             fill_w: true,
             center: true,
             children: vec![boxed(Mark::new(
@@ -7151,7 +7147,7 @@ measured: None,
                 );
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Sized {
@@ -7179,7 +7175,7 @@ measured: None,
         }
         kids.push(boxed(Row {
             spacing: 0.0,
-            rtl: self.flow(),
+            rtl: self.chrome_rtl(),
             fill_w: true,
             center: true,
             children: buttons,
@@ -7298,7 +7294,7 @@ measured: None,
             radius: 0.0,
             child: boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: true,
                 children: vec![boxed(Sized {
@@ -7319,7 +7315,7 @@ measured: None,
                                 boxed(Gap(((card_h - 48.0 - mark) * 0.5).max(0.0))),
                                 boxed(Row {
                                     spacing: 0.0,
-                                    rtl: self.flow(),
+                                    rtl: self.chrome_rtl(),
                                     fill_w: true,
                                     center: true,
                                     children: vec![boxed(
@@ -7669,7 +7665,7 @@ measured: None,
         let mut facts: Vec<Box<dyn Widget>> = vec![
             boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: true,
                 
@@ -7687,7 +7683,7 @@ measured: None,
                 2 + i * 2,
                 boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed({
@@ -7717,7 +7713,7 @@ measured: None,
             radius: 0.0,
             child: boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: true,
                 children: vec![boxed(Sized {
@@ -7818,7 +7814,7 @@ measured: None,
                         h: ph,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: vec![boxed(Sized {
@@ -7850,7 +7846,7 @@ measured: None,
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![self.preview_glyph(path, rgb_of(theme::STATE_ERROR))],
@@ -7858,7 +7854,7 @@ measured: None,
                 kids.push(boxed(Gap(16.0)));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     
@@ -7874,7 +7870,7 @@ measured: None,
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![self.preview_glyph(path, rgb_of(theme::TEXT_DISABLED))],
@@ -7882,7 +7878,7 @@ measured: None,
                 kids.push(boxed(Gap(16.0)));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Text::new(
@@ -7920,7 +7916,7 @@ measured: None,
                 kids.push(boxed(Gap(((h - 48.0 - 16.0 - 16.0) * 0.5).max(0.0))));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![self.preview_glyph(path, rgb_of(theme::TEXT_DISABLED))],
@@ -7928,7 +7924,7 @@ measured: None,
                 kids.push(boxed(Gap(16.0)));
                 kids.push(boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Text::new(
@@ -7961,7 +7957,7 @@ measured: None,
                 theme::BG_HOVER_RAISED[2],
             ],
             bar_alpha: 1.0,
-            bar_rtl: self.flow(),
+            bar_rtl: self.chrome_rtl(),
             
             lane: if content_h > h + 0.5 { 12.0 } else { 0.0 },
             measured: Some(self.preview_content.clone()),
@@ -8028,7 +8024,7 @@ measured: None,
         d.open = self.dd_open == Some(0);
         d.scroll = self.dd_scroll;
         d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
-        d.rtl = self.flow();
+        d.rtl = self.chrome_rtl();
         d.hot = self.hot(ID_DD_ENGINE);
         d
     }
@@ -8053,7 +8049,7 @@ measured: None,
         d.open = self.dd_open == Some(1);
         d.scroll = self.dd_scroll;
         d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
-        d.rtl = self.flow();
+        d.rtl = self.chrome_rtl();
         d.hot = self.hot(ID_DD_LANG);
         d.enabled = self.lang.languages_enabled();
         
@@ -8095,7 +8091,7 @@ measured: None,
         d.open = self.dd_open == Some(2);
         d.scroll = self.dd_scroll;
         d.highlight = self.dd_highlight.min(d.rows.len().saturating_sub(1));
-        d.rtl = self.flow();
+        d.rtl = self.chrome_rtl();
         d.hot = self.hot(ID_DD_UI_LANG);
         d
     }
@@ -8111,7 +8107,7 @@ measured: None,
     fn setting_line(&self, label: &str, control: Box<dyn Widget>) -> Box<dyn Widget> {
         boxed(Row {
             spacing: 12.0,
-            rtl: self.flow(),
+            rtl: self.chrome_rtl(),
             fill_w: true,
             center: false,
             children: vec![boxed(Text::new(label, 14.0, rgb_of(theme::TEXT_SECONDARY))), control],
@@ -8293,7 +8289,7 @@ measured: None,
         let rows = self.float_rows(cw);
         let title_row = boxed(Row {
             spacing: 8.0,
-            rtl: self.flow(),
+            rtl: self.chrome_rtl(),
             fill_w: true,
             center: false,
             children: vec![
@@ -8304,7 +8300,7 @@ measured: None,
                     h: FLOAT_TITLE_H + FLOAT_TITLE_GAP,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Text::new(
@@ -8336,7 +8332,7 @@ measured: None,
             bar_inset: 0.0,
             bar_rgb: [62, 67, 80],
             bar_alpha: 0.4,
-            bar_rtl: self.flow(),
+            bar_rtl: self.chrome_rtl(),
             lane: 0.0,
             measured: None,
             children: rows,
@@ -8382,7 +8378,7 @@ measured: None,
                     h: FLOAT_ROW_H,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: false,
                         children: vec![boxed(Text::new(
@@ -8422,14 +8418,14 @@ measured: None,
                         children: vec![
                             boxed(Row {
                                 spacing: 0.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: false,
                                 children: vec![boxed(Text::ltr(&label, 13.0, rgb))],
                             }),
                             boxed(Row {
                                 spacing: 0.0,
-                                rtl: self.flow(),
+                                rtl: self.chrome_rtl(),
                                 fill_w: true,
                                 center: false,
                                 children: vec![boxed(Text::new(
@@ -8449,7 +8445,7 @@ measured: None,
                         id: ID_FLOAT_ROW0 + 1 + i as u64,
                         child: boxed(Row {
                             spacing: 8.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: vec![inside],
@@ -8624,7 +8620,7 @@ measured: None,
         for px in [9.0f32, 12.0, 16.0, 24.0] {
             rows.push(boxed(Row {
                 spacing: 12.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -8639,7 +8635,7 @@ measured: None,
         for (t, px) in [("التعرّف: بدون", 28.0f32), ("التعرف: بدون", 28.0)] {
             rows.push(boxed(Row {
                 spacing: 12.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![
@@ -8657,7 +8653,7 @@ measured: None,
         ] {
             rows.push(boxed(Row {
                 spacing: 12.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![boxed(t), boxed(Text::new(label, 11.0, rgb_of(theme::TEXT_SECONDARY)))],
@@ -8992,7 +8988,7 @@ measured: None,
         if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
             eprintln!(
                 "wui: layout flow={} compact={} panel_in_layout={} sidebar_w={:.0} content_w={:.0} size={:?}",
-                self.flow(), self.compact, panel_in_layout, sidebar_w, content_w, size
+                self.chrome_rtl(), self.compact, panel_in_layout, sidebar_w, content_w, size
             );
         }
 
@@ -9006,7 +9002,7 @@ measured: None,
         let content_x = if self.panel_left() { panel_w } else { 0.0 };
         self.content_rect
             .set((content_x, 0.0, content_w, body_h));
-        let divider_x = if self.flow() {
+        let divider_x = if self.chrome_rtl() {
             content_x + pane_b_w
         } else {
             content_x + pane_a_w
@@ -9014,7 +9010,7 @@ measured: None,
         if std::env::var("SIGHA_TRACE_LAYOUT").is_ok() {
             eprintln!(
                 "wui: layout flow={} compact={} split={} content_w={:.0} pane_a={:.0} pane_b={:.0}",
-                self.flow(), self.compact, split_on, content_w, pane_a_w, pane_b_w
+                self.chrome_rtl(), self.compact, split_on, content_w, pane_a_w, pane_b_w
             );
         }
 
@@ -9068,7 +9064,7 @@ measured: None,
                     h: view_h,
                     child: boxed(Row {
                         spacing: 0.0,
-                        rtl: self.flow(),
+                        rtl: self.chrome_rtl(),
                         fill_w: true,
                         center: true,
                         children: vec![boxed(Fill {
@@ -9089,7 +9085,7 @@ measured: None,
             
             boxed(Row {
                 spacing: 0.0,
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: vec![pane_a, divider, pane_b],
@@ -9201,7 +9197,7 @@ measured: None,
                 
                 // Reading order: the rail first, on the side the panel opens
                 // from, then the panel's slot, then the content.
-                rtl: self.flow(),
+                rtl: self.chrome_rtl(),
                 fill_w: true,
                 center: false,
                 children: row,
@@ -9240,7 +9236,7 @@ measured: None,
                         bottom: 0.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: kids,
@@ -9326,7 +9322,7 @@ measured: None,
                         bottom: 0.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: true,
                             children: kids,
@@ -9499,7 +9495,7 @@ measured: None,
                         bottom: 0.0,
                         child: boxed(Row {
                             spacing: 0.0,
-                            rtl: self.flow(),
+                            rtl: self.chrome_rtl(),
                             fill_w: true,
                             center: false,
                             children: kids,
@@ -9671,21 +9667,21 @@ measured: None,
             children: vec![
                 boxed(Row {
                     spacing: 8.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: modes,
                 }),
                 boxed(Row {
                     spacing: 8.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: swatches,
                 }),
                 boxed(Row {
                     spacing: 6.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: false,
                     children: wash,
@@ -10291,7 +10287,7 @@ measured: None,
                 h: 24.0,
                 child: boxed(Row {
                     spacing: 0.0,
-                    rtl: self.flow(),
+                    rtl: self.chrome_rtl(),
                     fill_w: true,
                     center: true,
                     children: vec![boxed(Text::new(
@@ -12845,6 +12841,39 @@ mod probe_video_tests {
         assert!(
             matches!(load_preview(path, "video"), Preview::Unrenderable(ref k) if k == "video"),
             "a decodable video is not an error, and the pane names the kind it has nothing to draw for"
+        );
+    }
+}
+
+#[cfg(test)]
+mod direction_tests {
+    use super::*;
+
+    // Two questions, two answers. The window's own furniture follows the
+    // interface language; a piece of the user's text follows the text. The
+    // window used to answer both, which is how a Latin name came out mirrored
+    // in an Arabic window and an Arabic name came out left to right in an
+    // English one.
+    #[test]
+    fn the_window_and_the_document_answer_different_questions() {
+        use fileconv::text::bidi::{paragraph_dir, Dir};
+        assert!(crate::strings::Lang::Ar.rtl(), "an Arabic window is right to left");
+        assert_eq!(content_dir(), Dir::Auto, "a name is drawn in its own direction");
+        assert_eq!(paragraph_dir("Quarterly report.pdf"), Dir::Ltr);
+        assert!(!crate::strings::Lang::En.rtl(), "an English window is left to right");
+        assert_eq!(paragraph_dir("تقرير.pdf"), Dir::Rtl);
+        assert_eq!(
+            paragraph_dir("تقرير.pdf"),
+            Dir::Rtl,
+            "and the same name answers the same in either window"
+        );
+        println!(
+            "window ar={} en={} | a name is {:?} | report.pdf is {:?} | تقرير.pdf is {:?}",
+            crate::strings::Lang::Ar.rtl(),
+            crate::strings::Lang::En.rtl(),
+            content_dir(),
+            paragraph_dir("Quarterly report.pdf"),
+            paragraph_dir("تقرير.pdf"),
         );
     }
 }
