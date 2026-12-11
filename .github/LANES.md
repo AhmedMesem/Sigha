@@ -660,3 +660,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-12 | gates | `crates/xtask/src/git_identity.rs` |
 | 2026-12-12 | ci | `.github/workflows/verify.yml` |
 | 2026-12-11 | burhan-tactics | `crates/burhan/src/lib.rs`, `crates/burhan/src/peano.rs`, `crates/burhan/src/pow.rs`, `crates/burhan/src/tactics.rs`, `docs/burhan-matrix.md`, `docs/burhan-tactics-measured.md` |
+| 2026-12-12 | gates | `crates/xtask/src/git_identity.rs` |
