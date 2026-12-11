@@ -50,15 +50,11 @@ le_add_right	applied	divmod.rs
 le_elim	rule	kernel.rs
 le_intro	rule	kernel.rs
 le_of_eq	applied	order.rs
-le_total	pending	total.rs
 lit_le	applied	order.rs
 lit_ne	rule	kernel.rs
 luma_fits_budget	applied	divmod.rs
 mul_assoc_at	instance	peano.rs
-mul_cancel	pending	peano.rs
 mul_comm_at	instance	peano.rs
-mul_distinct	pending	peano.rs
-mul_injective	pending	peano.rs
 mul_succ	applied	peano.rs
 mul_succ_at	instance	peano.rs
 mul_zero_at	instance	peano.rs

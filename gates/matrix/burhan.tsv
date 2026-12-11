@@ -22,7 +22,18 @@
 # wrong-estimate le/cancellation said it needed a lemma; the proof needs five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`
 # wrong-estimate le/distinct said it needed `zero_sum_at`; `add_cancel_at` on the two witness equations is enough
 # wrong-estimate z/total said a proof was missing; `z.rs` has no order and no proof can exist
-# tree: 907f1d9 (11 December 2026).
+# wrong-statement pow/associative said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
+# wrong-statement pow/monotone said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
+# wording-review divmod/identity: `the quotient of a by a` is not a term: DivMod is a relation and the cell has to say which of its five arguments it means
+# wording-review pow/identity: `a^1 = a` is not a term: the cell has to be `Pow(a, 1, c) -> c = a`
+# wording-review pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
+# wording-review z/distinct: no statement is written, only `no consumer`
+# wording-review z/injective: no statement is written, only `no consumer`
+# wording-review divmod/total: prose: existence and uniqueness needs `Exists` around the relation before it is a proposition
+# wording-review pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
+# wording-review z/associative: the statement is implied by the note and never written
+# wording-review z/cancellation: the statement is implied by the note and never written
+# tree: 1a1b2de (2026-12-11)
 add	commutative	proved	theorem add_comm peano.rs:248	-	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-	-
 add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`	second-operation
@@ -39,11 +50,11 @@ mul	associative	proved	theorem mul_assoc peano.rs:358; test crates/burhan/tests/
 mul	distributive-left	proved	theorem distrib peano.rs:398	-	a * (c + d) = a * c + a * d, the left direction only	-
 mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same	-
 mul	identity	proved	theorem mul_one divmod.rs:126; theorem mul_zero peano.rs:291	-	-	-
-mul	cancellation	unwritten	-	2	a * c = b * c |- a = b: `le_total` splits the two cases, and the step needs `k * c = 0 |- k = 0`, an induction on k with `succ_ne_zero`	-
+mul	cancellation	proved	theorem mul_cancel peano.rs:668; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:138	-	-	-
 mul	total	undefined	-	-	comparability is a property of `<=`, not of `*`; it is `le/total`	order
-mul	distinct	unwritten	-	3	no consumer	-
-mul	injective	unwritten	-	3	follows from cancellation, which is also unwritten	-
+mul	distinct	proved	theorem mul_distinct peano.rs:713; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
+mul	injective	proved	theorem mul_injective peano.rs:738; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
 mul	transport	proved	theorem mul_congr kernel.rs:218	-	-	-
 le	commutative	unwritten	-	2	false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal	-
 le	associative	undefined	-	-	`<=` is a relation, not an operation: there is nothing to associate	operation
@@ -73,7 +84,7 @@ pow	distributive-left	undefined	-	-	a relation does not distribute over an opera
 pow	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
 pow	identity	unwritten	-	3	a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction	-
 pow	cancellation	undefined	-	-	cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel	operation
-pow	monotone	unwritten	-	3	Pow(a, m, b) and Pow(a, n, c) with `b <= c` between the values, not the exponents: the relation gives values and monotonicity is stated on them	-
+pow	monotone	unwritten	-	3	`0^0 = 1` and `0^1 = 0`, so monotonicity is false at base zero; the base has to be a successor: `Pow(S(j), m, b) -> Pow(S(j), n, c) -> m <= n -> b <= c`	-
 pow	total	unwritten	-	3	every base and exponent has a value: one induction on the exponent with `exists_intro`	-
 pow	distinct	undefined	-	-	distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function	operation
 pow	injective	proved	theorem pow_unique pow.rs:12; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
