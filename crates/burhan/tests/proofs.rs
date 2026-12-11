@@ -195,3 +195,16 @@ fn the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates() {
     assert!(samples < per_picture);
     assert_eq!((budget / samples) * per_picture - budget, 28_795_264);
 }
+
+#[test]
+fn the_axiom_count_is_pinned_at_fifteen() {
+    // A pin, like the linter's: adding an axiom fails here until the number is
+    // raised in the same commit, with the reason written down. The count walks
+    // one way only.
+    assert_eq!(
+        burhan::peano::TRUSTED.len(),
+        15,
+        "the trusted list changed; raise this pin in the same commit and say why the new \
+         axiom cannot be derived, or derive it and lower the pin"
+    );
+}
