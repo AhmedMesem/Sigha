@@ -46,8 +46,8 @@ crates/sigha-formats/src/pdf.rs:1217
 crates/sigha-formats/src/pdf.rs:1238
 crates/sigha-formats/src/pdf.rs:1279
 crates/sigha-formats/src/pdf.rs:1335
-crates/sigha-formats/src/pdf.rs:1495
-crates/sigha-formats/src/pdf.rs:1709
+crates/sigha-formats/src/pdf.rs:1502
+crates/sigha-formats/src/pdf.rs:1716
 crates/sigha-formats/src/pdf_cff.rs:620
 crates/sigha-formats/src/pdf_cff.rs:622
 crates/sigha-formats/src/pdf_image.rs:86
@@ -68,8 +68,8 @@ crates/sigha-text/src/bidi.rs:192
 src/fetch/cli.rs:301
 src/fetch/m3u8.rs:85
 src/fetch/m3u8.rs:260
-src/meta.rs:75
-src/meta.rs:197
+src/meta.rs:132
+src/meta.rs:254
 src/pdf_access.rs:10
 src/pdf_access.rs:17
 src/pdf_access.rs:28
