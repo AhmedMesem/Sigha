@@ -37,11 +37,59 @@ pub struct Options {
     pub workers: usize,
     /// The size of one piece when a single resource is cut into chunks.
     pub chunk: u64,
+    /// How long to wait before a piece is tried again.
+    pub backoff: Backoff,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { attempts: 3, workers: 4, chunk: 8 << 20 }
+        Options { attempts: 3, workers: 4, chunk: 8 << 20, backoff: Backoff::default() }
+    }
+}
+
+/// The wait between one attempt at a piece and the next.
+///
+/// The schedule is a value on `Options` rather than three numbers read where
+/// the sleep happens, because a test that proves a failed piece is tried again
+/// should not spend the real wait to prove it. The retry path is the same code
+/// either way, and the numbers below are the ones a user's download gets.
+#[derive(Clone, Copy, Debug)]
+pub struct Backoff {
+    /// The wait after the first failure.
+    pub after_first: std::time::Duration,
+    /// The wait after the second.
+    pub after_second: std::time::Duration,
+    /// The wait after every failure past the second.
+    pub after_rest: std::time::Duration,
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Backoff {
+            after_first: std::time::Duration::from_millis(250),
+            after_second: std::time::Duration::from_millis(1000),
+            after_rest: std::time::Duration::from_millis(4000),
+        }
+    }
+}
+
+impl Backoff {
+    /// No wait at all, for a test that is proving the retry and not the delay.
+    pub const fn at_once() -> Self {
+        Backoff {
+            after_first: std::time::Duration::ZERO,
+            after_second: std::time::Duration::ZERO,
+            after_rest: std::time::Duration::ZERO,
+        }
+    }
+
+    /// The wait after `attempt` failed, counting from zero.
+    fn wait(&self, attempt: u32) -> std::time::Duration {
+        match attempt {
+            0 => self.after_first,
+            1 => self.after_second,
+            _ => self.after_rest,
+        }
     }
 }
 
@@ -265,20 +313,12 @@ fn one(
             Err(e) => {
                 last = Some(e);
                 if attempt + 1 < opts.attempts.max(1) {
-                    std::thread::sleep(backoff(attempt));
+                    std::thread::sleep(opts.backoff.wait(attempt));
                 }
             }
         }
     }
     Err(last.unwrap_or_else(|| refuse(format!("transfer: {} was never tried", p.uri))))
-}
-
-fn backoff(attempt: u32) -> std::time::Duration {
-    match attempt {
-        0 => std::time::Duration::from_millis(250),
-        1 => std::time::Duration::from_millis(1000),
-        _ => std::time::Duration::from_millis(4000),
-    }
 }
 
 #[cfg(test)]
@@ -351,10 +391,61 @@ mod tests {
         let out = d.join("out");
         let j = Journal::at(out.join("j").to_str().unwrap());
         let batch = [Piece::whole("a.bin"), Piece::whole("b.bin"), Piece::whole("c.bin")];
-        let got = pieces(&t, &batch, out.to_str().unwrap(), &j, &Options::default()).unwrap();
+        let opts = Options { backoff: Backoff::at_once(), ..Options::default() };
+        let got = pieces(&t, &batch, out.to_str().unwrap(), &j, &opts).unwrap();
         assert_eq!(got.gaps.len(), 1);
         assert_eq!(got.gaps[0].at, "piece 1");
         assert_eq!(got.parts.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The schedule itself, which is what a download gets and what a test is
+    /// allowed to replace. It is asserted here because the waits used to be
+    /// three numbers inside the sleep and nothing checked them.
+    #[test]
+    fn the_wait_between_attempts_is_the_stated_schedule_and_a_test_can_set_it_to_none() {
+        let shipped = Backoff::default();
+        assert_eq!(shipped.wait(0), std::time::Duration::from_millis(250));
+        assert_eq!(shipped.wait(1), std::time::Duration::from_millis(1000));
+        assert_eq!(shipped.wait(2), std::time::Duration::from_millis(4000));
+        assert_eq!(shipped.wait(99), std::time::Duration::from_millis(4000), "past the second the wait stops growing");
+        assert_eq!(
+            Options::default().backoff.after_first,
+            std::time::Duration::from_millis(250),
+            "a download that is not a test still waits"
+        );
+        let none = Backoff::at_once();
+        for attempt in 0..4 {
+            assert_eq!(none.wait(attempt), std::time::Duration::ZERO);
+        }
+    }
+
+    /// The attempt count, which the 1.25 s of real waiting used to be the only
+    /// sign of. The wait is zero here and the count is asserted instead.
+    #[test]
+    fn a_piece_that_keeps_failing_is_tried_exactly_the_number_of_times_the_options_state() {
+        let d = fixture("attempts", &[]);
+        let out = d.join("out");
+        let j = Journal::at(out.join("j").to_str().unwrap());
+        let batch = [Piece::whole("gone.bin")];
+        let three = Options { backoff: Backoff::at_once(), ..Options::default() };
+        let t = Anonymous { body: Vec::new(), seen: std::sync::Mutex::new(Vec::new()), fail_after: 0 };
+        let got = pieces(&t, &batch, out.to_str().unwrap(), &j, &three).unwrap();
+        assert_eq!(got.gaps.len(), 1);
+        assert_eq!(
+            t.seen.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            3,
+            "three attempts is what Options::default() asks for"
+        );
+        let once = Options { attempts: 1, backoff: Backoff::at_once(), ..Options::default() };
+        let t2 = Anonymous { body: Vec::new(), seen: std::sync::Mutex::new(Vec::new()), fail_after: 0 };
+        let got = pieces(&t2, &batch, out.to_str().unwrap(), &j, &once).unwrap();
+        assert_eq!(got.gaps.len(), 1);
+        assert_eq!(
+            t2.seen.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            1,
+            "one attempt is asked for, one is made"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -425,7 +516,7 @@ mod tests {
         let d = fixture("anonymous-resume", &[]);
         let out = d.join("out");
         let j = Journal::at(out.join("j").to_str().unwrap());
-        let opts = Options { chunk: 4, ..Options::default() };
+        let opts = Options { chunk: 4, backoff: Backoff::at_once(), ..Options::default() };
         let first = Anonymous {
             body: b"0123456789".to_vec(),
             seen: std::sync::Mutex::new(Vec::new()),
