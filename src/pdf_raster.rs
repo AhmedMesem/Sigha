@@ -1299,24 +1299,52 @@ enum Own<'a> {
     Cff(&'a crate::pdf_text::SimpleCff, usize),
 }
 
-#[allow(clippy::too_many_arguments)]
-fn show_text(
-    doc: &Pdf,
-    bytes: &[u8],
-    faces: &FaceSet,
-    caches: &mut TextCaches,
-    ts: &TextState,
-    tm: &mut [f32; 6],
+/// How a run of text is placed and painted: the text state it is drawn in, the
+/// text matrix (which moves with the text), the current transformation matrix
+/// (which does not), and the fill colour. `tm` and `ctm` are the same type and
+/// were adjacent parameters, which is the pair this could have swapped.
+struct Placed<'a> {
+    ts: &'a TextState,
+    tm: &'a mut [f32; 6],
     ctm: [f32; 6],
     colour: [f32; 3],
+}
+
+/// Where text is drawn: the raster being filled, the clip it is held to, and the
+/// counters the draw adds to.
+struct Target<'a> {
+    r: &'a mut Raster,
+    clip: Option<&'a ClipMask>,
+    stats: &'a mut Stats,
+}
+
+/// The document a string is read from: the PDF, its bytes, and the resources in
+/// scope where the operator was run.
+struct Page<'a, 'd> {
+    doc: &'a Pdf<'d>,
+    bytes: &'a [u8],
+    res: &'a Resources,
+}
+
+/// The faces a string is shaped with and the caches they are loaded into.
+struct Faces<'a> {
+    set: &'a FaceSet,
+    caches: &'a mut TextCaches,
+}
+
+fn show_text(
+    page: Page<'_, '_>,
+    faces: Faces<'_>,
+    placed: Placed<'_>,
     bold: bool,
-    r: &mut Raster,
-    clip: Option<&ClipMask>,
-    stats: &mut Stats,
+    target: Target<'_>,
     type3_traced: &mut std::collections::HashSet<(Oid, String)>,
     threads: usize,
-    res: &Resources,
 ) {
+    let Page { doc, bytes, res } = page;
+    let Faces { set: faces, caches } = faces;
+    let Placed { ts, tm, ctm, colour } = placed;
+    let Target { r, clip, stats } = target;
     let _g = rprof::guard(rprof::TEXT);
     let Some(font_id) = ts.font else { return };
     if ts.size == 0.0 {
@@ -1333,7 +1361,13 @@ fn show_text(
         .clone();
     if let Some(t3) = t3 {
         show_type3(
-            doc, &t3, bytes, ts, tm, ctm, colour, r, clip, stats, type3_traced, font_id, threads, res,
+            Page { doc, bytes, res },
+            &t3,
+            Placed { ts, tm, ctm, colour },
+            Target { r, clip, stats },
+            type3_traced,
+            font_id,
+            threads,
         );
         return;
     }
@@ -1455,7 +1489,14 @@ fn show_text(
             doc_tx += w / 1000.0 * ts.size + ts.tc + if *c == Some(' ') { ts.tw } else { 0.0 };
         }
         doc_tx *= ts.tz;
-        if show_shaped(&shaping_text, doc_tx, faces, ts, tm, ctm, colour, r, clip, stats, threads) {
+        if show_shaped(
+            &shaping_text,
+            doc_tx,
+            faces,
+            Placed { ts, tm: &mut *tm, ctm, colour },
+            Target { r: &mut *r, clip, stats: &mut *stats },
+            threads,
+        ) {
             return;
         }
     }
@@ -1548,20 +1589,16 @@ fn show_text(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn show_shaped(
     text: &str,
     doc_tx: f32,
     faces: &FaceSet,
-    ts: &TextState,
-    tm: &mut [f32; 6],
-    ctm: [f32; 6],
-    colour: [f32; 3],
-    r: &mut Raster,
-    clip: Option<&ClipMask>,
-    stats: &mut Stats,
+    placed: Placed<'_>,
+    target: Target<'_>,
     threads: usize,
 ) -> bool {
+    let Placed { ts, tm, ctm, colour } = placed;
+    let Target { r, clip, stats } = target;
     let dev = (ctm[0] * ctm[0] + ctm[1] * ctm[1]).sqrt();
     let px = ts.size * ts.tz * dev;
     if px <= 0.0 {
@@ -2076,23 +2113,18 @@ fn colour_of(op: &str, nums: &[f32]) -> [f32; 3] {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn show_type3(
-    doc: &Pdf,
+    page: Page<'_, '_>,
     t3: &Type3,
-    bytes: &[u8],
-    ts: &TextState,
-    tm: &mut [f32; 6],
-    ctm: [f32; 6],
-    colour: [f32; 3],
-    r: &mut Raster,
-    clip: Option<&ClipMask>,
-    stats: &mut Stats,
+    placed: Placed<'_>,
+    target: Target<'_>,
     traced: &mut std::collections::HashSet<(Oid, String)>,
     font_id: Oid,
     threads: usize,
-    res: &Resources,
 ) {
+    let Page { doc, bytes, res } = page;
+    let Placed { ts, tm, ctm, colour } = placed;
+    let Target { r, clip, stats } = target;
     let scale = [ts.size * ts.tz, 0.0, 0.0, ts.size, 0.0, ts.ts];
     for &b in bytes {
         let code = b as i64;
@@ -2389,8 +2421,13 @@ impl<'a, 'd> Interp<'a, 'd> {
                     "Tj" => {
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
-                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
+                                Page { doc: self.doc, bytes: b, res },
+                                Faces { set: self.faces, caches: &mut self.caches },
+                                Placed { ts: &self.ts, tm: &mut self.tm, ctm: self.gs.ctm, colour: self.gs.fill },
+                                self.bold,
+                                Target { r: &mut self.r, clip: self.clip.as_deref(), stats: &mut self.stats },
+                                &mut self.type3_traced,
+                                self.threads,
                             );
                         }
                     }
@@ -2399,8 +2436,13 @@ impl<'a, 'd> Interp<'a, 'd> {
                         self.tm = self.tlm;
                         if let Some(Tok::Str(b)) = self.ops.iter().rev().find(|t| matches!(t, Tok::Str(_))) {
                             show_text(
-                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
+                                Page { doc: self.doc, bytes: b, res },
+                                Faces { set: self.faces, caches: &mut self.caches },
+                                Placed { ts: &self.ts, tm: &mut self.tm, ctm: self.gs.ctm, colour: self.gs.fill },
+                                self.bold,
+                                Target { r: &mut self.r, clip: self.clip.as_deref(), stats: &mut self.stats },
+                                &mut self.type3_traced,
+                                self.threads,
                             );
                         }
                     }
@@ -2421,8 +2463,13 @@ impl<'a, 'd> Interp<'a, 'd> {
                         self.tm = self.tlm;
                         if let Some(b) = strs.last() {
                             show_text(
-                                self.doc, b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm, self.gs.fill,
-                                self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
+                                Page { doc: self.doc, bytes: b, res },
+                                Faces { set: self.faces, caches: &mut self.caches },
+                                Placed { ts: &self.ts, tm: &mut self.tm, ctm: self.gs.ctm, colour: self.gs.fill },
+                                self.bold,
+                                Target { r: &mut self.r, clip: self.clip.as_deref(), stats: &mut self.stats },
+                                &mut self.type3_traced,
+                                self.threads,
                             );
                         }
                     }
@@ -2431,8 +2478,13 @@ impl<'a, 'd> Interp<'a, 'd> {
                             for item in arr.clone() {
                                 match item {
                                     Tok::Str(b) => show_text(
-                                        self.doc, &b, self.faces, &mut self.caches, &self.ts, &mut self.tm, self.gs.ctm,
-                                        self.gs.fill, self.bold, &mut self.r, self.clip.as_deref(), &mut self.stats, &mut self.type3_traced, self.threads, res,
+                                        Page { doc: self.doc, bytes: &b, res },
+                                        Faces { set: self.faces, caches: &mut self.caches },
+                                        Placed { ts: &self.ts, tm: &mut self.tm, ctm: self.gs.ctm, colour: self.gs.fill },
+                                        self.bold,
+                                        Target { r: &mut self.r, clip: self.clip.as_deref(), stats: &mut self.stats },
+                                        &mut self.type3_traced,
+                                        self.threads,
                                     ),
                                     Tok::Num(v) => tj_shift(v, &self.ts, &mut self.tm),
                                     _ => {}

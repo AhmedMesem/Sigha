@@ -94,8 +94,8 @@ src/pdf_raster.rs:1113
 src/pdf_raster.rs:1118
 src/pdf_raster.rs:1121
 src/pdf_raster.rs:1243
-src/pdf_raster.rs:2502
-src/pdf_raster.rs:2523
+src/pdf_raster.rs:2554
+src/pdf_raster.rs:2575
 src/pdf_read.rs:399
 src/pdf_read.rs:426
 src/pdf_read.rs:740
