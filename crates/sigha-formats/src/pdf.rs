@@ -1571,6 +1571,7 @@ impl<'a> Pdf<'a> {
         let mut contents: Vec<u8> = Vec::new();
         let names_contents = d.get("Contents").is_some();
         let mut read_any = false;
+        let mut lost_here = 0usize;
         
         let resolved_contents = match d.get("Contents") {
             Some(value) => Some(self.resolve(value)?),
@@ -1589,8 +1590,8 @@ impl<'a> Pdf<'a> {
                                 self.streams_too_large.set(self.streams_too_large.get() + 1);
                             }
                             Err(_) => {
-                                
                                 self.streams_lost.set(self.streams_lost.get() + 1);
+                                lost_here += 1;
                             }
                         }
                         contents.push(b'\n');
@@ -1607,7 +1608,10 @@ impl<'a> Pdf<'a> {
                         Err(Error::Limit { .. }) => {
                             self.streams_too_large.set(self.streams_too_large.get() + 1);
                         }
-                        Err(_) => self.streams_lost.set(self.streams_lost.get() + 1),
+                        Err(_) => {
+                            self.streams_lost.set(self.streams_lost.get() + 1);
+                            lost_here += 1;
+                        }
                     }
                 }
             }
@@ -1618,7 +1622,7 @@ impl<'a> Pdf<'a> {
             self.contents_unread.set(self.contents_unread.get() + 1);
         }
         let index = out.len();
-        out.push(Page { index, dict: d.clone(), contents, resources });
+        out.push(Page { index, dict: d.clone(), contents, resources, lost_streams: lost_here });
         Ok(())
     }
 
@@ -1663,6 +1667,11 @@ pub struct Page {
     pub dict: Dict,
     pub contents: Vec<u8>,
     pub resources: Dict,
+    /// Content streams this page named that could not be decoded, counted while
+    /// the page's contents were assembled. `Pdf::streams_lost` is the same loss
+    /// for the whole document; this is the per-page count a renderer needs to
+    /// say which page is missing part of its drawing.
+    pub lost_streams: usize,
 }
 
 fn be(bytes: &[u8]) -> u64 {
