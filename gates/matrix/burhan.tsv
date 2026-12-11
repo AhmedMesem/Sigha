@@ -12,7 +12,7 @@
 #       3 (nothing uses it yet). '-' for a cell that is not unwritten.
 # note: why, in one line. '-' when there is nothing to say.
 #
-# tree: 1a1b2de (2026-12-11)
+# tree: 2f6071c, 11 December 2026.
 add	commutative	proved	theorem add_comm peano.rs:248	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-
 add	distributive-left	undefined	-	-	-
