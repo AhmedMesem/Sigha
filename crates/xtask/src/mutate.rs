@@ -400,6 +400,14 @@ fn sites_in(file: &str, src: &str) -> Vec<Site> {
 
 /// The first line of a law list that is a row rather than a comment, as a
 /// mutant that deletes it.
+/// The files a run over these sites will rewrite, once each, in a stable order.
+fn files_a_run_rewrites(sites: &[Site]) -> Vec<String> {
+    let mut files: Vec<String> = sites.iter().map(|s| s.file.clone()).collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
 fn list_sites(root: &Path) -> Vec<Site> {
     let mut out = Vec::new();
     for rel in LAW_LISTS {
@@ -670,19 +678,18 @@ pub fn run(args: &[String]) -> i32 {
         return 2;
     }
     let log_path = out_dir.join("run.log");
-    // The original of every file this step rewrites, written before the first
-    // edit. The restore is per mutant and verified, so this is not the mechanism
-    // - it is what is left if the process is killed between the two, and a
-    // reader who finds the tree changed can put it back without a git fetch.
     let orig_dir = crate::guard::originals_dir(&root);
-    let files: Vec<String> = TARGETS.iter().map(|t| t.file.to_string()).collect();
-    if let Err(e) = crate::guard::record_originals(&root, &orig_dir, &files) {
-        eprintln!("xtask mutate: {e}");
-        return 2;
-    }
+    // Every file this run will rewrite, not only the source targets: the law
+    // lists are rewritten too, one line deleted at a time, and a run killed in
+    // the middle of one leaves it short a line. A repair that knows only the
+    // source files refuses the tree the run itself made dirty.
+    let files = files_a_run_rewrites(&sites);
 
-    // Before the tree is judged clean: a run that was killed holds no guard, so
-    // the bytes it found are the only thing that can say what this tree was.
+    // Before this run records anything of its own, and before the tree is judged
+    // clean: a run that was killed holds no guard, so the bytes it left in the
+    // originals directory are the only thing that can say what this tree was.
+    // Recording first would put this run's bytes in the slot the repair needs,
+    // and the mutant would come back as the original.
     match crate::guard::recover_originals(&root, &orig_dir) {
         Ok(repaired) if repaired.is_empty() => {}
         Ok(repaired) => {
@@ -697,18 +704,23 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     }
+
+    // The original of every file this step rewrites, written before the first
+    // edit. The restore is per mutant and verified, so this is not the mechanism
+    // - it is what is left if the process is killed between the two, and a
+    // reader who finds the tree changed can put it back without a git fetch.
+    if let Err(e) = crate::guard::record_originals(&root, &orig_dir, &files) {
+        eprintln!("xtask mutate: {e}");
+        return 2;
+    }
     match dirty_files(&root) {
         Some(d) if d.is_empty() => {}
         Some(d) => {
             eprintln!(
-                "xtask mutate: the tree is not clean ({} changed paths, first: {}); this step rewrites files and restores them, so it refuses to run over work it cannot tell from its own. If a previous run was killed mid-mutant, the bytes it found are in {}/originals",
+                "xtask mutate: the tree is not clean ({} changed paths, first: {}); this step rewrites files and restores them, so it refuses to run over work it cannot tell from its own. A killed run's bytes are kept in {}, and the next run puts them back before it looks at anything",
                 d.len(),
                 d[0],
-                std::env::var("CARGO_TARGET_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|_| root.join("target"))
-                    .join("xtask-mutate")
-                    .display()
+                crate::guard::originals_dir(&root).display()
             );
             return 2;
         }
@@ -925,5 +937,36 @@ mod restore_tests {
         let repaired = crate::guard::recover_originals(&root, &orig_dir).expect("recover");
         assert_eq!(repaired, vec![target.to_string()]);
         assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+    }
+}
+
+#[cfg(test)]
+mod files_tests {
+    use super::*;
+
+    /// The defect this pins: the run recorded the five source targets and not
+    /// the law lists, which it also rewrites. A run killed while deleting a line
+    /// from one left it short a line, and the next run refused the tree it had
+    /// made dirty instead of putting the line back.
+    #[test]
+    fn the_recorded_files_cover_the_law_lists_too() {
+        let root = std::env::temp_dir().join(format!("xtask-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("gates/laws")).expect("laws dir");
+        std::fs::write(root.join("gates/laws/lzw.txt"), "crates/a.rs:1\n").expect("write");
+        let mut sites = list_sites(&root);
+        sites.push(Site {
+            file: "crates/a.rs".to_string(),
+            line: 1,
+            function: String::new(),
+            ordinal: None,
+            kind: "const",
+            before: "1".to_string(),
+            after: "2".to_string(),
+        });
+        let files = files_a_run_rewrites(&sites);
+        assert!(files.contains(&"crates/a.rs".to_string()), "{files:?}");
+        assert!(files.contains(&"gates/laws/lzw.txt".to_string()), "{files:?}");
+        assert_eq!(files.len(), 2, "each file once: {files:?}");
     }
 }

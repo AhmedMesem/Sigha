@@ -77,7 +77,14 @@ pub fn record_originals(root: &Path, orig_dir: &Path, files: &[String]) -> Resul
     let mut index = std::fs::read_to_string(&index_path).unwrap_or_default();
     for rel in files {
         let Ok(text) = std::fs::read_to_string(root.join(rel)) else { continue };
-        std::fs::write(slot(orig_dir, rel), &text).map_err(|e| format!("cannot keep {rel}: {e}"))?;
+        let kept = slot(orig_dir, rel);
+        // The first recording wins. A second one is a run that found the tree
+        // already changed, and the bytes in the slot are older than the ones it
+        // is holding: writing them here would make a mutant the original and
+        // leave the repair with nothing to put back.
+        if !kept.exists() {
+            std::fs::write(&kept, &text).map_err(|e| format!("cannot keep {rel}: {e}"))?;
+        }
         if !index.lines().any(|l| l.trim() == rel.as_str()) {
             index.push_str(rel);
             index.push('\n');
@@ -146,6 +153,26 @@ mod tests {
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
         let repaired = recover_originals(&root, &orig_dir).expect("recover");
         assert!(repaired.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn a() {}\n");
+    }
+
+    /// The defect this pins: the next run recorded the bytes it found as the
+    /// original before it recovered them, so the mutant became the truth and the
+    /// repair had nothing left to put back.
+    #[test]
+    fn a_second_recording_keeps_the_first_bytes() {
+        let root = scratch("second-record");
+        let file = root.join("a.rs");
+        std::fs::write(&file, "fn a() {}\n").expect("write");
+        let orig_dir = originals_dir(&root);
+        record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
+        std::fs::write(&file, "fn b() {}\n").expect("mutate");
+        // The run that finds a changed tree records what it finds before it
+        // looks at anything; that must not be able to make the mutant the
+        // original.
+        record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record again");
+        let repaired = recover_originals(&root, &orig_dir).expect("recover");
+        assert_eq!(repaired, vec!["a.rs".to_string()]);
         assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn a() {}\n");
     }
 }
