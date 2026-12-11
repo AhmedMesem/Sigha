@@ -26,6 +26,11 @@ The two checks in `src/webp/lossless.rs:37` and `:72` are still two checks
 against one constant, not two definitions; `:72`'s message just drops the number
 that `:37` carries.
 
+The lesson, not the case: a `pub use` is not a third definition, and the two
+definitions that each compare against their own copy are both real duplicates.
+Seeing `pub use` next to a number says nothing about whether another `const` of
+that name exists elsewhere.
+
 ## (a) Two different values, both paths live, same concept
 
 None in the const scan. The only one found was the form-nesting depth (8 in the

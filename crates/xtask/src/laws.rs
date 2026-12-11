@@ -1573,9 +1573,15 @@ pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
 /// A number written the way a `const` writes it: digits, separators, a hex
 /// prefix, and a type suffix that is not part of the value.
 fn const_value(text: &str) -> Option<u128> {
-    let t = text.trim();
-    let t = t.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let t: String = t.chars().filter(|c| *c != '_').collect();
+    // A type suffix is one of a known list, never "any trailing letters":
+    // trimming letters turns 0xffff_ffff into 0x, and the check then compares a
+    // number that is not in the file.
+    const SUFFIX: [&str; 12] = [
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+    ];
+    let t: String = text.trim().chars().filter(|c| *c != '_').collect();
+    let t = t.trim();
+    let t = SUFFIX.iter().find_map(|s| t.strip_suffix(s)).unwrap_or(t);
     if let Some(hex) = t.strip_prefix("0x") {
         return u128::from_str_radix(hex, 16).ok();
     }
