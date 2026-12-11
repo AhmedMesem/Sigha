@@ -127,7 +127,7 @@ crates/burhan/tests/proofs.rs::the_axiom_count_is_pinned_at_thirty	applied
 crates/burhan/tests/proofs.rs::the_byte_count_the_kernel_proves_is_the_one_the_tree_calls	applied
 crates/burhan/tests/proofs.rs::the_gif_side_the_kernel_proves_is_the_one_the_writer_writes	applied
 crates/burhan/tests/proofs.rs::the_movie_duration_the_kernel_proves_is_the_one_the_writer_widens	applied
-crates/burhan/tests/proofs.rs::the_mp4_durations_the_kernel_proves_are_the_ones_the_writer_clamps	applied
+crates/burhan/tests/proofs.rs::the_mp4_field_the_kernel_proves_is_exact_at_its_bound	applied
 crates/burhan/tests/proofs.rs::the_mp4_side_the_kernel_proves_is_the_one_the_writer_writes	applied
 crates/burhan/tests/proofs.rs::the_mpegts_length_the_kernel_proves_is_the_one_the_writer_writes	applied
 crates/burhan/tests/proofs.rs::the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates	applied
