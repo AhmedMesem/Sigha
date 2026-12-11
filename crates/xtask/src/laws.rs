@@ -1037,17 +1037,22 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             // is what it is saturating against: `len().saturating_sub(1)` guards
             // an empty list, not a bound on a user's input, and counting every one
             // of them buried the 581 real sites under 251 others.
-            // Measured, and not taken yet: a `saturating_add` is the same
-            // decision as a `checked_add` with a different answer at the
-            // ceiling, and this law cannot see it. Counting every saturating
-            // call as a checked one takes the list from 581 sites to 832, and
-            // most of the 251 are `len().saturating_sub(1)` - a guard against an
-            // empty list, not a bound on a user's input. The one site that is a
-            // real limit (`crates/sigha-codecs/src/media/video/webp/lossy.rs`)
-            // needs a rule that tells the two apart, and that rule is not this
-            // one. Recorded here because a law that cannot see a rewrite of its
-            // own decision is the defect this file exists to name.
-            let kind = if t.contains("checked_mul(")
+            // The rule that tells them apart is the ceiling: a saturating call
+            // on a line that names a bound (`usize::MAX`, `u32::MAX`, `::MIN`)
+            // is the same decision as a checked one with a different answer at
+            // the ceiling, and a `saturating_add` there stops at a real limit
+            // instead of reporting. A `len().saturating_sub(1)` names no bound,
+            // so it stays out. Counting every saturating call instead of only
+            // the ones on a named bound took the list from 581 sites to 832,
+            // 251 of them empty-list guards, which is why the bound is part of
+            // the test and not a detail of it.
+            let ceiling = t.contains("::MAX") || t.contains("::MIN");
+            let saturating = t.contains("saturating_add(")
+                || t.contains("saturating_sub(")
+                || t.contains("saturating_mul(");
+            let kind = if saturating && ceiling {
+                "checked"
+            } else if t.contains("checked_mul(")
                 || t.contains("checked_add(")
                 || t.contains("checked_sub(")
                 || t.contains("checked_div(")
