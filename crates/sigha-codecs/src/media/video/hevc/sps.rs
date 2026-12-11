@@ -362,6 +362,15 @@ impl Sps {
         s.bit_depth_luma = b.ue()? + 8;
         s.bit_depth_chroma = b.ue()? + 8;
         s.log2_max_poc_lsb = b.ue()? + 4;
+        // 4..=16, the same range the H.264 set states, and for the same reason:
+        // this value is a bit count at `slice.rs` and a shift width here, and
+        // nothing downstream may assume it.
+        if !(4..=16).contains(&s.log2_max_poc_lsb) {
+            return err(format!(
+                "hevc: log2_max_poc_lsb {} is outside the 4..=16 the spec allows",
+                s.log2_max_poc_lsb
+            ));
+        }
         let ordering_info_present = b.flag()?;
         let first = if ordering_info_present { 0 } else { s.max_sub_layers_minus1 as usize };
         for _ in first..=s.max_sub_layers_minus1 as usize {
