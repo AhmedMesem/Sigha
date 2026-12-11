@@ -57,12 +57,20 @@ pub fn picture_guard(width: usize, height: usize) -> Result<(), String> {
 }
 
 // The ceiling as arithmetic on a count and two dimensions, so it can be asked
-// before anything is decoded: the picture count comes from the sample table and
-// the dimensions from the sequence parameter set. This is the window: how many
-// pictures this build holds at the same time, which for the H.264 route is the
-// whole stream, because that route decodes every picture at open and keeps it.
+// before anything is decoded: the count comes from the call site and the
+// dimensions from the sequence parameter set. The count is the window, not the
+// file's length - WINDOW_PICTURES pictures the consumer holds plus the decoder's
+// references - because `H264Track::decode_one` drops the oldest picture once the
+// window is full. This comment used to say the window was the whole stream
+// "because that route decodes every picture at open and keeps it", which that
+// function contradicts: 32 pictures of 1080p peak at what 8 cost, because three
+// are held and the rest are handed over and dropped.
 pub fn decoded_size_guard(pictures: usize, width: usize, height: usize) -> Result<(), String> {
-    let needed = pictures.saturating_mul(picture_bytes(width, height));
+    // The allocation, not the visible samples: a picture is held at whole
+    // macroblocks, so 641x481 costs 488,064 bytes and not 463,043. Counting the
+    // samples let 1,159 pictures through a ceiling that only holds 1,100, and the
+    // 59 extra were 27.5 MB over the budget the ceiling promises.
+    let needed = pictures.saturating_mul(super::h264::frame::allocation_bytes(width, height));
     if needed > MAX_DECODED_BYTES {
         return Err(format!(
             "h264: this build holds a whole decoded stream in memory, and {pictures} pictures of \
@@ -849,6 +857,8 @@ mod flv_source_tests {
 mod window_tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
+    use crate::media::video::h264::frame;
+    use crate::media::video::h264::frame::Frame;
 
     /// A stream in the tree, kept for the three flat pictures it holds. Its
     /// parameter sets are the ones a real encoder wrote, and the picture
@@ -953,6 +963,74 @@ mod window_tests {
             s.extend_from_slice(&[0x88, 0x80, 0x00, 0x2f, 0xff, 0xff, 0xff, 0xff]);
         }
         s
+    }
+
+    /// A picture is held at whole macroblocks, so the memory a stream of them
+    /// costs is the count times what `Frame::new` allocates - not the count times
+    /// the visible samples. Counting samples let 1,159 pictures of 641x481 through
+    /// a ceiling that holds 1,100: 59 pictures, 27.5 MB, over the budget the
+    /// ceiling promises. The guard has to refuse the 1,101st picture.
+    #[test]
+    fn a_641_by_481_stream_holds_the_pictures_the_ceiling_pays_for_and_not_fifty_nine_more() {
+        let (width, height) = (641, 481);
+        let per_picture = frame::allocation_bytes(width, height);
+        assert_eq!(
+            per_picture, 488_064,
+            "a 641x481 picture is 41 by 31 macroblocks, 384 bytes each, so it costs 488,064 bytes"
+        );
+
+        let mut allowed = 0usize;
+        while decoded_size_guard(allowed + 1, width, height).is_ok() {
+            allowed += 1;
+            assert!(allowed < 100_000, "the guard must refuse something");
+        }
+        assert_eq!(
+            allowed, 1_100,
+            "the ceiling is 536,870,400 bytes and a picture costs 488,064, so 1,100 pictures fit              and the 1,101st does not; the guard allowed {allowed}"
+        );
+        assert!(
+            allowed * per_picture <= MAX_DECODED_BYTES,
+            "the pictures the guard allows must fit in the ceiling: {allowed} x {per_picture} = {}              against {MAX_DECODED_BYTES}",
+            allowed * per_picture
+        );
+        assert!(
+            (allowed + 1) * per_picture > MAX_DECODED_BYTES,
+            "and the guard must not refuse a picture that still fits"
+        );
+
+        // The size this guard used to count: the visible samples. It is what let
+        // the 59 extra pictures through, so the numbers in the defect are the
+        // numbers here.
+        let samples = picture_bytes(width, height);
+        assert_eq!(samples, 463_043);
+        assert_eq!(
+            MAX_DECODED_BYTES / samples,
+            1_159,
+            "the samples-only count is the 1,159 this guard used to allow"
+        );
+        assert!(
+            1_159 * per_picture > MAX_DECODED_BYTES,
+            "and those 1,159 pictures are {} bytes of allocation, over the ceiling",
+            1_159 * per_picture
+        );
+    }
+
+    /// The number the guard counts is the number the allocation makes: asked of
+    /// the picture the decoder builds, not of a formula beside it.
+    #[test]
+    fn the_ceiling_counts_what_the_decoder_allocates() {
+        for (width, height) in
+            [(1, 1), (3, 3), (16, 16), (17, 17), (641, 481), (642, 482), (1280, 720), (3840, 2160)]
+        {
+            let frame = Frame::new(width, height);
+            let allocated = frame.y.len() + frame.u.len() + frame.v.len();
+            assert_eq!(
+                allocated,
+                frame::allocation_bytes(width, height),
+                "a {width}x{height} picture allocates {allocated} bytes, and the ceiling counts                  {}",
+                frame::allocation_bytes(width, height)
+            );
+        }
     }
 
     /// The ceiling used to be on the whole decoded stream, so how long a video
