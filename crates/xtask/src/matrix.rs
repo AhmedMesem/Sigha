@@ -68,6 +68,11 @@ const TEST_REASONS: [&str; 6] = [
 
 const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "undefined"];
 
+/// The three category errors a cell can be. An `undefined` cell that does not
+/// say which one it is has not been read, and a cell that is not `undefined`
+/// cannot be any of them.
+const SHAPES: [&str; 3] = ["order", "operation", "second-operation"];
+
 struct Cell {
     row: String,
     column: String,
@@ -75,6 +80,7 @@ struct Cell {
     evidence: String,
     risk: String,
     note: String,
+    shape: String,
 }
 
 impl Cell {
@@ -94,12 +100,30 @@ fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
             continue;
         }
         let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 6 {
+        if f.len() != 7 {
             return Err(format!(
-                "{}:{}: a cell has six columns (row, column, state, evidence, risk, note); this line has {}",
+                "{}:{}: a cell has seven columns (row, column, state, evidence, risk, note, shape); this line has {}",
                 path.display(),
                 n + 1,
                 f.len()
+            ));
+        }
+        if f[2] == "undefined" && !SHAPES.contains(&f[6]) {
+            return Err(format!(
+                "{}:{}: an `undefined` cell says which category error it is ({}); this one says `{}`",
+                path.display(),
+                n + 1,
+                SHAPES.join(", "),
+                f[6]
+            ));
+        }
+        if f[2] != "undefined" && f[6] != "-" {
+            return Err(format!(
+                "{}:{}: `{}` carries the shape `{}`, and only an `undefined` cell has one",
+                path.display(),
+                n + 1,
+                f[2],
+                f[6]
             ));
         }
         if !STATES.contains(&f[2]) {
@@ -118,6 +142,7 @@ fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
             evidence: f[3].to_string(),
             risk: f[4].to_string(),
             note: f[5].to_string(),
+            shape: f[6].to_string(),
         });
     }
     if out.is_empty() {
@@ -705,10 +730,20 @@ pub fn run(args: &[String]) -> i32 {
         .iter()
         .map(|(s, n)| format!("{n} {s}"))
         .collect();
+    let shapes: Vec<String> = SHAPES
+        .iter()
+        .map(|sh| {
+            format!(
+                "{} {sh}",
+                cells.iter().filter(|c| c.shape == *sh).count()
+            )
+        })
+        .collect();
     println!(
-        "matrix: {} cells ({}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
+        "matrix: {} cells ({}; undefined by shape: {}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
         cells.len(),
         states.join(", "),
+        shapes.join(", "),
         theorems.len(),
         unclaimed.len(),
         tests.len(),
@@ -789,12 +824,17 @@ fn render(
     out.push(String::new());
     out.push("## This page is not coverage".into());
     out.push(String::new());
+    let by_shape: Vec<String> = SHAPES
+        .iter()
+        .map(|sh| format!("{} {sh}", cells.iter().filter(|c| c.shape == *sh).count()))
+        .collect();
     out.push(format!(
-        "{} cells: **{} proved, {} unwritten, {} undefined, {} refuted**.",
+        "{} cells: **{} proved, {} unwritten, {} undefined ({}), {} refuted**.",
         cells.len(),
         count("proved"),
         count("unwritten"),
         count("undefined"),
+        by_shape.join(", "),
         count("refuted")
     ));
     out.push(String::new());

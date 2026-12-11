@@ -7,7 +7,7 @@ measured on is the one named in the header of `gates/matrix/burhan.tsv`.
 
 ## This page is not coverage
 
-66 cells: **23 proved, 21 unwritten, 22 undefined, 0 refuted**.
+66 cells: **23 proved, 21 unwritten, 22 undefined (4 order, 16 operation, 2 second-operation), 0 refuted**.
 
 A `proved` cell says a theorem with that name is in the tree. It does not say a test
 calls it, and it does not say the theorem is right: every one of them rests on the
