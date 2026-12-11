@@ -13,11 +13,11 @@ Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w
     cargo run --offline --example definitions # a name is unfolded, then checked
 
 ## Layout
-- src/kernel.rs  trusted base (Thm has private fields; only kernel rules build one): the
-  logic rules (equality, `p -> q`, `forall`, induction), and the Peano equations that
-  define + and *
-- src/peano.rs   the theorems built from those rules, and `TRUSTED`, the whole list of
-  what a caller may take without proof
+- src/kernel.rs  the rules (Thm has private fields; only a rule builds one): 29 of them,
+  in three lists - 17 arithmetic axioms, 11 logic rules and 1 numeral computation - and
+  the module comment at the top of the file names every one
+- src/peano.rs   the theorems built from those rules, and `TRUSTED`, which names 19 of
+  the 29: the arithmetic axioms and the arrow's two directions
 - src/order.rs   `<=`, derived from its definition: `a <= b` when some `k` makes `a + k = b`
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
 - src/z.rs       integers as pairs: `(a, b)` is `a - b`, and `a + d = c + b` is what makes
@@ -29,7 +29,7 @@ Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w
 
 ## Limits
 - Naturals with +, *, <= only. No subtraction, division, signed types, loops or proof search. Proofs are written by hand. `forall` and induction exist; induction is on one named variable at a time, not a general induction schema. Integers exist as pairs of naturals in `z`: there is no subtraction operation, and two integer equalities cannot yet be composed, because composition needs cancellation, and cancellation is proved (`peano::add_cancel`) but the composition lemma that uses it, `z_trans`, is not written yet. Until it is, the integer rung states and proves single identities only. The arrow itself exists: `Prop::Imp` with `imp_intro` and `imp_elim`.
-- Kernel is 526 lines, reviewed only by its author, not formally verified. Nineteen rules are trusted (`peano::TRUSTED`), and all nineteen are definitions or logic: the two equations defining +, the two defining *, `succ_congr`/`succ_lit`/`succ_inj` for the successor, `le_intro`/`le_elim` defining `<=` as `a + k = b`, `divmod_intro`/`divmod_eq`/`divmod_lt` and `ceil_intro`/`ceil_up`/`ceil_down`, which write a division and a ceiling as equations, `z_intro`/`z_elim`, which define equality of integer pairs by `a + d = c + b`, and `imp_intro`/`imp_elim`, the two directions of `p -> q`. Not one of them says a fact about +, * or <=. Everything else is a theorem in `peano`, `order`, `divmod` and `z`, and `peano::report` rebuilds all of them on every call.
+- Kernel is 549 lines, reviewed only by its author, not formally verified. Twenty-nine rules are trusted, in three lists: **17 arithmetic axioms** (the two equations defining +, the two defining *, `succ_congr`/`succ_lit`/`succ_inj`, `le_intro`/`le_elim` defining `<=` as `a + k = b`, `divmod_intro`/`divmod_eq`/`divmod_lt` and `ceil_intro`/`ceil_up`/`ceil_down`, and `z_intro`/`z_elim` defining equality of integer pairs by `a + d = c + b`), **11 logic rules** (`assume`, `refl`, `sym`, `trans`, `add_congr`, `mul_congr`, `all_elim`, `all_intro`, `induction`, and the arrow's `imp_intro`/`imp_elim`), and **1 numeral computation** (`eval_lit`). Not one of the seventeen says a fact about +, * or <=. `peano::TRUSTED` names 19 of the 29 - the arithmetic axioms and the arrow's two directions - and is not the whole list; `tests/trusted_lists.rs` pins the three numbers and their total. Everything else is a theorem in `peano`, `order`, `divmod` and `z`, and `peano::report` rebuilds all of them on every call.
 - Definitions are notation and recursion is not supported. `defs::Defs` accepts `name | parameters | body`, refuses a body that mentions its own name or that closes a cycle, and unfolds every application before the kernel sees a term; `mk` refuses a theorem that still names one. A recursive definition would need a termination check and a rule that is not notation, so it is refused rather than accepted and unrolled.
 - `subst` refuses a term that a binder would capture, and `induction` refuses a premise that depends on the induction variable. It refuses; it never renames.
 - Binding to real code is by single-source generics over the `Arith` trait; it does not read arbitrary Rust. Compiler behaviour is assumed to match the u64 reading.
