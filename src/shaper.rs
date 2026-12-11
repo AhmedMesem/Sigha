@@ -505,7 +505,7 @@ impl<'f> Shaper<'f> {
             if rtl {
                 buf.reverse();
             }
-            crate::shaper_gpos::apply_gpos(data, gpos, layout.gdef.as_ref(), &self.script_tag, rtl, buf)?;
+            crate::shaper_gpos::apply_gpos(data, gpos, layout.gdef.as_ref(), &layout.mark_indexes, &self.script_tag, rtl, buf)?;
             
             if crate::shaper_gpos::kern_lookups(gpos, &self.script_tag).is_empty()
                 && crate::shaper_gpos::kern_lookups(gpos, b"DFLT").is_empty()
