@@ -19,6 +19,21 @@
 //!   stopped measuring.
 //!
 //! Every failure names the cell, not a line: a line moves, a cell does not.
+//!
+//! The page and the statements file are generated, and neither is in git. They
+//! were, and every pull request regenerated them, so every pull request conflicted
+//! with every other one on them. Measured on 12 December: 47 of the 50 open pull
+//! requests conflicted on `.github/LANES.md` alone, and rebasing them with the
+//! generated files resolved took the clean ones from 1 to 14. The three data files
+//! stay in git - a claim is written by a person - and the two generated files are
+//! written to `target/matrix/` and published by the run that checked them.
+//!
+//! `--check` therefore verifies what it just produced instead of comparing it with
+//! a copy that every branch had to regenerate by hand. What that gives up is the
+//! diff against the last commit: a renderer that changed its prose without
+//! changing a cell is no longer refused, and it is visible in the published page
+//! instead. What it keeps is every rule below, and the page itself: every row, one
+//! mark per column, and each mark the state the data gives that cell.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -28,8 +43,8 @@ const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
 const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
 const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
-const PAGE: &str = "docs/burhan-matrix.md";
-const STATEMENTS: &str = "gates/matrix/burhan-statements.tsv";
+const PAGE: &str = "target/matrix/burhan-matrix.md";
+const STATEMENTS: &str = "target/matrix/burhan-statements.tsv";
 
 /// The columns, in the order the page prints them. A column the data has and
 /// this list does not is a column nobody decided where to put.
@@ -750,20 +765,6 @@ pub fn run(args: &[String]) -> i32 {
                 return 2;
             }
         };
-        let mut dump = String::new();
-        for (name, statement) in &statements {
-            dump.push_str(&format!("{name}\t{statement}\n"));
-        }
-        let spath = root.join(STATEMENTS);
-        if let Some(dir) = spath.parent()
-            && let Err(e) = std::fs::create_dir_all(dir) {
-                eprintln!("matrix: {}: {e}", dir.display());
-                return 2;
-            }
-        if let Err(e) = std::fs::write(&spath, &dump) {
-            eprintln!("matrix: {}: {e}", spath.display());
-            return 2;
-        }
         let stamp = match crate_fingerprint(&root) {
             Ok(s) => s,
             Err(e) => {
@@ -773,14 +774,8 @@ pub fn run(args: &[String]) -> i32 {
         };
         let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
         let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
-        let path = root.join(PAGE);
-        if let Some(dir) = path.parent()
-            && let Err(e) = std::fs::create_dir_all(dir) {
-                eprintln!("matrix: {}: {e}", dir.display());
-                return 2;
-            }
-        if let Err(e) = std::fs::write(&path, &page) {
-            eprintln!("matrix: {}: {e}", path.display());
+        if let Err(e) = write_generated(&root, &statements, &page) {
+            eprintln!("matrix: {e}");
             return 2;
         }
         println!(
@@ -855,22 +850,20 @@ pub fn run(args: &[String]) -> i32 {
     if let Err(e) = burhan_builds(&root) {
         failures.push(format!("burhan does not build: {e}"));
     }
-    let statements = kernel_statements(&root).unwrap_or_default();
-    match std::fs::read_to_string(root.join(STATEMENTS)) {
-        Ok(on_disk) => {
-            let mut want = String::new();
-            for (name, statement) in &statements {
-                want.push_str(&format!("{name}\t{statement}\n"));
-            }
-            if on_disk != want {
-                failures.push(format!(
-                    "{STATEMENTS} is not what the crate says; run `cargo xtask matrix --write`"
-                ));
-            }
+    // The statements are generated from the crate, so there is no committed copy
+    // left to compare them with: the check is on the content the crate produced
+    // just now, and the file is written where a build output belongs. A statement
+    // with no name, with no text, or with a tab in it is a line the file cannot
+    // hold, and the page prints every one of them.
+    let statements = match kernel_statements(&root) {
+        Ok(m) => m,
+        Err(e) => {
+            failures.push(e);
+            BTreeMap::new()
         }
-        Err(_) => failures.push(format!(
-            "{STATEMENTS} is missing; run `cargo xtask matrix --write`"
-        )),
+    };
+    if let Err(e) = statements_are_well_formed(&statements) {
+        failures.push(e);
     }
 
     // Rule one: a cell's evidence resolves.
@@ -1061,9 +1054,6 @@ pub fn run(args: &[String]) -> i32 {
         ));
     }
 
-    // The page is what the data produces, or it is a page that stopped being
-    // generated. A missing page is the same failure as a stale one: the command
-    // that writes it is in the tree, so nothing has to keep it by hand.
     let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
 
     // A proved cell's statement is the theorem's, read from the crate. A hand
@@ -1078,15 +1068,31 @@ pub fn run(args: &[String]) -> i32 {
                 ));
             }
     }
+
+    // The page is what the data produces, and it is no longer a file in git: every
+    // pull request regenerated it and conflicted with every other one on it. What
+    // stands where the comparison against a committed copy stood is the page this
+    // tree produces: every row present, one mark per column, and every mark the
+    // state the data gives that cell. A renderer that drops a cell drops a claim,
+    // and that is what this refuses.
     let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
-    match std::fs::read_to_string(root.join(PAGE)) {
-        Ok(now) if now == rendered => {}
-        Ok(_) => failures.push(format!(
-            "{PAGE} is not what the data produces; run `cargo xtask matrix --write`"
-        )),
-        Err(_) => failures.push(format!(
-            "{PAGE} is missing; run `cargo xtask matrix --write`"
-        )),
+    match page_is_complete(&rendered, &cells) {
+        Ok(marks) => println!("matrix: the page carries {marks} marks, one per row and column"),
+        Err(e) => failures.push(e),
+    }
+    // The same data and the same tree render the same page twice: a page that
+    // changes between two renders of one tree is a page a reader cannot compare
+    // with the one the last run published.
+    let again = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
+    if again != rendered {
+        failures.push(format!(
+            "{PAGE} is not the same twice: two renders of one tree disagree"
+        ));
+    }
+    // `--check` writes them too: the run that verified the page is the run that
+    // publishes it, so a reader reaches the page without anyone committing it.
+    if let Err(e) = write_generated(&root, &statements, &rendered) {
+        failures.push(e);
     }
 
     let mut by_state: Vec<(String, usize)> = STATES
@@ -1143,6 +1149,109 @@ fn mark(state: &str) -> &'static str {
         "unwritten" => "—",
         _ => "·",
     }
+}
+
+/// The statements, one line per theorem: the name, a tab, the statement.
+fn statements_text(statements: &BTreeMap<String, String>) -> String {
+    let mut dump = String::new();
+    for (name, statement) in statements {
+        dump.push_str(&format!("{name}\t{statement}\n"));
+    }
+    dump
+}
+
+/// The two generated files, written where a build output belongs. Both modes write
+/// them: neither is a diff against a committed copy any more, and a page only a
+/// command can produce has to be produced somewhere a reader can reach.
+fn write_generated(
+    root: &Path,
+    statements: &BTreeMap<String, String>,
+    page: &str,
+) -> Result<(), String> {
+    let files = [(STATEMENTS, statements_text(statements)), (PAGE, page.to_string())];
+    for (path, text) in files {
+        let full = root.join(path);
+        if let Some(dir) = full.parent()
+            && let Err(e) = std::fs::create_dir_all(dir) {
+                return Err(format!("{}: {e}", dir.display()));
+            }
+        if let Err(e) = std::fs::write(&full, &text) {
+            return Err(format!("{}: {e}", full.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Every statement the file can hold: a name, a line of text, no tab in it.
+fn statements_are_well_formed(statements: &BTreeMap<String, String>) -> Result<usize, String> {
+    if statements.is_empty() {
+        return Err(
+            "the crate's statements came back empty, and the file would be a page with no lines"
+                .to_string(),
+        );
+    }
+    for (name, statement) in statements {
+        if name.trim().is_empty() {
+            return Err("a statement has no name, and a line with no name cannot be read".to_string());
+        }
+        if statement.trim().is_empty() {
+            return Err(format!("`{name}` has no statement: the crate printed an empty line for it"));
+        }
+        if statement.contains('\t') || statement.contains('\n') {
+            return Err(format!(
+                "the statement for `{name}` carries a tab or a newline, and the file is one statement per line"
+            ));
+        }
+    }
+    Ok(statements.len())
+}
+
+/// Every cell the page was generated from, where the page puts it: one line per
+/// row of the matrix, one cell per column, and each cell the mark the data's state
+/// gives it.
+///
+/// This is the whole of the page check now, and it is a function so a test can hand
+/// it a page that lost a cell: a check nobody has seen refuse is a check nobody
+/// knows works.
+fn page_is_complete(page: &str, cells: &[Cell]) -> Result<usize, String> {
+    let mut rows: Vec<&str> = Vec::new();
+    for c in cells {
+        if !rows.contains(&c.row.as_str()) {
+            rows.push(&c.row);
+        }
+    }
+    let mut checked = 0usize;
+    for row in &rows {
+        let head = format!("| **{row}** |");
+        let line = page
+            .lines()
+            .find(|l| l.starts_with(&head))
+            .ok_or_else(|| format!("the page has no row for `{row}`"))?;
+        let marks: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if marks.len() != COLUMNS.len() + 1 {
+            return Err(format!(
+                "the row for `{row}` has {} cells and {} columns need {}",
+                marks.len(),
+                COLUMNS.len(),
+                COLUMNS.len() + 1
+            ));
+        }
+        for (i, column) in COLUMNS.iter().enumerate() {
+            let want = cells
+                .iter()
+                .find(|c| c.row == *row && c.column == *column)
+                .map(|c| mark(&c.state))
+                .unwrap_or(mark("undefined"));
+            if marks[i + 1] != want {
+                return Err(format!(
+                    "the page says `{}` for `{row}/{column}` and the data says `{want}`",
+                    marks[i + 1]
+                ));
+            }
+            checked += 1;
+        }
+    }
+    Ok(checked)
 }
 
 /// The page, from the two data files and nothing else. `--write` writes this
@@ -1650,5 +1759,51 @@ pub fn subst(t: &Thm) -> Result<Thm, Error> { todo!() }
             vec!["crates/burhan/tests/or.rs::the_numeral_instance_is_two".to_string()]
         );
         assert!(evidence_theorems(ev).is_empty());
+    }
+
+    /// A page that lost a cell is a page that lost a claim, and a page that moved a
+    /// mark is a page that says something the data does not. Both directions: a
+    /// check that says "complete" to everything passes the first half of this test
+    /// and fails the rest.
+    #[test]
+    fn a_page_that_lost_a_cell_is_refused_and_a_whole_one_is_not() {
+        let cell = |column: &str, state: &str| Cell {
+            row: "z".to_string(),
+            column: column.to_string(),
+            state: state.to_string(),
+            evidence: "-".to_string(),
+            risk: "3".to_string(),
+            note: "-".to_string(),
+            shape: "-".to_string(),
+        };
+        let cells = vec![cell("commutative", "proved"), cell("identity", "unwritten")];
+        let mut line = String::from("| **z** |");
+        for column in COLUMNS {
+            let state = cells
+                .iter()
+                .find(|c| c.row == "z" && c.column == column)
+                .map(|c| c.state.as_str())
+                .unwrap_or("undefined");
+            line.push_str(&format!(" {} |", mark(state)));
+        }
+        let good = format!("| row | {} |\n| --- | --- |\n{line}\n", COLUMNS.join(" | "));
+        assert!(
+            page_is_complete(&good, &cells).is_ok(),
+            "the page the data produces is refused"
+        );
+        assert!(
+            page_is_complete("", &cells).is_err(),
+            "a page with no rows was accepted"
+        );
+        let moved = good.replace(mark("unwritten"), mark("proved"));
+        assert!(
+            page_is_complete(&moved, &cells).is_err(),
+            "a page whose mark disagrees with the data was accepted"
+        );
+        let short = good.replace(&format!(" {} |", mark("undefined")), "");
+        assert!(
+            page_is_complete(&short, &cells).is_err(),
+            "a row with a column missing was accepted"
+        );
     }
 }

@@ -2,3 +2,11 @@ target/
 *.log
 .vault
 .vault/
+
+# The generated tables. They are written by `cargo xtask lanes` and `cargo xtask
+# matrix` from the commits, the crate and the matrix data, and every pull request
+# that committed them conflicted with every other one on them. CI publishes them
+# with the run that checked them; see `docs/lanes.md`.
+.github/LANES.md
+docs/burhan-matrix.md
+gates/matrix/burhan-statements.tsv

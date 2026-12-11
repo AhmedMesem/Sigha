@@ -10,4 +10,3 @@ perf	the baselines are per-machine, and a CI runner is not the machine they were
 ra-baseline	the baseline is a capture from a local rust-analyzer run, and no runner produces one
 hooks	the hook is installed into a checkout, not run by a runner: a workflow has no .git/hooks/pre-push to compare, so the check that matters is `cargo xtask hooks install` in the setup a person runs
 casts	run by `cargo xtask push` as its fifth gate; no workflow runs it, and adding the step to verify.yml is the build lane's change
-lanes	the page is a record, not a gate: it is generated from the `Lane:` trailers of the commits already on the branch, so a pull request that has not landed yet has no row to compare and running it in a workflow would fail every pull request for a page nobody edited. A person runs `cargo xtask lanes --write` after a batch of merges
