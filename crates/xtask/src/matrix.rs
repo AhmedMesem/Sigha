@@ -973,6 +973,13 @@ fn render(
     out.push("  makes it one. `add/distributive-left` is the example: addition does not distribute".into());
     out.push("  over multiplication.".into());
     out.push(String::new());
+    out.push("The state that does the most damage is `unwritten` on a property that does not belong".into());
+    out.push("to its row: it says a proof is missing, a reader counts it as work, and nobody can ever".into());
+    out.push("do it. `add/total` and `mul/total` said exactly that until the matrix was pointed at".into());
+    out.push("`907f1d9` - comparability is a property of `<=`, and the note under `add/total` was".into());
+    out.push("describing `le/total`. A cell that claims work that cannot exist is worse than an empty".into());
+    out.push("one, because it looks like a plan.".into());
+    out.push(String::new());
     out.push("## What this page does not say".into());
     out.push(String::new());
     out.push(format!(

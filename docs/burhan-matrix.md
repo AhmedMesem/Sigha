@@ -142,6 +142,13 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
   makes it one. `add/distributive-left` is the example: addition does not distribute
   over multiplication.
 
+The state that does the most damage is `unwritten` on a property that does not belong
+to its row: it says a proof is missing, a reader counts it as work, and nobody can ever
+do it. `add/total` and `mul/total` said exactly that until the matrix was pointed at
+`907f1d9` - comparability is a property of `<=`, and the note under `add/total` was
+describing `le/total`. A cell that claims work that cannot exist is worse than an empty
+one, because it looks like a plan.
+
 ## What this page does not say
 
 - It does not say a proved cell is checked. Measured on `907f1d9 (11 December 2026)`: 16 of the 29
