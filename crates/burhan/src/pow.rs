@@ -117,3 +117,12 @@ pub fn pow_at(a: u128, b: u128) -> Result<Thm, Error> {
     }
     Ok(t)
 }
+
+/// The theorems about powers that are stated at a base, in the order a reader
+/// wants them.
+///
+/// `pow_unique` takes the base as an argument, so it has no statement with no
+/// arguments and no report rebuilt it until the coverage gate found the gap.
+pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
+    Ok(vec![("pow_unique", pow_unique(&Expr::var("a"))?)])
+}
