@@ -1,0 +1,5 @@
+# A row the scan cannot decide on its own, with the test that holds the verdict.
+# Key: path|variable|use, without the line number, so a row does not go stale when
+# the file above it grows a line. The scan prints these as `limit:` and counts
+# them apart from `needs-a-hand`.
+crates/sigha-codecs/src/media/video/h264/p_slice.rs|skip_run|loop	test: crates/sigha-codecs/src/media/video/h264/p_slice.rs::tests::a_skip_run_past_the_picture_is_refused_not_walked (the guard is inside the loop body, on `addr`; with the guard removed the test panics with an index past the frame)

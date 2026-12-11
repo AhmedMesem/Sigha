@@ -16,6 +16,12 @@
 //! hand, and the note is printed with the numbers so nobody reads "open" as
 //! "defect".
 //!
+//! A row the scan cannot decide on its own - the guard is inside the loop body,
+//! or on another value - can be written down in `gates/stream-scan/examined.txt`
+//! with the test that holds the verdict. Such a row is printed as `limit:` and
+//! counted apart from `needs-a-hand`, so the hand's reading stops being a note in
+//! a report and becomes a line a test keeps true.
+//!
 //! Two questions, because they are different:
 //!   - a value read from the stream, used before it is bounded;
 //!   - a bit count taken from a variable rather than a literal.
@@ -208,6 +214,51 @@ fn walk(dir: &Path, rows: &mut Vec<(String, usize, String, &'static str, &'stati
     }
 }
 
+/// The rows a hand has examined, as `path|variable|use` and the test that holds
+/// the verdict. Keyed without the line number on purpose: a bound does not stop
+/// being the same bound when the file above it grows a line.
+const EXAMINED: &str = "gates/stream-scan/examined.txt";
+
+fn examined_rows(path: &Path) -> Vec<(String, String)> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    text.lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let (key, note) = l.split_once('\t')?;
+            Some((key.trim().to_string(), note.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Move every row a hand has examined out of `needs-a-hand`, and say which rows
+/// of the list the tree no longer has. A list that stopped being true is worse
+/// than no list: it reads as a verdict about a site that moved.
+fn apply_examined(
+    rows: &mut [(String, usize, String, &'static str, &'static str)],
+    examined: &[(String, String)],
+) -> (Vec<String>, Vec<String>) {
+    let mut recorded: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for row in rows.iter_mut() {
+        if row.4 != "needs-a-hand" {
+            continue;
+        }
+        let key = format!("{}|{}|{}", row.0, row.2, row.3);
+        if let Some((_, note)) = examined.iter().find(|(k, _)| *k == key) {
+            row.4 = "limit-by-hand";
+            recorded.push(format!("  {}:{}  {}  {}  limit: {}", row.0, row.1, row.2, row.3, note));
+            seen.push(key);
+        }
+    }
+    let stale = examined
+        .iter()
+        .filter(|(k, _)| !seen.contains(k))
+        .map(|(k, _)| k.clone())
+        .collect();
+    (recorded, stale)
+}
+
 fn main() {
     let roots: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     let roots = if roots.is_empty() {
@@ -225,6 +276,7 @@ fn main() {
     rows.sort();
     counts.sort();
 
+    let (recorded, stale) = apply_examined(&mut rows, &examined_rows(Path::new(EXAMINED)));
     let open: Vec<_> = rows.iter().filter(|r| r.4 == "needs-a-hand").collect();
     println!(
         "stream_scan: {} values read from a stream reach a dangerous use, {} of them with no bound \
@@ -235,14 +287,21 @@ fn main() {
     for r in &open {
         println!("  {}:{}  {}  {}", r.0, r.1, r.2, r.3);
     }
+    for line in &recorded {
+        println!("{line}");
+    }
+    for key in &stale {
+        println!("stream_scan: this row is in {EXAMINED} and the tree no longer has it: {key}");
+    }
     let open_counts: Vec<_> = counts.iter().filter(|c| c.3 == "needs-a-hand").collect();
     let count_of = |kind: &str| rows.iter().filter(|r| r.4 == kind).count();
     println!(
         "stream_scan: bounds found - {} in the same expression, {} in the three lines above, {} \
-         elsewhere in the function, {} needing a hand",
+         elsewhere in the function, {} recorded by a hand with a test, {} needing a hand",
         count_of("limit-same-line"),
         count_of("limit-above"),
         count_of("limit-elsewhere"),
+        count_of("limit-by-hand"),
         count_of("needs-a-hand")
     );
     println!(
@@ -318,6 +377,22 @@ mod tests {
         let rows = scan("fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let a = b.ue()?;\n    if a + n > 16 { return err(\"too many\"); }\n    let p = 1u8;\n    let q = 2u8;\n    let r = 3u8;\n    let v = vec![0u8; n];\n    Ok(())\n}\n");
         let row = rows.iter().find(|r| r.2 == "n").expect("the allocation is reported");
         assert_eq!(row.4, "limit-elsewhere");
+    }
+
+    #[test]
+    fn a_row_a_hand_recorded_moves_out_of_needs_a_hand() {
+        let mut rows = scan("fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let v = vec![0u8; n];\n    Ok(())\n}\n");
+        assert_eq!(rows[0].4, "needs-a-hand");
+        let key = format!("{}|{}|{}", rows[0].0, rows[0].2, rows[0].3);
+        let (recorded, stale) = apply_examined(&mut rows, &[(key, "test: some::test".to_string())]);
+        assert_eq!(rows[0].4, "limit-by-hand", "the hand's verdict replaces the scan's");
+        assert_eq!(recorded.len(), 1);
+        assert!(recorded[0].contains("limit: test: some::test"), "{}", recorded[0]);
+        assert!(stale.is_empty(), "the row is in the tree, so it is not stale");
+
+        // A row of the list the tree no longer has is reported, not ignored.
+        let (_, stale) = apply_examined(&mut rows, &[("elsewhere.rs|gone|loop".to_string(), "test: x".to_string())]);
+        assert_eq!(stale, vec!["elsewhere.rs|gone|loop".to_string()]);
     }
 
     #[test]
