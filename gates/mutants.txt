@@ -36,7 +36,6 @@ crates/sigha-formats/src/pdf.rs|cmp|rebuild|if found.len() > MAX_OBJECTS {	none:
 crates/sigha-formats/src/pdf.rs|cmp|walk_pages|if depth > MAX_DEPTH {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|const|-|const MAX_REVISIONS: usize = 64;	none: no test drives it
 crates/sigha-formats/src/pdf.rs|const|-|pub const MAX_DEPTH: usize = 64;	none: no test drives it
-crates/sigha-formats/src/xlsx.rs|cmp|date_text|if secs >= 86_400 {	none: no test drives it
 crates/sigha-formats/src/xlsx.rs|cmp|shared_strings|if out.len() >= MAX_SHARED {	none: no test drives it
 crates/sigha-formats/src/xlsx.rs|cmp|sheet_merges|if out.len() >= MAX_MERGES {	none: no test drives it
 crates/sigha-formats/src/xlsx.rs|cmp|sheet_rows|if col >= MAX_COLS {	none: no test drives it
