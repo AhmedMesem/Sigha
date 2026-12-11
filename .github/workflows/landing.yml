@@ -73,14 +73,15 @@ on:
   #
   # A push to a lane branch is a change being measured, and `verify` builds it; this workflow
   # builds the artifact a landing publishes, so it does not build a lane push a second time.
-  # A pull request still builds these artifacts, because the packaging is judged before it lands.
+  #
+  # Nor a pull request. It did, on the argument that the packaging is judged before it lands,
+  # and the cost was measured at 18:20 on three pull requests: 4 jobs each, one of them a
+  # Windows runner, against 27 of the 53 queued runs being macOS. What this workflow asks is
+  # whether the artifact we ship runs, which is a question about a landing; `verify` already
+  # builds both targets and runs the suite on Windows for every pull request.
   workflow_run:
     workflows: [verify]
     types: [completed]
-    branches: [main]
-  push:
-    branches: ["lane/**"]
-  pull_request:
     branches: [main]
   workflow_call:
     inputs:
@@ -126,13 +127,12 @@ jobs:
     # fires for a failed verify too, and this is where that is refused. A push or a pull
     # request is not a landing and is not gated on anything.
     # Where this can publish, and nowhere else: a landing's own build runs for the gate's
-    # verdict on main or for a tag that calls it, and a pull request builds it because the
-    # packaging is judged there. A lane push is measured by `verify`, which builds the same
-    # two targets; building it here too spent a second full build and a second Windows runner
-    # on every lane push and told nobody anything new.
+    # verdict on main or for a tag that calls it. A lane push is measured by `verify`, which
+    # builds the same two targets; building it here too spent a second full build and a second
+    # Windows runner on every lane push and told nobody anything new. A pull request is the
+    # same trade and was measured: 4 jobs each at 18:20.
     if: |
       github.event_name == 'workflow_call'
-      || github.event_name == 'pull_request'
       || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     outputs:
       version: ${{ steps.meta.outputs.version }}

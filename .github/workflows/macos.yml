@@ -27,12 +27,13 @@ name: macos
 on:
   push:
     branches: ["lane/**"]
-  # a pull request runs the same build, the same checks and the same window shot, so a lane
-  # branch is judged before it reaches main rather than after. Nothing here publishes any
-  # more: a run on a lane branch hands the dmg on as an artifact, and the publishing is
-  # landing.yml's job, which calls this workflow on a push to main.
-  pull_request:
-    branches: [main]
+  # Not on a pull request. Measured 11 December at 18:10: 27 of the 53 queued runs
+  # were macOS, and this workflow is the heaviest of them - a full build, the
+  # suite, the window shot and the dmg. It publishes nothing any more: the dmg a
+  # landing publishes is built by landing.yml calling this workflow on a push to
+  # main, from the commit being published. The `full-ci` label brings back the
+  # portable crates on macOS in `verify.yml`; the full build here is a landing's,
+  # and a pull request that needs it can be dispatched by hand.
   # landing.yml calls this on a push to main: the dmg it publishes has to be built from the
   # commit the landing is publishing, and the only way to guarantee that is to build it
   # inside that run. A tagged run does not call it - release.yml has its own macos job.
