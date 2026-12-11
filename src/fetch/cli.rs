@@ -966,7 +966,7 @@ mod tests {
     #[test]
     fn a_source_that_contradicted_itself_cannot_come_out_verified() {
         let note = "the source sent 1000 bytes when 500 were asked for at 0, so the length it declared is not the length it has".to_string();
-        let e = with_source_notes(EndState::Verified, &[note.clone()]);
+        let e = with_source_notes(EndState::Verified, std::slice::from_ref(&note));
         assert!(matches!(e, EndState::Unverified(_)), "{e:?}");
         assert!(e.line("http").contains("sent 1000 bytes"), "{}", e.line("http"));
         assert!(e.line("http").ends_with("(http)"), "{}", e.line("http"));

@@ -166,7 +166,7 @@ mod launch_tests {
     #[test]
     fn one_file_opens_the_window_on_it() {
         let f = a_file("sigha-launch-one.txt");
-        assert_eq!(launch(&[f.clone()], None), Ok(Launch::Window(Some(f))));
+        assert_eq!(launch(std::slice::from_ref(&f), None), Ok(Launch::Window(Some(f))));
     }
 
     #[test]

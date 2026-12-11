@@ -115,7 +115,7 @@ fn refusal_kind(answer: &Value) -> Option<String> {
 #[test]
 fn one_request_gets_one_answer_over_a_pipe() {
     let root = scratch("hello");
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     let answer = initialize(&mut server);
     assert_eq!(answer.get("id").and_then(Value::f64), Some(1.0));
     assert_eq!(
@@ -135,7 +135,7 @@ fn one_request_gets_one_answer_over_a_pipe() {
 #[test]
 fn the_table_is_listed_over_the_pipe() {
     let root = scratch("list");
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     initialize(&mut server);
     server.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
@@ -155,7 +155,7 @@ fn the_table_is_listed_over_the_pipe() {
 #[test]
 fn review_over_the_pipe_says_nothing_is_waiting() {
     let root = scratch("review");
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     initialize(&mut server);
     server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"review","arguments":{}}}"#);
     let answer = server.read();
@@ -186,7 +186,7 @@ fn the_flag_that_lifts_the_review_belongs_to_the_tool_server() {
     assert!(said.contains("--mcp"), "it says what the flag belongs to: {said}");
 
     let root = scratch("direct");
-    let mut server = Server::start_with(&[root.clone()], &["--allow-direct-writes"]);
+    let mut server = Server::start_with(std::slice::from_ref(&root), &["--allow-direct-writes"]);
     initialize(&mut server);
     server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
     let answer = server.read();
@@ -201,7 +201,7 @@ fn a_conversion_runs_over_the_pipe_and_answers_with_the_file_it_wrote() {
     let input = root.join("note.txt");
     std::fs::write(&input, "one line\nand another\n").expect("the input file");
 
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     initialize(&mut server);
     let path = input.to_string_lossy().replace('\\', "\\\\");
     server.send(&format!(
@@ -234,7 +234,7 @@ fn a_path_outside_the_root_is_refused_over_the_pipe_and_written_for_the_person()
     let input = elsewhere.join("note.txt");
     std::fs::write(&input, "text\n").expect("a file outside the root");
 
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     initialize(&mut server);
     let path = input.to_string_lossy().replace('\\', "\\\\");
     server.send(&format!(
@@ -288,7 +288,7 @@ fn with_no_root_the_server_touches_nothing_and_says_how_to_fix_it() {
 #[test]
 fn an_unknown_method_is_answered_and_the_pipe_stays_open() {
     let root = scratch("unknown");
-    let mut server = Server::start(&[root.clone()]);
+    let mut server = Server::start(std::slice::from_ref(&root));
     server.send(r#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#);
     let first = server.read();
     let code = first.get("error").and_then(|e| e.get("code")).and_then(Value::f64);
@@ -309,7 +309,7 @@ fn an_unknown_method_is_answered_and_the_pipe_stays_open() {
 #[test]
 fn a_root_that_is_not_there_stops_the_server_before_it_serves_anything() {
     let missing = std::env::temp_dir().join("sigha-mcp-pipe-not-a-real-folder");
-    let server = Server::start(&[missing.clone()]);
+    let server = Server::start(std::slice::from_ref(&missing));
     let (code, written) = server.finish();
     assert_eq!(code, 2, "it refuses to start");
     assert!(

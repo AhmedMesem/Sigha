@@ -12100,7 +12100,7 @@ mod start_screen_tests {
 
         let mut d = Demo::new();
         d.pick_intent = PickIntent::Convert;
-        d.add_paths(&[a.clone()]);
+        d.add_paths(std::slice::from_ref(&a));
         assert_eq!(d.view, VIEW_CONV, "the convert action ends in the convert view");
         assert_eq!(d.pick_intent, PickIntent::View, "the intent is spent by the pick it belonged to");
 

@@ -375,12 +375,12 @@ fn main() {
     r.accepts("the PSS leaf's signature verifies under the intermediate's key", leaf_pss.verify_signed_by(&int_key));
 
     // The chain walk.
-    r.accepts("leaf, intermediate, rootA is a chain", x509::verify_chain(&leaf, &[int.clone()], &[root_a.clone()], NOW));
+    r.accepts("leaf, intermediate, rootA is a chain", x509::verify_chain(&leaf, std::slice::from_ref(&int), std::slice::from_ref(&root_a), NOW));
     r.accepts(
         "and so is the PSS leaf over the same intermediate",
-        x509::verify_chain(&leaf_pss, &[int.clone()], &[root_a.clone()], NOW),
+        x509::verify_chain(&leaf_pss, std::slice::from_ref(&int), std::slice::from_ref(&root_a), NOW),
     );
-    match x509::verify_chain(&leaf, &[int.clone()], &[root_a.clone()], NOW) {
+    match x509::verify_chain(&leaf, std::slice::from_ref(&int), std::slice::from_ref(&root_a), NOW) {
         Ok(links) => r.eq("the chain is two links", links, 2),
         Err(e) => r.ok(&format!("the chain is two links ({})", e), false),
     }
@@ -420,7 +420,7 @@ fn main() {
     );
     r.refuses(
         "negative 4: and the chain refuses it, saying a name is not a link",
-        x509::verify_chain(&leaf_b, &[], &[root_a.clone()], NOW),
+        x509::verify_chain(&leaf_b, &[], std::slice::from_ref(&root_a), NOW),
         Some("a name is not a link"),
     );
 
@@ -429,19 +429,19 @@ fn main() {
     // accepted with rootA, and nothing else differs.
     r.refuses(
         "negative 5: the same chain under the wrong root is refused",
-        x509::verify_chain(&leaf, &[int.clone()], &[root_b.clone()], NOW),
+        x509::verify_chain(&leaf, std::slice::from_ref(&int), std::slice::from_ref(&root_b), NOW),
         Some("a name is not a link"),
     );
     r.accepts(
         "negative 5: and the same chain under the right root is accepted",
-        x509::verify_chain(&leaf, &[int.clone()], &[root_a.clone()], NOW),
+        x509::verify_chain(&leaf, std::slice::from_ref(&int), std::slice::from_ref(&root_a), NOW),
     );
 
     // Two more that a chain will meet: a certificate outside its window, and a
     // certificate whose two algorithm identifiers disagree.
     r.refuses(
         "a chain checked after everything expired is refused",
-        x509::verify_chain(&leaf, &[int.clone()], &[root_a.clone()], LATER),
+        x509::verify_chain(&leaf, std::slice::from_ref(&int), std::slice::from_ref(&root_a), LATER),
         Some("outside its validity window"),
     );
 
@@ -478,19 +478,19 @@ fn main() {
     );
     r.refuses(
         "and leafC is still refused as a chain, because its issuer is not a CA",
-        x509::verify_chain(&leaf_c, &[leaf.clone(), int.clone()], &[root_a.clone()], NOW),
+        x509::verify_chain(&leaf_c, &[leaf.clone(), int.clone()], std::slice::from_ref(&root_a), NOW),
         Some("does not say it is a CA"),
     );
 
     // An anchor that is presented as the leaf: a self signed root on its own.
     r.accepts(
         "a bundled root presented as the leaf is a chain of no links",
-        x509::verify_chain(&root_a, &[], &[root_a.clone()], NOW),
+        x509::verify_chain(&root_a, &[], std::slice::from_ref(&root_a), NOW),
     );
     // And a root that is not bundled is not an anchor.
     r.refuses(
         "a self signed certificate that is not bundled is not an anchor",
-        x509::verify_chain(&root_b, &[], &[root_a.clone()], NOW),
+        x509::verify_chain(&root_b, &[], std::slice::from_ref(&root_a), NOW),
         Some("a name is not a link"),
     );
 
@@ -514,7 +514,7 @@ fn main() {
         !self_issued.contains("newer set"),
     );
 
-    let untrusted = reason(x509::verify_chain_bundled(&leaf, &[int.clone()], NOW));
+    let untrusted = reason(x509::verify_chain_bundled(&leaf, std::slice::from_ref(&int), NOW));
     r.ok(
         &format!("a chain that ends at a root this build does not carry names the issuer ({untrusted})"),
         untrusted.contains("no certificate for the issuer") && untrusted.contains("CN=Sigha Test Root"),
@@ -528,7 +528,7 @@ fn main() {
         self_issued != untrusted && !untrusted.contains("its own issuer"),
     );
 
-    let expired = reason(x509::verify_chain_bundled(&leaf, &[int.clone()], LATER));
+    let expired = reason(x509::verify_chain_bundled(&leaf, std::slice::from_ref(&int), LATER));
     r.ok(
         &format!("an expired chain says it is outside its window ({expired})"),
         expired.contains("outside its validity window"),
