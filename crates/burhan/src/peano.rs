@@ -1,7 +1,10 @@
 //! What Peano arithmetic gives burhan, and what is still taken on trust.
 //!
-//! `TRUSTED` is the whole list: addition and multiplication appear only as the
-//! equations that define them, and nothing else is asserted about either.
+//! The kernel's rules are three lists, described at the top of `kernel.rs`: 17
+//! arithmetic axioms, 11 logic rules and 1 numeral computation, 29 in all.
+//! `TRUSTED` below names 19 of the 29 - the arithmetic axioms and the arrow's
+//! two directions - so it is not the whole list: the nine structural logic
+//! rules and `eval_lit` are trusted as well and live only in the kernel.
 //! `report()` rebuilds every theorem below through the kernel on each call, so
 //! printing it is also checking it.
 //!
@@ -11,10 +14,13 @@
 
 use crate::kernel::*;
 
-/// Every rule the kernel hands out. Not one of them says what `+`, `*` or `<=`
-/// *is*: the four equations define `+` and `*`, `succ_congr`/`succ_lit` say what
-/// a successor is, and `le_intro`/`le_elim` define `<=` as `a + k = b` with the
-/// witness written down. Everything else about them is a theorem.
+/// The arithmetic axioms, and the arrow's two directions, as strings: 19 of the
+/// kernel's 29 rules, the ones a caller asks for by name. Not one of them says
+/// what `+`, `*` or `<=` *is*: the four equations define `+` and `*`,
+/// `succ_congr`/`succ_lit` say what a successor is, and `le_intro`/`le_elim`
+/// define `<=` as `a + k = b` with the witness written down. Everything else
+/// about them is a theorem. The other ten trusted rules - the nine structural
+/// logic rules and `eval_lit` - are in `kernel.rs` and are not listed here.
 pub const TRUSTED: &[&str] = &[
     "zero_add:    0 + n = n",
     "succ_add:    S(m) + n = S(m + n)",
@@ -439,7 +445,7 @@ fn se(e: &Expr) -> String { show_term(e) }
 /// The trusted list and the derived theorems, each rebuilt through the kernel.
 pub fn report() -> Result<String, Error> {
     let mut out = String::new();
-    out.push_str(&format!("trusted ({}):\n", TRUSTED.len()));
+    out.push_str(&format!("trusted arithmetic and arrow rules ({}):\n", TRUSTED.len()));
     for t in TRUSTED {
         out.push_str(&format!("  {}\n", t));
     }
