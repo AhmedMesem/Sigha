@@ -131,7 +131,8 @@ round's work.
 | 66 | `hevc/slice.rs:254` | `num_entry_point_offsets` (`ue()`) | loop count at `:257` | bounded by construction: every iteration reads at least one bit, so the reader refuses before the loop is long |
 | 67 | `hevc/slice.rs:264` | `len` of the header extension | loop count at `:267` | checked at `slice.rs:264` (refused above 1024) |
 | 68 | `hevc/slice.rs:220` | `collocated_ref_idx` (`ue()`) | an index into a reference list | defect, recorded: the spec bounds it by the active reference count and nothing here does. It is read only when `num_ref_idx_*_active > 1` and used as a list index downstream. See section 6, row 8 |
-| 69 | `hevc/frame.rs:12` | `width * height` in `vec![0; ..]` | the plane allocation | bounded by construction **only** through the caller's ceiling: `video/source.rs` refuses a picture past `MAX_PICTURE_BYTES`, and the multiplication is made inside `Plane::new` with no check of its own. On a 64-bit target two `usize` values that pass the ceiling cannot overflow it |
+| 69 | `hevc/frame.rs:12` | `width * height` in `vec![0; ..]` | the plane allocation | defect, latent: nothing bounds either side, and no caller in the tree reaches it. See row 87 and section 9 |
+| 87 | `hevc/ctu.rs:71`, `:72` | `grid_w * grid_h` where `grid_w = cfg.width.div_ceil(4)`, and the same for the height | `vec![0; grid_w * grid_h]` and `vec![u8::MAX; grid_w * grid_h]` | defect, latent: `Walk::new` has one caller, `ctu::decode_i_picture` (`ctu.rs:634`), and no file in `crates/`, `src/` or `tests/` calls it. See section 9 |
 
 ## 3. Containers
 
@@ -254,3 +255,44 @@ drawn from an absence of rows:
    statement about the scanner, not about those files. Either it learns the
    byte-slice readers this tree uses, or the sweep is a hand's work with the scan
    as a lead and the number it prints is never quoted as coverage.
+3. **The HEVC decoder's wiring, with the guards it owes.** `ctu::decode_i_picture`
+   has no caller, `Sps::check_supported` and `Pps::check_supported` have no caller,
+   and `picture_guard` is not asked on any hevc path. The two unbounded
+   allocations (`hevc/frame.rs:12`, `hevc/ctu.rs:71`) are latent until the first
+   commit that decodes an HEVC picture, and that commit owes the four guards
+   section 9 lists.
+
+## 9. What is reachable today, and what is latent
+
+`hevc/frame.rs:12` and `hevc/ctu.rs:71` are the two allocations in the tree whose
+size nothing bounds, and neither is reachable: **the HEVC picture decoder is not
+wired into any decode path.** Measured on this tree, by name:
+
+| what | who calls it |
+| --- | --- |
+| `hevc::probe` (`hevc/mod.rs:24`) | `tests/harness/src/bin/fuzz.rs:705`, the fuzz harness. It parses SPS and PPS and counts NAL units; it decodes no picture |
+| `hevc::ctu::decode_i_picture` (`ctu.rs:634`) | no caller in `crates/`, `src/` or `tests/` |
+| `hevc::frame::Frame::new` / `Plane::new` | `hevc/frame.rs` itself (`Frame::new`, `cropped`) and `ctu.rs`. Nothing outside the module |
+| `Sps::check_supported` (`hevc/sps.rs:473`), `Pps::check_supported` (`hevc/pps.rs:130`) | no caller. The h264 twins are called from `h264/p_slice.rs:274`; these two have no call site at all |
+| `video::source::picture_guard`, `decoded_size_guard` | `video/source.rs` only, for the h264 and mpeg4 paths. No hevc path calls either |
+| `src/sniff.rs:195`, `:270` and `src/matrix.rs:218` | the format is recognised and named: a user can open an HEVC file and be told it is one. Nothing decodes it |
+
+So the reachable HEVC surface today is the two parameter-set parsers, through
+`probe`, and those are the two this series bounded (`f0d798f`, `9f3dd90`). The two
+allocations are latent, which is not the same as closed: a defect that ships the
+day the decoder is wired is a defect with a fuse on it, and the fuse is one commit
+long.
+
+**What the first wiring commit owes**, so the fuse is not lit: call
+`Sps::check_supported` and `Pps::check_supported` (both exist and neither runs),
+ask `video::source::picture_guard(sps.width, sps.height)` before `Frame::new`, and
+ask the same rule about the CTB grid - `ctb_size() * ceil(width / ctb_size())` by
+the same for the height - before `Walk::new` allocates `grid_w * grid_h` twice.
+`log2_ctb_size` is bounded to 4..=6 by `check_supported` and by nothing else, so
+`1 << log2_ctb_size` in `ctu.rs:101` is the third thing that arrives with the
+wiring.
+
+This is recorded as open item 3 in section 8 rather than fixed here, on the
+instruction that a latent defect is not patched before its reachability is known:
+patching `Plane::new` to refuse would change a function whose contract no caller
+has stated yet, and the wiring commit is where that contract gets written.
