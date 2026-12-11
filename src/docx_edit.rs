@@ -548,6 +548,10 @@ pub struct DocModel {
     pub path: String,
     xml: String,
     pub paragraphs: Vec<Para>,
+    /// The paragraphs the edits since the file was read reached, as the first
+    /// and last index. `save` hands this span to the guard, because a guard
+    /// told "the whole document" is a guard that cannot refuse anything.
+    edited: Option<(usize, usize)>,
     
     undo: Vec<String>,
     undo_bytes: usize,
@@ -564,6 +568,7 @@ pub fn open_model(path: &str) -> Res<DocModel> {
         path: path.to_string(),
         xml,
         paragraphs: Vec::new(),
+        edited: None,
         undo: Vec::new(),
         undo_bytes: 0,
         undo_cap: UNDO_CAP_BYTES,
@@ -598,6 +603,40 @@ impl DocModel {
         self.xml = xml;
         self.reparse();
         true
+    }
+
+    /// Records which paragraphs an edit reached, from the bytes it changed.
+    /// The span is a union over the edits since the file was read, so several
+    /// edits in several paragraphs still leave one span the guard can check.
+    fn note_change(&mut self, before: &str) {
+        let (old, new) = (before.as_bytes(), self.xml.as_bytes());
+        let mut head = 0;
+        while head < old.len() && head < new.len() && old[head] == new[head] {
+            head += 1;
+        }
+        let mut tail = 0;
+        while tail < old.len().saturating_sub(head)
+            && tail < new.len().saturating_sub(head)
+            && old[old.len() - 1 - tail] == new[new.len() - 1 - tail]
+        {
+            tail += 1;
+        }
+        let (lo, hi) = (head, new.len() - tail);
+        let mut reach: Option<(usize, usize)> = None;
+        for (index, (start, end)) in paragraph_spans(&self.xml).into_iter().enumerate() {
+            if end < lo || start > hi {
+                continue;
+            }
+            reach = Some(match reach {
+                Some((first, last)) => (first.min(index), last.max(index)),
+                None => (index, index),
+            });
+        }
+        let Some((first, last)) = reach else { return };
+        self.edited = Some(match self.edited {
+            Some((a, b)) => (a.min(first), b.max(last)),
+            None => (first, last),
+        });
     }
 
     fn push_undo(&mut self, xml: String) {
@@ -771,6 +810,7 @@ fn guarded<T>(model: &mut DocModel, edit: impl FnOnce(&mut DocModel) -> Res<T>) 
     match edit(model) {
         Ok(value) => {
             if model.xml != before {
+                model.note_change(&before);
                 model.push_undo(before);
             }
             Ok(value)
@@ -917,7 +957,30 @@ pub fn save(model: &DocModel) -> Res<String> {
         .ok_or_else(|| format!("{}: {main} has no bytes", model.path))?;
     let old = String::from_utf8(old).map_err(|_| format!("{}: {main} is not UTF-8 text", model.path))?;
     let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
-    check_before_writing(&bytes, &names, &main, &old, &model.xml, (0, old.len()), &new_bytes).map_err(|e| format!("{}: {e}", model.path))?;
+    let inside = if old == model.xml {
+        // Nothing changed, so there is nothing for the guard to bound.
+        (0, old.len())
+    } else {
+        let spans = paragraph_spans(&old);
+        match model.edited {
+            Some((first, last)) => match (spans.get(first), spans.get(last)) {
+                (Some(&(start, _)), Some(&(_, end))) => (start, end),
+                _ => {
+                    return Err(format!(
+                        "{}: the paragraph this edit touched is not in the file on disk, so nothing was written",
+                        model.path
+                    ));
+                }
+            },
+            None => {
+                return Err(format!(
+                    "{}: the text changed without an edit recording which paragraph it touched, so nothing was written",
+                    model.path
+                ));
+            }
+        }
+    };
+    check_before_writing(&bytes, &names, &main, &old, &model.xml, inside, &new_bytes).map_err(|e| format!("{}: {e}", model.path))?;
     crate::util::write_atomic(&model.path, &new_bytes)?;
     Ok(format!(
         "{}  [saved, {} bytes of {main} written, {} other parts copied unchanged]",
@@ -1332,5 +1395,20 @@ mod edit_flag_tests {
         let xml = document_part(&path);
         assert!(!xml.contains("&amp;#13;"), "the reference must not be escaped into text: {xml}");
         assert!(xml.contains("&#13;"), "the carriage return has to be written as the reference it came from: {xml}");
+    }
+
+    #[test]
+    fn a_save_that_reached_past_the_paragraph_the_edit_touched_is_refused() {
+        // The guard is told which paragraph the edit was allowed to change.
+        // `save` used to tell it "the whole document", so neither arm could
+        // fire and a change to another paragraph was written without a word.
+        let path = docx("guard-live.docx", "<w:p><w:r><w:t>alpha</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r></w:p>");
+        let mut model = open_model(&path).unwrap();
+        insert_text(&mut model, Pos { para: 0, char_off: 5 }, "!").unwrap();
+        let at = model.xml.rfind("beta").expect("the second paragraph is in the text");
+        model.xml.replace_range(at..at + 4, "BETA");
+        let err = save(&model).expect_err("a change outside the paragraph the edit touched has to be refused");
+        assert!(err.contains("outside the paragraph"), "{err}");
+        assert_eq!(paragraph_text(&path, 1).unwrap(), "beta", "the refused save has to leave the file as it was");
     }
 }
