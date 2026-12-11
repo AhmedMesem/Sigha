@@ -128,6 +128,12 @@ pub struct LawResult {
     /// Printed numbers nobody watches are the same defect as a guard nobody
     /// runs.
     pub ratchet: Vec<(&'static str, usize, usize)>,
+    /// Rows whose second column is not one of the four a cast list accepts.
+    /// A column with free text in it is a column nobody can count.
+    pub bad_status: Vec<String>,
+    /// Rows that claim a test and name one the tree does not have. A list that
+    /// says "covered" and points at nothing is worse than an empty column.
+    pub missing_tests: Vec<String>,
 }
 
 /// The fewest sites each list may find on this tree, measured rather than
@@ -158,6 +164,9 @@ fn floor_of(name: &str) -> usize {
 /// decision that has to be written here.
 const LAW_RATCHET: &[(&str, usize)] = &[
     ("limits:without a witness", 549),
+    // Every row of the cast list starts with an empty second column and the number
+    // may only go down: a cast added without a status is a cast nobody examined.
+    ("castwrite:without a status", 175),
     ("limits:untestable", 23),
     ("limits:not a limit on input", 9),
     ("readers:with no recorded foreign fixture", 50),
@@ -194,6 +203,8 @@ impl LawResult {
             && self.duplicates.is_empty()
             && self.rebound.is_empty()
             && self.below_floor.is_none()
+            && self.bad_status.is_empty()
+            && self.missing_tests.is_empty()
             && self.ratchet.iter().all(|(_, now, pin)| now <= pin)
     }
 }
@@ -1340,6 +1351,8 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         rows_without_text,
         below_floor,
         ratchet: ratchet_of("readers", "with no recorded foreign fixture", gaps).into_iter().collect(),
+        bad_status: Vec::new(),
+        missing_tests: Vec::new(),
     }
 }
 
@@ -1820,6 +1833,67 @@ fn count_status(path: &Path, prefix: &str) -> usize {
         .count()
 }
 
+/// The four statuses a cast row may carry, and nothing else.
+///
+/// A cast is a claim that the value fits the field it is written into. The row
+/// records how that claim is answered: a guard that checks it, a test that
+/// drives the guard, a reason no test can reach it, or a reason the cast is not
+/// a risk at all. Anything else in the column is free text, and a column nobody
+/// can count is a column that will drift.
+pub const CAST_STATUSES: &[&str] = &["guarded: ", "test: ", "untestable: ", "not-a-cast-risk: "];
+
+/// The rows of a list whose second column is missing, and the rows whose column
+/// is not one of `CAST_STATUSES`. Returns `(empty, bad)`.
+fn cast_statuses(path: &Path) -> (usize, Vec<String>) {
+    let mut empty = 0usize;
+    let mut bad = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split('\t');
+        let key = parts.next().unwrap_or("").trim();
+        let status = parts.next().unwrap_or("").trim();
+        if status.is_empty() {
+            empty += 1;
+            continue;
+        }
+        if !CAST_STATUSES.iter().any(|p| status.starts_with(p)) {
+            bad.push(format!(
+                "{key}: status `{status}` is not one of guarded:, test:, untestable:, not-a-cast-risk:"
+            ));
+        }
+    }
+    (empty, bad)
+}
+
+/// A `test: <file>::<name>` row has to name a test the tree really has.
+///
+/// The point of the column is that a reader can follow it. A row that says a
+/// test covers the cast, and names one that was renamed or never existed, is a
+/// claim nobody can check - which is the state the empty column was in, only
+/// louder.
+fn cast_tests_that_are_missing(root: &Path, path: &Path) -> Vec<String> {
+    let mut missing = Vec::new();
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        let mut parts = line.split('\t');
+        let key = parts.next().unwrap_or("").trim();
+        let status = parts.next().unwrap_or("").trim();
+        let Some(named) = status.strip_prefix("test: ") else { continue };
+        let Some((file, name)) = named.split_once("::") else {
+            missing.push(format!("{key}: `test: {named}` is not `<file>::<test name>`"));
+            continue;
+        };
+        let src = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+        let needle = format!("fn {name}(");
+        if !src.contains(&needle) {
+            missing.push(format!("{key}: `test: {named}` names a test the tree does not have"));
+        }
+    }
+    missing
+}
+
 fn unwitnessed(path: &Path) -> usize {
     std::fs::read_to_string(path)
         .unwrap_or_default()
@@ -1925,11 +1999,22 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         // one of them is unexamined.
         if name == "limits" { unrecorded(path) } else { 0 },
     );
+    let (cast_empty, cast_bad, cast_missing) = if name == "castwrite" {
+        let (empty, bad) = cast_statuses(path);
+        let missing = match path.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+            Some(root) => cast_tests_that_are_missing(root, path),
+            None => Vec::new(),
+        };
+        (empty, bad, missing)
+    } else {
+        (0, Vec::new(), Vec::new())
+    };
     let mut ratchet: Vec<(&'static str, usize, usize)> = Vec::new();
     for (key, n) in [
         ("without a witness", unwitnessed_n),
         ("untestable", untestable_n),
         ("not a limit on input", not_a_limit_n),
+        ("without a status", cast_empty),
     ] {
         if let Some(r) = ratchet_of(name, key, n) {
             ratchet.push(r);
@@ -1949,6 +2034,8 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         rows_without_text,
         below_floor,
         ratchet,
+        bad_status: cast_bad,
+        missing_tests: cast_missing,
     }
 }
 
@@ -2153,6 +2240,8 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         ratchet: ratchet_of("limits-shared", "consts written twice", unknown.len())
             .into_iter()
             .collect(),
+        bad_status: Vec::new(),
+        missing_tests: Vec::new(),
     }
 }
 
@@ -2222,6 +2311,24 @@ pub fn report(results: &[LawResult]) -> bool {
                 r.unwitnessed, r.untestable, r.not_a_limit
             );
         }
+        if r.name == "castwrite" {
+            let empty = r
+                .ratchet
+                .iter()
+                .find(|(w, _, _)| *w == "castwrite:without a status")
+                .map(|(_, n, _)| *n)
+                .unwrap_or(0);
+            println!(
+                "xtask laws: castwrite: {empty} of {} casts with no status; the column takes guarded:, test:, untestable:, not-a-cast-risk:",
+                r.checked
+            );
+        }
+        for b in &r.bad_status {
+            eprintln!("xtask laws: status   {b}");
+        }
+        for m in &r.missing_tests {
+            eprintln!("xtask laws: test     {m}");
+        }
         for b in &r.rebound {
             eprintln!("xtask laws: {b}");
         }
@@ -2251,7 +2358,7 @@ pub fn report(results: &[LawResult]) -> bool {
             // the whole difference between a five-second repair and a fifteen-minute CI round
             // trip. A law whose failure does not say how to satisfy it is a puzzle.
             match r.name {
-                "castwrite" | "catchall" | "halfmb" | "lzw" => eprintln!(
+                "catchall" | "halfmb" | "lzw" => eprintln!(
                     "xtask laws: {} is regenerated by: cargo xtask laws --list {} > gates/laws/{}.txt",
                     r.name, r.name, r.name
                 ),
@@ -2527,6 +2634,85 @@ mod tests {
             Some(("Class".to_string(), 4)),
             "the arm names RLO and LRO, which are in the second definition of Class"
         );
+    }
+}
+
+#[cfg(test)]
+mod cast_status_tests {
+    use super::{cast_statuses, cast_tests_that_are_missing};
+
+    /// A scratch tree: `root/gates/laws/castwrite.txt` and one test file.
+    fn tree(list: &str, test_src: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "laws-cast-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("gates/laws")).unwrap();
+        std::fs::create_dir_all(root.join("crates/x/tests")).unwrap();
+        std::fs::write(root.join("gates/laws/castwrite.txt"), list).unwrap();
+        std::fs::write(root.join("crates/x/tests/casts.rs"), test_src).unwrap();
+        root
+    }
+
+    /// The four statuses are the column's whole vocabulary, and a row with one
+    /// of them is not counted as unexamined.
+    #[test]
+    fn the_four_statuses_are_accepted() {
+        let root = tree(
+            "# generated\na.rs:1\tguarded: checked against the field width\n\
+             b.rs:2\ttest: crates/x/tests/casts.rs::a_cast_fits\n\
+             c.rs:3\tuntestable: the width is a const the test cannot reach\n\
+             d.rs:4\tnot-a-cast-risk: the value is a u8 widened to u32\n",
+            "fn a_cast_fits() {}\n",
+        );
+        let path = root.join("gates/laws/castwrite.txt");
+        let (empty, bad) = cast_statuses(&path);
+        assert_eq!(empty, 0, "every row carries a status");
+        assert!(bad.is_empty(), "the four statuses are the vocabulary: {bad:?}");
+        assert!(cast_tests_that_are_missing(&root, &path).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Anything else in the column is free text, and free text is what the
+    /// column was added to end.
+    #[test]
+    fn a_status_outside_the_four_is_named() {
+        let root = tree("a.rs:1\tlooks fine to me\n", "");
+        let path = root.join("gates/laws/castwrite.txt");
+        let (empty, bad) = cast_statuses(&path);
+        assert_eq!(empty, 0);
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].starts_with("a.rs:1: status `looks fine to me`"), "{bad:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A row that says a test covers the cast has to name a test the tree has.
+    #[test]
+    fn a_test_row_naming_a_missing_test_is_named() {
+        let root = tree(
+            "a.rs:1\ttest: crates/x/tests/casts.rs::a_cast_fits\n\
+             b.rs:2\ttest: crates/x/tests/casts.rs::a_test_that_was_renamed\n\
+             c.rs:3\ttest: crates/x/tests/casts.rs\n",
+            "fn a_cast_fits() {}\n",
+        );
+        let path = root.join("gates/laws/castwrite.txt");
+        let missing = cast_tests_that_are_missing(&root, &path);
+        assert_eq!(missing.len(), 2, "{missing:?}");
+        assert!(missing[0].starts_with("b.rs:2: `test: crates/x/tests/casts.rs::a_test_that_was_renamed`"));
+        assert!(missing[1].starts_with("c.rs:3: `test: crates/x/tests/casts.rs` is not"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An empty column is counted, because the count is the ratchet.
+    #[test]
+    fn an_empty_column_is_counted() {
+        let root = tree("a.rs:1\nb.rs:2\n", "");
+        let (empty, bad) = cast_statuses(&root.join("gates/laws/castwrite.txt"));
+        assert_eq!(empty, 2);
+        assert!(bad.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
