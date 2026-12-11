@@ -4,6 +4,12 @@
 //! This prints; it does not gate. Its precision is measured in the pull request
 //! that added it, and a gate at that precision teaches people to ignore it.
 //!
+//! A bound in another file cannot be seen from here. The SPS parsers bound the
+//! fields they read, and the slice headers use them as bit counts; a line scan
+//! reports that use as open whether the bound exists or not. Those rows need a
+//! hand, and the note is printed with the numbers so nobody reads "open" as
+//! "defect".
+//!
 //! Two questions, because they are different:
 //!   - a value read from the stream, used before it is bounded;
 //!   - a bit count taken from a variable rather than a literal.
@@ -25,8 +31,13 @@ fn read_at(line: &str) -> Option<(&str, String)> {
             return Some((name, reader.to_string()));
         }
     }
-    for reader in ["u(", "bits("] {
+    for reader in [".u(", ".bits("] {
         if let Some(at) = rest.find(reader) {
+            // Only a bit reader's own method, so `to_bits()` is not a read.
+            let receiver = rest[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+            if !["b", "r", "br", "rbsp", "bits", "bs", "rd", "reader"].contains(&receiver) {
+                continue;
+            }
             let tail = &rest[at + reader.len()..];
             if let Some(close) = tail.find(')') {
                 return Some((name, format!("{reader}{})", &tail[..close])));
@@ -114,6 +125,11 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
         for reader in [".u(", ".bits("] {
             let mut rest = *line;
             while let Some(at) = rest.find(reader) {
+                // `to_bits()` and `from_bits()` are float conversions, not reads.
+                if rest[..at].ends_with("to") || rest[..at].ends_with("from") {
+                    rest = &rest[at + reader.len()..];
+                    continue;
+                }
                 // Only a bit reader's own method: `.u(n)` / `.bits(n)`, never a
                 // function named `u` or `bits` that happens to take an argument.
                 let receiver = rest[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
@@ -140,12 +156,16 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
     }
 }
 
+const SKIP: [&str; 3] = ["target", ".git", "fixtures"];
+
 fn walk(dir: &Path, rows: &mut Vec<(String, usize, String, &'static str, bool)>, counts: &mut Vec<(String, usize, String, bool)>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for entry in rd.flatten() {
         let path: PathBuf = entry.path();
         if path.is_dir() {
-            walk(&path, rows, counts);
+            if !path.file_name().is_some_and(|n| SKIP.contains(&n.to_string_lossy().as_ref())) {
+                walk(&path, rows, counts);
+            }
         } else if path.extension().is_some_and(|e| e == "rs") {
             scan_file(&path, rows, counts);
         }
@@ -188,6 +208,11 @@ fn main() {
     for c in &open_counts {
         println!("  {}:{}  count={}", c.0, c.1, c.2);
     }
+    println!(
+        "stream_scan: a bound in another file cannot be seen from here. A row whose reader is \
+         bounded in its parser - an SPS field checked where it is parsed and used where it is a \
+         bit count - is reported open whether it is bounded or not. Those rows need a hand."
+    );
 }
 
 #[cfg(test)]
