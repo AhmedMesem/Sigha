@@ -20,7 +20,7 @@
 //!
 //! Every failure names the cell, not a line: a line moves, a cell does not.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const CELLS: &str = "gates/matrix/burhan.tsv";
@@ -29,6 +29,7 @@ const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
 const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
 const PAGE: &str = "docs/burhan-matrix.md";
+const STATEMENTS: &str = "gates/matrix/burhan-statements.tsv";
 
 /// The columns, in the order the page prints them. A column the data has and
 /// this list does not is a column nobody decided where to put.
@@ -267,6 +268,48 @@ fn wrong_estimates(path: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// The crate has to build before any cell in it is `proved`. A cell says a
+/// theorem with that name is in the tree, and a theorem in a crate that does not
+/// compile is a name, not a proof.
+fn burhan_builds(root: &Path) -> Result<(), String> {
+    let out = std::process::Command::new("cargo")
+        .args(["build", "-q", "-p", "burhan"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not run cargo: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let first = stderr
+        .lines()
+        .find(|l| l.starts_with("error"))
+        .unwrap_or("cargo build -p burhan failed");
+    Err(first.to_string())
+}
+
+/// Every theorem the crate builds, with the statement the kernel gives it. The
+/// matrix reads a proved cell's statement from here and not from its own data,
+/// so a cell cannot say something the code does not prove.
+fn kernel_statements(root: &Path) -> Result<BTreeMap<String, String>, String> {
+    let out = std::process::Command::new("cargo")
+        .args(["run", "-q", "-p", "burhan", "--bin", "burhan-statements"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not run cargo: {e}"))?;
+    if !out.status.success() {
+        return Err("burhan-statements did not run".to_string());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        if let Some((name, statement)) = line.split_once('\t') {
+            map.insert(name.to_string(), statement.to_string());
+        }
+    }
+    Ok(map)
 }
 
 /// The statements the proofs corrected, from the data file's own header.
@@ -511,8 +554,34 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     if write {
+        if let Err(e) = burhan_builds(&root) {
+            eprintln!("matrix: the crate does not build, so no cell in it is proved: {e}");
+            return 1;
+        }
+        let statements = match kernel_statements(&root) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("matrix: {e}");
+                return 2;
+            }
+        };
+        let mut dump = String::new();
+        for (name, statement) in &statements {
+            dump.push_str(&format!("{name}\t{statement}\n"));
+        }
+        let spath = root.join(STATEMENTS);
+        if let Some(dir) = spath.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                eprintln!("matrix: {}: {e}", dir.display());
+                return 2;
+            }
+        }
+        if let Err(e) = std::fs::write(&spath, &dump) {
+            eprintln!("matrix: {}: {e}", spath.display());
+            return 2;
+        }
         let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
-        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -525,7 +594,8 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
         println!(
-            "matrix: wrote {PAGE} ({} lines) from {} cells and {} unclaimed theorems",
+            "matrix: wrote {STATEMENTS} ({} statements) and {PAGE} ({} lines) from {} cells and {} unclaimed theorems",
+            statements.len(),
             page.lines().count(),
             cells.len(),
             unclaimed.len()
@@ -566,6 +636,29 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut failures: Vec<String> = Vec::new();
     let mut rebounds: Vec<String> = Vec::new();
+
+    // Rule zero: the crate builds. Everything below says a theorem is in the
+    // tree, and a theorem in a crate that does not compile is a name.
+    if let Err(e) = burhan_builds(&root) {
+        failures.push(format!("burhan does not build: {e}"));
+    }
+    let statements = kernel_statements(&root).unwrap_or_default();
+    match std::fs::read_to_string(root.join(STATEMENTS)) {
+        Ok(on_disk) => {
+            let mut want = String::new();
+            for (name, statement) in &statements {
+                want.push_str(&format!("{name}\t{statement}\n"));
+            }
+            if on_disk != want {
+                failures.push(format!(
+                    "{STATEMENTS} is not what the crate says; run `cargo xtask matrix --write`"
+                ));
+            }
+        }
+        Err(_) => failures.push(format!(
+            "{STATEMENTS} is missing; run `cargo xtask matrix --write`"
+        )),
+    }
 
     // Rule one: a cell's evidence resolves.
     for cell in &cells {
@@ -760,7 +853,21 @@ pub fn run(args: &[String]) -> i32 {
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
     let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
-    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording);
+
+    // A proved cell's statement is the theorem's, read from the crate. A hand
+    // line that still calls the wording wrong is a line about a statement the
+    // data no longer holds, and it hides the cells that do still need one.
+    for line in &wording {
+        let named = line.split(':').next().unwrap_or("").trim().to_string();
+        if let Some(c) = cells.iter().find(|c| c.name() == named) {
+            if c.state == "proved" {
+                failures.push(format!(
+                    "{named}: proved, so its statement is the theorem's; the `# wording-review` line is stale"
+                ));
+            }
+        }
+    }
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -840,6 +947,7 @@ fn render(
     wrong: &[String],
     wrong_statements: &[String],
     wording: &[String],
+    statements: &BTreeMap<String, String>,
 ) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
@@ -940,8 +1048,8 @@ fn render(
         proved.len()
     ));
     out.push(String::new());
-    out.push("| cell | theorem | in | note |".into());
-    out.push("| --- | --- | --- | --- |".into());
+    out.push("| cell | theorem | in | what the kernel says | note |".into());
+    out.push("| --- | --- | --- | --- | --- |".into());
     for c in &proved {
         let mut thms: Vec<String> = Vec::new();
         let mut files: Vec<String> = Vec::new();
@@ -960,11 +1068,23 @@ fn render(
         } else {
             c.note.clone()
         };
+        let said: Vec<String> = thms
+            .iter()
+            .zip(&files)
+            .map(|(t, _)| {
+                let name = t.trim_matches('`');
+                match statements.get(name) {
+                    Some(s) => format!("`{s}`"),
+                    None => "(no report builds it: no statement to read)".to_string(),
+                }
+            })
+            .collect();
         out.push(format!(
-            "| `{}` | {} | `{}` | {note} |",
+            "| `{}` | {} | `{}` | {} | {note} |",
             c.name(),
             thms.join(", "),
-            files.join(", ")
+            files.join(", "),
+            said.join("; ")
         ));
     }
     out.push(String::new());
