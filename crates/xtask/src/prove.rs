@@ -180,7 +180,13 @@ pub fn run(args: &[String]) -> i32 {
         // The bytes this file had, kept where a run that is killed outright
         // leaves them for the next one, and a guard for the exits this process
         // still controls.
-        let mut guard = match move_file(&root, rel, &flipped, original.clone()) {
+        let mut guard = match move_file(
+            &root,
+            &crate::guard::originals_dir(&root, crate::guard::target_dir_from_env().as_deref()),
+            rel,
+            &flipped,
+            original.clone(),
+        ) {
             Ok(g) => g,
             Err(e) => {
                 println!("{rel}: {e}");
@@ -418,12 +424,12 @@ const INTENT: &str = "/tmp/prove-intent.txt";
 /// loop's own put-back would never reach.
 fn move_file<'a>(
     root: &'a Path,
+    orig_dir: &Path,
     rel: &str,
     flipped: &str,
     original: String,
 ) -> Result<crate::guard::Restore<'a>, String> {
-    let orig_dir = crate::guard::originals_dir(root);
-    crate::guard::record_originals(root, &orig_dir, &[rel.to_string()])?;
+    crate::guard::record_originals(root, orig_dir, &[rel.to_string()])?;
     let guard = crate::guard::Restore::arm(root, rel, original);
     std::fs::write(root.join(rel), flipped).map_err(|e| format!("cannot write {rel}: {e}"))?;
     Ok(guard)
@@ -431,8 +437,15 @@ fn move_file<'a>(
 
 /// Put back anything a killed run left moved, before the tree is judged.
 fn recover_before_judging(root: &Path) -> Result<Vec<String>, String> {
-    let orig_dir = crate::guard::originals_dir(root);
-    crate::guard::recover_originals(root, &orig_dir)
+    let orig_dir = crate::guard::originals_dir(root, crate::guard::target_dir_from_env().as_deref());
+    recover_before_judging_in(root, &orig_dir)
+}
+
+/// The same repair, against the directory the caller resolved. The test needs
+/// this half: it makes its own scratch root and must not reach into whatever
+/// target directory the process happened to be started with.
+fn recover_before_judging_in(root: &Path, orig_dir: &Path) -> Result<Vec<String>, String> {
+    crate::guard::recover_originals(root, orig_dir)
 }
 
 /// Put back every move an earlier run wrote down and did not take back.
@@ -472,8 +485,14 @@ mod restore_tests {
         let original = "const N: usize = 4;\n";
         std::fs::write(&file, original).expect("write");
         {
-            let guard = move_file(&root, "a.rs", "const N: usize = 0;\n", original.to_string())
-                .expect("move");
+            let guard = move_file(
+                &root,
+                &crate::guard::originals_dir(&root, None),
+                "a.rs",
+                "const N: usize = 0;\n",
+                original.to_string(),
+            )
+            .expect("move");
             assert_eq!(std::fs::read_to_string(&file).expect("read"), "const N: usize = 0;\n");
             drop(guard);
         }
@@ -486,10 +505,10 @@ mod restore_tests {
         let file = root.join("a.rs");
         let original = "const N: usize = 4;\n";
         std::fs::write(&file, original).expect("write");
-        let orig_dir = crate::guard::originals_dir(&root);
+        let orig_dir = crate::guard::originals_dir(&root, None);
         crate::guard::record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
         std::fs::write(&file, "const N: usize = 0;\n").expect("killed mid-move");
-        let repaired = recover_before_judging(&root).expect("recover");
+        let repaired = recover_before_judging_in(&root, &orig_dir).expect("recover");
         assert_eq!(repaired, vec!["a.rs".to_string()]);
         assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
     }

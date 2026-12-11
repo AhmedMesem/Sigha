@@ -678,7 +678,7 @@ pub fn run(args: &[String]) -> i32 {
         return 2;
     }
     let log_path = out_dir.join("run.log");
-    let orig_dir = crate::guard::originals_dir(&root);
+    let orig_dir = crate::guard::originals_dir(&root, crate::guard::target_dir_from_env().as_deref());
     // Every file this run will rewrite, not only the source targets: the law
     // lists are rewritten too, one line deleted at a time, and a run killed in
     // the middle of one leaves it short a line. A repair that knows only the
@@ -720,7 +720,7 @@ pub fn run(args: &[String]) -> i32 {
                 "xtask mutate: the tree is not clean ({} changed paths, first: {}); this step rewrites files and restores them, so it refuses to run over work it cannot tell from its own. A killed run's bytes are kept in {}, and the next run puts them back before it looks at anything",
                 d.len(),
                 d[0],
-                crate::guard::originals_dir(&root).display()
+                crate::guard::originals_dir(&root, crate::guard::target_dir_from_env().as_deref()).display()
             );
             return 2;
         }
@@ -931,7 +931,7 @@ mod restore_tests {
         std::fs::create_dir_all(file.parent().expect("parent")).expect("dirs");
         let original = "fn a() {}\n";
         std::fs::write(&file, original).expect("write");
-        let orig_dir = crate::guard::originals_dir(&root);
+        let orig_dir = crate::guard::originals_dir(&root, None);
         crate::guard::record_originals(&root, &orig_dir, &[target.to_string()]).expect("record");
         std::fs::write(&file, "fn b() {}\n").expect("killed mid-mutant");
         let repaired = crate::guard::recover_originals(&root, &orig_dir).expect("recover");
