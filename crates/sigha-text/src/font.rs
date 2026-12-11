@@ -120,11 +120,14 @@ impl Font {
                 _ => continue,
             };
             let rank = rank_of(kind, pid);
+            // Named, not `_`: `CmapKind` has four variants and three are named
+            // above, so a wildcard here hid the fourth and would go on hiding a
+            // fifth. This is the only arm in the tree that was one variant wide.
             let len = match kind {
                 CmapKind::Format4 | CmapKind::Format0 | CmapKind::Format6 => {
                     be16(data, sub + 2).ok_or("font: cmap")? as usize
                 }
-                _ => be32(data, sub + 4).ok_or("font: cmap")? as usize,
+                CmapKind::Format12 => be32(data, sub + 4).ok_or("font: cmap")? as usize,
             };
             if sub + len > data.len() {
                 continue;
