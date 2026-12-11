@@ -1,17 +1,3 @@
-# Every reader in the tree, three columns:
-#   <reader>  <foreign: fixture made elsewhere | gap: why none yet>  <on-path: call site | off-path: why>
-# Cross-check, measured: the two evidence streams agree on the same code.
-# `crates/sigha-codecs/src/media/audio/opus_celt_energy.rs` is off the path
-# (nothing in the application calls it) and its three limits
-# (debug_assert decay/fs/value < LAPLACE_TOTAL) came back "broke the build"
-# from the prover, not "noticed": the constant they compare against is shared,
-# so moving it breaks the build instead of a test. A limit no test drives and a
-# module no call site reaches are the same finding from two directions.
-# The two limits that came back silent are elsewhere: `prefix <= 32` in
-# crates/sigha-codecs/src/enc/h264/cavlc_enc.rs (write_level) and `m >= 1` in
-# crates/sigha-codecs/src/media/audio/mdct.rs (imdct). Both are on the path.
-# A reader with no line fails the gate. A foreign fixture that is not on disk is dead.
-# The on-path column must match what the tool finds from the call sites, so it cannot drift.
 crates/sigha-base/src/base64.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:22
 crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/burhan/src/machine.rs:162
 crates/sigha-codecs/src/media/audio/aac.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/aac_dec.rs:2
@@ -35,7 +21,7 @@ crates/sigha-codecs/src/media/video/h264/p_slice.rs	gap: no provenance recorded 
 crates/sigha-codecs/src/media/video/h264/pps.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:6
 crates/sigha-codecs/src/media/video/h264/slice.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/gfx_cpu.rs:312
 crates/sigha-codecs/src/media/video/h264/sps.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:8
-crates/sigha-codecs/src/media/video/hevc/ctu.rs	gap: no provenance recorded for this format's fixtures	off-path: HEVC decoding is open work and the CTU walk is part of it; not connected to the application, and the row says so
+crates/sigha-codecs/src/media/video/hevc/ctu.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
 crates/sigha-codecs/src/media/video/hevc/pps.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:6
 crates/sigha-codecs/src/media/video/hevc/residual.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/hevc/ctu.rs:7
 crates/sigha-codecs/src/media/video/hevc/sps.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:8
@@ -53,7 +39,7 @@ crates/sigha-net/src/crypto/x509.rs	gap: no provenance recorded for this format'
 crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/meta.rs:218
 crates/sigha-text/src/cff.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/pdf_cff.rs:3
 crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/draw_export.rs:20
-crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:553
+crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:558
 src/bmp_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:48
 src/ccitt.rs	gap: no provenance recorded for this format's fixtures	on-path: src/jbig2.rs:237
 src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:833
@@ -61,14 +47,14 @@ src/fetch/mpd.rs	gap: no provenance recorded for this format's fixtures	on-path:
 src/font_layout.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/text.rs:24
 src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it never sets the interlace flag	on-path: src/imgconv.rs:60
 src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
-src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:720
+src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:752
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
-src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1695
+src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1735
 src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481
 src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:746
 src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:42
 src/svg.rs	gap: no provenance recorded for this format's fixtures	on-path: src/svg_draw.rs:2
 src/tiff_read.rs	gap: our writer writes deflate only; the LZW branch has no fixture at all	on-path: src/imgconv.rs:32
-src/webp/lossless.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/lossy.rs:1508
+src/webp/lossless.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/lossy.rs:1510
 src/webp/lossy.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/mod.rs:56
-src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1677
+src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1717

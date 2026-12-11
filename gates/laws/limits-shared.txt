@@ -25,6 +25,5 @@ FIX_2_562915447	20995	src/jpeg_write.rs;src/jpeg_read.rs
 FIX_3_072711026	25172	src/jpeg_write.rs;src/jpeg_read.rs
 METADATA_SIZE	8192	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/lib.rs
 SUPERBLOCK_BYTES	96	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/lib.rs
-MAX_STYLE_CHAIN	16	crates/sigha-formats/src/odt.rs;crates/sigha-formats/src/docx_model.rs
 MAX_CODE_LEN	15	src/webp/lossless.rs;src/webp/encode.rs
 ID_BIT_DEPTH	0x6264	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs

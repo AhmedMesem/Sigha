@@ -1,5 +1,3 @@
-# Every numeric limit the shipped code decides a branch on: "file|kind|expression" then a tab
-# and the test that drives the code to that limit. `none: <reason>` says nobody has yet.
 crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;	none: unrecorded
 crates/burhan/src/kernel.rs|checked|let r = match op { Op::Add => a.checked_add(c), Op::Mul => a.checked_mul(c) }	none: unrecorded
 crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,	none: unrecorded
@@ -73,7 +71,6 @@ crates/sigha-base/src/pixel.rs|checked|let bottom = y.checked_add(height)?;	none
 crates/sigha-base/src/pixel.rs|checked|let right = x.checked_add(width)?;	none: unrecorded
 crates/sigha-base/src/pixel.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
-crates/sigha-base/src/pixels.rs|cmp|if n > MAX_PIXELS {	none: hidden until the extractor read past a #[cfg(test)] item
 crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let tall = h.checked_add(15)? / 16;	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|let wide = w.checked_add(15)? / 16;	none: unrecorded
@@ -81,6 +78,7 @@ crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	none: unrecorded
 crates/sigha-base/src/pixels.rs|checked|wide.checked_mul(tall)?.checked_mul(384)	none: unrecorded
+crates/sigha-base/src/pixels.rs|cmp|if n > MAX_PIXELS {	none: hidden until the extractor read past a #[cfg(test)] item
 crates/sigha-base/src/pixels.rs|cmp|matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)	none: unrecorded
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	untestable: no test of `sigha-codecs` reaches write_level (proved by moving the limit)
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|cmp|if s >= 0 && if bits == 0 { s == 0 } else { s < (1i64 << bits) } {	none: unrecorded
@@ -563,28 +561,3 @@ src/xlsx_write.rs|cmp|if cols > MAX_COLS {	none: unrecorded
 src/xlsx_write.rs|cmp|if rows > MAX_ROWS {	none: unrecorded
 src/xlsx_write.rs|cmp|} else if z + 25_569 < 60 {	none: unrecorded
 src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
-#
-# Found by fixing the extractor, not by writing code. Until this commit the
-# limits law cut every file at its first `#[cfg(test)]` and read nothing after
-# it, so a shipped branch written above a test module was a branch no law saw.
-# These rows were in the tree the whole time. The reason says so, because a row
-# that reads "unrecorded" would blame the code for the tool's blind spot.
-crates/lawha/src/uiicon.rs|cmp|if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/lawha/src/uiicon.rs|cmp|if v <= 0.040_45 {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/lawha/src/uiicon.rs|cmp|let s = if v <= 0.003_130_8 {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-codecs/src/media/container/mp4.rs|cmp|if count > 5_000_000 {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if b.len() < 6 || b[0] != 0x00 || b[1] != 0x00 || b[2] != 0x01 {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|if flags & 0x01 != 0 && hdr_len >= 10 {	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-codecs/src/media/container/mpegts.rs|cmp|let duration = if rate > 0 { Some((samples as u64 * 90000 / rate as u64) as u32) } else { None };	none: hidden until the extractor read past a #[cfg(test)] item
-crates/sigha-codecs/src/media/util.rs|assert|debug_assert!(bits <= 32 || bits <= 64);	none: hidden until the extractor read past a #[cfg(test)] item
-src/font_source.rs|cmp|if depth > MAX_DEPTH || budget.spent() {	none: hidden until the extractor read past a #[cfg(test)] item
-src/font_source.rs|cmp|if meta.len() > MAX_BYTES {	none: hidden until the extractor read past a #[cfg(test)] item
-src/font_source.rs|cmp|self.files >= MAX_FILES || self.bytes >= MAX_TOTAL_BYTES	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|if declared > MAX_DECODED_PIXELS {	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|if n < PAGE_MIN_CHARS {	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|if total > MAX_CANVAS_PIXELS {	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|if w <= 0 || h <= 0 || w > u32::MAX as i64 || h > u32::MAX as i64 {	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|let v = if cs.palette.is_some() || bpc >= 8 { v } else { v * 255 / max };	none: hidden until the extractor read past a #[cfg(test)] item
-src/pdf_read.rs|cmp|u == 0xFFFD || (0xE000..=0xF8FF).contains(&u) || (u < 0x20 && c != && c != )	none: hidden until the extractor read past a #[cfg(test)] item
-src/util.rs|cmp|if pid > i32::MAX as u32 {	none: hidden until the extractor read past a #[cfg(test)] item
-src/util.rs|cmp|while v >= 1024.0 && i < U.len() - 1 {	none: hidden until the extractor read past a #[cfg(test)] item

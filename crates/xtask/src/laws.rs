@@ -1650,6 +1650,48 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
             }
         }
     }
+    // A group is curated, so this check cannot see a duplicated constant that
+    // nobody wrote a group for. Say them out loud: a name written in more than
+    // one file, carrying one value, with no group, is either a group nobody cut
+    // or two concepts wearing one name. It is a note, not a failure: `MAX_DEPTH`
+    // is ten definitions of eight concepts and must not turn the gate red.
+    let mut covered: HashSet<String> = HashSet::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.split('\t').next() {
+            covered.insert(name.trim().to_string());
+        }
+    }
+    let mut seen: HashMap<String, Vec<u128>> = HashMap::new();
+    for (_, src) in tree(root) {
+        for line in src.lines() {
+            let t = line.trim_start();
+            let t = t.strip_prefix("pub ").unwrap_or(t);
+            let Some(rest) = t.strip_prefix("const ") else { continue };
+            let Some((name, tail)) = rest.split_once(':') else { continue };
+            let Some(eq) = tail.find('=') else { continue };
+            let Some(semi) = tail[eq..].find(';') else { continue };
+            if let Some(v) = const_value(&tail[eq + 1..eq + semi]) {
+                seen.entry(name.trim().to_string()).or_default().push(v);
+            }
+        }
+    }
+    let mut unknown: Vec<String> = seen
+        .into_iter()
+        .filter(|(name, values)| values.len() > 1 && !covered.contains(name) && values.iter().all(|v| *v == values[0]))
+        .map(|(name, values)| format!("{name} = {} in {} files", values[0], values.len()))
+        .collect();
+    unknown.sort();
+    println!(
+        "xtask gates: [5c] limits-shared: {} consts written in more than one file with one value and no group",
+        unknown.len()
+    );
+    for u in &unknown {
+        println!("xtask gates: [5c] limits-shared: unknown site {u}");
+    }
     LawResult {
         name: "limits-shared",
         checked: groups,
