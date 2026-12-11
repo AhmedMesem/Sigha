@@ -467,9 +467,6 @@ impl<'a> Pdf<'a> {
                 .unwrap_or_else(|| "the file has no catalog and no page tree".to_string());
             return Err(Error::Pdf(format!("no page tree could be found: {why}")));
         }
-        if pdf.entries.len() > MAX_OBJECTS {
-            return Err(Error::Limit { what: "objects in a PDF", limit: MAX_OBJECTS as u64 });
-        }
         Ok(pdf)
     }
 
@@ -582,7 +579,7 @@ impl<'a> Pdf<'a> {
                     _ => Entry::Free,
                 };
                 if newest || !self.entries.contains_key(&number) {
-                    self.entries.insert(number, entry);
+                    note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
                 }
             }
         }
@@ -654,7 +651,7 @@ impl<'a> Pdf<'a> {
                     _ => Entry::Free,
                 };
                 if newest || !self.entries.contains_key(&number) {
-                    self.entries.insert(number, entry);
+                    note_entry(&mut self.entries, number, entry, MAX_OBJECTS)?;
                 }
             }
         }
@@ -1486,6 +1483,26 @@ fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
     }
 }
 
+/// Record one cross-reference entry, refusing the file as soon as the map is
+/// past `limit` instead of after the whole section has been read.
+///
+/// The check used to sit at the end of `open`, after `read_table` and
+/// `read_stream_xref` had already filled the map: a file declaring three
+/// million objects built all three million entries and was refused with the
+/// memory already spent.
+fn note_entry(
+    entries: &mut HashMap<u32, Entry>,
+    number: u32,
+    entry: Entry,
+    limit: usize,
+) -> Result<(), Error> {
+    if !entries.contains_key(&number) && entries.len() >= limit {
+        return Err(Error::Limit { what: "objects in a PDF", limit: limit as u64 });
+    }
+    entries.insert(number, entry);
+    Ok(())
+}
+
 fn ascii_85(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out: Vec<u8> = Vec::new();
     let mut acc: u32 = 0;
@@ -1617,6 +1634,41 @@ fn unpredict(data: &[u8], p: &Dict) -> Result<Vec<u8>, Error> {
         prior = line;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod entry_limit_tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+
+    /// The map is refused at the limit, not after it.
+    ///
+    /// The check used to run at the end of `open`, over a map that
+    /// `read_table` and `read_stream_xref` had already filled. Here the third
+    /// entry is the one that is refused, and the map still holds the two the
+    /// file was allowed.
+    #[test]
+    fn the_third_entry_is_refused_at_a_limit_of_two() {
+        let mut entries: HashMap<u32, Entry> = HashMap::new();
+        note_entry(&mut entries, 1, Entry::Free, 2).expect("the first entry fits");
+        note_entry(&mut entries, 2, Entry::Free, 2).expect("the second entry fits");
+        let third = note_entry(&mut entries, 3, Entry::Free, 2);
+        assert!(
+            matches!(third, Err(Error::Limit { limit, .. }) if limit == 2),
+            "the third entry was not refused at the limit: {third:?}"
+        );
+        assert_eq!(entries.len(), 2, "the map grew past the limit");
+    }
+
+    /// The same number twice is one entry, so a file that rewrites a section
+    /// cannot spend the budget twice.
+    #[test]
+    fn a_number_written_twice_is_one_entry() {
+        let mut entries: HashMap<u32, Entry> = HashMap::new();
+        note_entry(&mut entries, 7, Entry::Free, 1).expect("the first write fits");
+        note_entry(&mut entries, 7, Entry::At(10), 1).expect("the second write replaces it");
+        assert_eq!(entries.len(), 1);
+    }
 }
 
 #[cfg(test)]
