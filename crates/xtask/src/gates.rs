@@ -1404,21 +1404,44 @@ pub fn run() -> i32 {
     if code != 0 {
         return code;
     }
+    // The suite is not part of this gate. Owner decision, 11 December 2026: CI owns
+    // it. `.github/workflows/verify.yml` runs it on every push to main and to every
+    // lane branch - `cargo nextest run --workspace --offline`, with
+    // `cargo test --offline --workspace --doc` beside it for the doctests nextest does
+    // not run - and running it again here spent the largest share of the gate's wall
+    // clock, on one core, minutes after CI had already answered.
+    //
+    // It is printed every run, not assumed: a green gate that stays silent about a
+    // step it did not run reads as "the tests passed", which is the false green
+    // `gate_tree` produced over a tree nobody measured. No record is filed either,
+    // for the same reason: a record is this gate's claim that this tree's suite
+    // passed here, and this invocation did not run it. `SIGHA_GATE_NO_SUITE` is still
+    // read, so a caller that names the command that ran the suite gets that name in
+    // the log in place of the default sentence.
     let code = match suite_runner(std::env::var("SIGHA_GATE_NO_SUITE").ok().as_deref()) {
         Err(e) => {
             eprintln!("xtask gates: {e}");
             return 1;
         }
-        Ok(Some(runner)) => {
-            // No record is filed. A record is this gate's claim that this tree's suite
-            // passed here, and this invocation did not run it; filing one would be the
-            // same false green `gate_tree` produced over a tree nobody measured.
+        Ok(named) => {
+            let runner = named.unwrap_or_else(|| {
+                "CI: .github/workflows/verify.yml runs `cargo nextest run --workspace --offline` and `cargo test --offline --workspace --doc`"
+                    .to_string()
+            });
             println!(
-                "xtask gates: [2/{STEP_COUNT}] the suite: not run in this invocation; SIGHA_GATE_NO_SUITE says it is run by: {runner}"
+                "xtask gates: [2/{STEP_COUNT}] the suite: NOT RUN in this gate; it is run by: {runner}. Owner decision, 11 December 2026. A green gate below is not a claim that the suite passed here."
             );
+            // The step is still here, behind one variable, because the shards and the
+            // harness lists are checked against it and a developer with no CI runner to
+            // hand may want it. It is off unless asked for, and it says so when it runs.
+            if std::env::var("SIGHA_GATE_WITH_SUITE").ok().as_deref() == Some("1") {
+                println!(
+                    "xtask gates: [2/{STEP_COUNT}] the suite: RUN in this invocation because SIGHA_GATE_WITH_SUITE=1"
+                );
+                return steps[1].run(|| test_step(&tree));
+            }
             0
         }
-        Ok(None) => steps[1].run(|| test_step(&tree)),
     };
     if code != 0 {
         return code;
