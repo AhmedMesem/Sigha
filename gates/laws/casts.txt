@@ -371,22 +371,13 @@ crates/sigha-codecs/src/enc/mkv_write.rs::file_with_sound | w.push(Sample { byte
 crates/sigha-codecs/src/enc/mkv_write.rs::file_with_sound | w.push_audio(AudioSample::new(vec![0xa0 | i as u8; 20], 1024)).unwrap();	legacy: not examined
 crates/sigha-codecs/src/enc/mkv_write.rs::file_with_sound | w.push_audio(AudioSample::new(vec![0xb0 | i as u8; 20], 1024)).unwrap();	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::audio_stbl_box | stco.extend_from_slice(&(o as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_stbl_box | stco.extend_from_slice(&(offsets.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_stbl_box | stsz.extend_from_slice(&(s.bytes.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_stbl_box | stsz.extend_from_slice(&(samples.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_stbl_box | stts.extend_from_slice(&(runs.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_trak_box | elst.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_trak_box | md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::audio_trak_box | t.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::avc1_entry | e.extend_from_slice(&(spec.height as u16).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::avc1_entry | e.extend_from_slice(&(spec.width as u16).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::avcc_payload | b.extend_from_slice(&(pps.len() as u16).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::avcc_payload | b.extend_from_slice(&(sps.len() as u16).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::boxed | v.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::finish | let mut out = Vec::with_capacity(at as usize + 8192);	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::finish | out.extend_from_slice(&(mdat_len as u32 + 8).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::finish_audio_only | let mut out = Vec::with_capacity(at as usize + 8192);	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::finish_audio_only | out.extend_from_slice(&(mdat_len as u32 + 8).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::full_box | b.extend_from_slice(&[version, (flags >> 16) as u8, (flags >> 8) as u8, flags as u8]);	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::mvhd_box | b.extend_from_slice(&(duration as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::push_desc_len | (len & 0x7f) as u8,	legacy: not examined
@@ -396,15 +387,7 @@ crates/sigha-codecs/src/enc/mp4_write.rs::push_desc_len | 0x80 | ((len >> 7) as 
 crates/sigha-codecs/src/enc/mp4_write.rs::push_desc_len | out.push(len as u8);	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::scale_ticks | ((ticks as u128 * to as u128 + from as u128 / 2) / from as u128) as u64	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | .map(|(i, _)| i as u32 + 1)	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | ctts.extend_from_slice(&(cruns.len() as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stco.extend_from_slice(&(o as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stco.extend_from_slice(&(offsets.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stss.extend_from_slice(&(syncs.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stsz.extend_from_slice(&(s.bytes.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stsz.extend_from_slice(&(samples.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::stbl_box | stts.extend_from_slice(&(runs.len() as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::trak_box | md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());	legacy: not examined
-crates/sigha-codecs/src/enc/mp4_write.rs::trak_box | t.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/media/audio/aac.rs::audio_specific_config | let freq_index = SAMPLE_RATES	legacy: not examined
 crates/sigha-codecs/src/media/audio/aac.rs::book_index | for k in 0..(1usize << (lut_bits - l)) { lut[base + k] = (l << 16) | i as u32; }	legacy: not examined
 crates/sigha-codecs/src/media/audio/aac.rs::ics_info | let window_seq = b.read(2)? as u8;	legacy: not examined
