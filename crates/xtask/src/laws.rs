@@ -946,8 +946,8 @@ fn without_test_items(text: &str) -> String {
                 }
                 j += 1;
             }
-            for k in i..j {
-                out.push(if c[k] == '\n' { '\n' } else { ' ' });
+            for ch in &c[i..j] {
+                out.push(if *ch == '\n' { '\n' } else { ' ' });
             }
             i = j;
             continue;

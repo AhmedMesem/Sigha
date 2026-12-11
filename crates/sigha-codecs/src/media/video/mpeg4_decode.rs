@@ -283,6 +283,77 @@ pub struct IntraFrame {
     has_col_c: [Vec<bool>; 2],
 }
 
+/// What a macroblock is before its coefficients: where it sits, how it is coded,
+/// and the quantiser it inherits from the macroblock before it.
+///
+/// The quantiser is a `&mut` because a macroblock can change it (`dquant`), and
+/// the caller's value is what the next macroblock starts from. As positional
+/// arguments these were seven parameters, four of them integer types and two of
+/// them adjacent `usize`s, in a call nobody could check by reading.
+struct MbHead<'a> {
+    mx: usize,
+    my: usize,
+    ty: u8,
+    cbpc: u8,
+    quant: &'a mut u32,
+    thr: usize,
+    have_quant: bool,
+}
+
+/// The DC predictors a picture carries from one macroblock to the next, and the
+/// geometry they are indexed in. Both are per-picture, so they travel together.
+struct DcState<'a> {
+    y: &'a mut [i32],
+    cb: &'a mut [i32],
+    cr: &'a mut [i32],
+    has_y: &'a mut [bool],
+    has_c: &'a mut [bool],
+    gw: usize,
+    gh: usize,
+    mbw: usize,
+    bw: usize,
+}
+
+/// Where a block sits: its macroblock, and the pixel its top-left corner starts
+/// at. The two are not the same number: a macroblock holds four luma blocks, so
+/// the pixel origin is the macroblock's origin plus the block's place in it.
+struct BlockAt {
+    mx: usize,
+    my: usize,
+    px: usize,
+    py: usize,
+}
+
+/// A plane of a reference picture: its bytes and the width they are laid out in.
+/// The height travels with it because a motion vector can run off the end, and
+/// the clamp that catches that needs both.
+#[derive(Clone, Copy)]
+struct Plane<'a> {
+    p: &'a [u8],
+    w: usize,
+    h: usize,
+}
+
+/// Where a compensated block is written: the destination plane, its width, and
+/// the corner the block starts at.
+struct Block<'a> {
+    p: &'a mut [u8],
+    w: usize,
+    x0: usize,
+    y0: usize,
+}
+
+/// One motion-compensated block: the reference plane it is read from, the block
+/// it is written into, the size of the block, and whether rounding is on. Every
+/// one of the three callers passed these in the same order.
+struct Mc<'a> {
+    rp: Plane<'a>,
+    dp: Block<'a>,
+    w: usize,
+    h: usize,
+    no_rounding: bool,
+}
+
 impl IntraFrame {
     pub fn new(f: Frame, mbw: usize, mbh: usize,
                ygeom: (usize, usize), cgeom: (usize, usize)) -> Self {
@@ -322,9 +393,8 @@ impl IntraFrame {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn mb(&mut self, b: &mut Bits, mx: usize, my: usize, ty: u8, cbpc: u8, quant_in: &mut u32,
-          thr: usize, have_quant: bool) -> Result<()> {
+    fn mb(&mut self, b: &mut Bits, head: MbHead<'_>) -> Result<()> {
+        let MbHead { mx, my, ty, cbpc, quant: quant_in, thr, have_quant } = head;
         let mut quant = *quant_in;
         let (mbw, bw) = (self.mbw, self.bw);
         let (gw_y, gh_y) = self.ygeom;
@@ -415,8 +485,10 @@ impl IntraFrame {
                     coeffs[0] = dc_f;
                     let mut samples = [0i32; 64];
                     block_to_samples(&coeffs, &mut samples);
-                    place(&mut self.f, &mut self.dc_y, &mut self.has_y, &mut self.dc_cb, &mut self.dc_cr, &mut self.has_c,
-                        blk, luma, px, py, gw, gh, mx, my, mbw, bw, dc_f + dc_offset, &samples);
+                    place(&mut self.f, DcState {
+                        y: &mut self.dc_y, cb: &mut self.dc_cb, cr: &mut self.dc_cr,
+                        has_y: &mut self.has_y, has_c: &mut self.has_c, gw, gh, mbw, bw,
+                    }, BlockAt { mx, my, px, py }, blk, luma, dc_f + dc_offset, &samples);
                     continue;
                 }
             }
@@ -512,8 +584,10 @@ impl IntraFrame {
                     self.has_row_c[g][k] = true; self.has_col_c[g][k] = true;
                 }
             }
-            place(&mut self.f, &mut self.dc_y, &mut self.has_y, &mut self.dc_cb, &mut self.dc_cr, &mut self.has_c,
-                blk, luma, px, py, gw, gh, mx, my, mbw, bw, dc_f + dc_offset, &samples);
+            place(&mut self.f, DcState {
+                y: &mut self.dc_y, cb: &mut self.dc_cb, cr: &mut self.dc_cr,
+                has_y: &mut self.has_y, has_c: &mut self.has_c, gw, gh, mbw, bw,
+            }, BlockAt { mx, my, px, py }, blk, luma, dc_f + dc_offset, &samples);
         }
         if std::env::var("M4V_MB").is_ok() {
             eprintln!("mb=({mx},{my}) ty={ty} quant={quant} dquant={have_quant} ac_pred={ac_pred} cbpy={cbpy:04b} cbpc={cbpc:02b} coefs={coef_count:?}");
@@ -575,16 +649,17 @@ pub fn decode_intra(sample: &[u8], vol: &Vol) -> Result<Frame> {
             }
             let (ty, cbpc) = mcbpc.ok_or_else(|| crate::media::util::MediaError("mpeg4: MCBPC did not match".into()))?;
             if ty > 4 { return err("mpeg4: MCBPC stuffing or non-intra type in an I VOP"); }
-            iframe.mb(&mut b, mx, my, ty, cbpc, &mut quant, intra_dc_vlc_thr as usize, ty == 4)?;
+            iframe.mb(&mut b, MbHead {
+                mx, my, ty, cbpc, quant: &mut quant, thr: intra_dc_vlc_thr as usize, have_quant: ty == 4,
+            })?;
         }
     }
     Ok(iframe.into_frame())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn place(f: &mut Frame, dc_y: &mut [i32], has_y: &mut [bool], dc_cb: &mut [i32], dc_cr: &mut [i32],
-         has_c: &mut [bool], blk: usize, luma: bool, px: usize, py: usize, gw: usize, gh: usize,
-         mx: usize, my: usize, mbw: usize, bw: usize, dc_f: i32, samples: &[i32; 64]) {
+fn place(f: &mut Frame, dc: DcState<'_>, at: BlockAt, blk: usize, luma: bool, dc_f: i32, samples: &[i32; 64]) {
+    let DcState { y: dc_y, cb: dc_cb, cr: dc_cr, has_y, has_c, gw, gh, mbw, bw } = dc;
+    let BlockAt { mx, my, px, py } = at;
     if luma {
         let (bx, by) = (mx * 2 + blk % 2, my * 2 + blk / 2);
         dc_y[by * bw + bx] = dc_f;
@@ -742,12 +817,10 @@ fn hp_quad(a: u8, b: u8, c: u8, d: u8, no_rounding: bool) -> u8 {
     (s >> 2) as u8
 }
 
-#[allow(clippy::too_many_arguments)]
-fn mc_block_at(
-    rp: &[u8], rw: usize, rh: usize, ox: isize, oy: isize, fx: bool, fy: bool,
-    w: usize, h: usize, no_rounding: bool,
-    dp: &mut [u8], dw: usize, dx0: usize, dy0: usize,
-) {
+fn mc_block_at(mc: Mc<'_>, ox: isize, oy: isize, fx: bool, fy: bool) {
+    let Mc { rp, dp, w, h, no_rounding } = mc;
+    let Plane { p: rp, w: rw, h: rh } = rp;
+    let Block { p: dp, w: dw, x0: dx0, y0: dy0 } = dp;
     let at = |x: isize, y: isize| -> u8 {
         let cx = x.clamp(0, rw as isize - 1) as usize;
         let cy = y.clamp(0, rh as isize - 1) as usize;
@@ -768,25 +841,15 @@ fn mc_block_at(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn mc_block(
-    rp: &[u8], rw: usize, rh: usize, bx: isize, by: isize, mv: (i32, i32),
-    w: usize, h: usize, no_rounding: bool,
-    dp: &mut [u8], dw: usize, dx0: usize, dy0: usize,
-) {
+fn mc_block(mc: Mc<'_>, bx: isize, by: isize, mv: (i32, i32)) {
     
-    mc_block_at(rp, rw, rh, bx + (mv.0 >> 1) as isize, by + (mv.1 >> 1) as isize,
-                (mv.0 & 1) != 0, (mv.1 & 1) != 0, w, h, no_rounding, dp, dw, dx0, dy0);
+    mc_block_at(mc, bx + (mv.0 >> 1) as isize, by + (mv.1 >> 1) as isize,
+                (mv.0 & 1) != 0, (mv.1 & 1) != 0);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn mc_block_chroma(
-    rp: &[u8], rw: usize, rh: usize, bx: isize, by: isize, mv: (i32, i32),
-    w: usize, h: usize, no_rounding: bool,
-    dp: &mut [u8], dw: usize, dx0: usize, dy0: usize,
-) {
-    mc_block_at(rp, rw, rh, bx + (mv.0 >> 2) as isize, by + (mv.1 >> 2) as isize,
-                (mv.0 & 3) != 0, (mv.1 & 3) != 0, w, h, no_rounding, dp, dw, dx0, dy0);
+fn mc_block_chroma(mc: Mc<'_>, bx: isize, by: isize, mv: (i32, i32)) {
+    mc_block_at(mc, bx + (mv.0 >> 2) as isize, by + (mv.1 >> 2) as isize,
+                (mv.0 & 3) != 0, (mv.1 & 3) != 0);
 }
 
 pub fn plane_dims(width: usize, height: usize) -> (usize, usize) {
@@ -801,10 +864,32 @@ pub fn mc_macroblock(prev: &Frame, mbx: usize, mby: usize, mv: (i32, i32), no_ro
     if dst.y.len() != pw * ph || dst.u.len() != pw * ph / 4 || dst.v.len() != pw * ph / 4 {
         return err("mpeg4: the destination frame's planes are not the macroblock grid");
     }
-    mc_block(&prev.y, pw, ph, (mbx * 16) as isize, (mby * 16) as isize, mv, 16, 16, no_rounding, &mut dst.y, pw, mbx * 16, mby * 16);
+    mc_block(
+        Mc {
+            rp: Plane { p: &prev.y[..], w: pw, h: ph },
+            dp: Block { p: &mut dst.y[..], w: pw, x0: mbx * 16, y0: mby * 16 },
+            w: 16,
+            h: 16,
+            no_rounding,
+        },
+        (mbx * 16) as isize,
+        (mby * 16) as isize,
+        mv,
+    );
     let cw = pw / 2;
     for (rp, dp) in [(&prev.u, &mut dst.u), (&prev.v, &mut dst.v)] {
-        mc_block_chroma(rp, cw, ph / 2, (mbx * 8) as isize, (mby * 8) as isize, mv, 8, 8, no_rounding, dp, cw, mbx * 8, mby * 8);
+        mc_block_chroma(
+            Mc {
+                rp: Plane { p: &rp[..], w: cw, h: ph / 2 },
+                dp: Block { p: &mut dp[..], w: cw, x0: mbx * 8, y0: mby * 8 },
+                w: 8,
+                h: 8,
+                no_rounding,
+            },
+            (mbx * 8) as isize,
+            (mby * 8) as isize,
+            mv,
+        );
     }
     Ok(())
 }
@@ -921,7 +1006,9 @@ pub fn decode_p(prev: &Frame, sample: &[u8], vol: &Vol) -> Result<Frame> {
             };
             if intra {
                 
-                iframe.mb(&mut b, mx, my, ty, cbpc, &mut quant, st.intra_dc_vlc_thr as usize, dquant)?;
+                iframe.mb(&mut b, MbHead {
+                    mx, my, ty, cbpc, quant: &mut quant, thr: st.intra_dc_vlc_thr as usize, have_quant: dquant,
+                })?;
                 
                 grid[my * mbw + mx] = (0, 0);
                 intra_mbs += 1;
