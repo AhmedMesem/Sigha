@@ -1,8 +1,8 @@
 //! What Peano arithmetic gives burhan, and what is still taken on trust.
 //!
-//! The kernel's rules are three lists, described at the top of `kernel.rs`: 19
-//! arithmetic axioms, 20 logic rules and 1 numeral computation, 40 in all.
-//! `TRUSTED` below names 30 of the 40: the nineteen arithmetic axioms, the
+//! The kernel's rules are three lists, described at the top of `kernel.rs`: 24
+//! arithmetic axioms, 20 logic rules and 1 numeral computation, 45 in all.
+//! `TRUSTED` below names 35 of the 45: the twenty-four arithmetic axioms, the
 //! arrow's two directions, the disjunction's three, the conjunction's three,
 //! `false_elim` and the existential's two - which is eleven of the twenty logic
 //! rules. So it is not the whole list: the nine structural rules (`assume`,
