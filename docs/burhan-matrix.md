@@ -70,6 +70,12 @@ The risk column is a judgement, one line of reason each, and it is the only orde
 in this file. 1: a number in the program rests on it. 2: it blocks another proof.
 3: nothing uses it yet.
 
+### The 3 estimates that were wrong
+
+- le/cancellation said it needed a lemma; the proof needs five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`
+- le/distinct said it needed `zero_sum_at`; `add_cancel_at` on the two witness equations is enough
+- z/total said a proof was missing; `z.rs` has no order and no proof can exist
+
 **Every note here is an estimate, not a measurement.** Each one was written by reading
 the rules that exist, and the proof is the measurement. Three cells said a lemma was
 missing and the proof found it was not: `le/cancellation` needed no new lemma,

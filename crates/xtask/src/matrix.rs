@@ -254,6 +254,21 @@ fn tests_in(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 
+/// The estimates the proofs corrected, from the data file's own header. A
+/// record, because a table that only shows what is still wrong teaches nobody
+/// how wrong it was.
+fn wrong_estimates(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("# wrong-estimate ") {
+                out.push(rest.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
 /// The tree the data was measured on, from the data file's own header.
 fn tree_stamp(path: &Path) -> String {
     if let Ok(text) = std::fs::read_to_string(path) {
@@ -396,7 +411,7 @@ fn evidence_tests(evidence: &str) -> Vec<String> {
 
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
-fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize) {
+fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>) {
     let tree = tree_stamp(&root.join(CELLS));
     let text = tests_text(root);
     let reported = reported(root);
@@ -408,7 +423,7 @@ fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize) {
     }
     let not_called = names.iter().filter(|n| !text.contains(&format!("{n}("))).count();
     let not_reported = names.iter().filter(|n| !reported.contains(*n)).count();
-    (tree, not_called, not_reported)
+    (tree, not_called, not_reported, wrong_estimates(&root.join(CELLS)))
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -461,8 +476,8 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     if write {
-        let (tree, not_called, not_reported) = counts(&root, &cells);
-        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported);
+        let (tree, not_called, not_reported, wrong) = counts(&root, &cells);
+        let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong);
         let path = root.join(PAGE);
         if let Some(dir) = path.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -709,8 +724,8 @@ pub fn run(args: &[String]) -> i32 {
     // The page is what the data produces, or it is a page that stopped being
     // generated. A missing page is the same failure as a stale one: the command
     // that writes it is in the tree, so nothing has to keep it by hand.
-    let (tree, not_called, not_reported) = counts(&root, &cells);
-    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported);
+    let (tree, not_called, not_reported, wrong) = counts(&root, &cells);
+    let rendered = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong);
     match std::fs::read_to_string(root.join(PAGE)) {
         Ok(now) if now == rendered => {}
         Ok(_) => failures.push(format!(
@@ -787,6 +802,7 @@ fn render(
     tree: &str,
     not_called: usize,
     not_reported: usize,
+    wrong: &[String],
 ) -> String {
     let mut rows: Vec<&str> = Vec::new();
     for c in cells {
@@ -923,6 +939,18 @@ fn render(
     out.push("The risk column is a judgement, one line of reason each, and it is the only ordering".into());
     out.push("in this file. 1: a number in the program rests on it. 2: it blocks another proof.".into());
     out.push("3: nothing uses it yet.".into());
+    let wrong = wrong;
+    if !wrong.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "### The {} estimates that were wrong",
+            wrong.len()
+        ));
+        out.push(String::new());
+        for w in wrong {
+            out.push(format!("- {w}"));
+        }
+    }
     out.push(String::new());
     out.push("**Every note here is an estimate, not a measurement.** Each one was written by reading".into());
     out.push("the rules that exist, and the proof is the measurement. Three cells said a lemma was".into());
