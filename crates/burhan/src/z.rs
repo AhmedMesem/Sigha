@@ -24,7 +24,7 @@ fn parts(t: &Thm) -> Result<(Expr, Expr, Expr, Expr), Error> {
 
 /// `ZEq(a, b, a, b)`: a pair is the integer it is.
 pub fn z_refl(a: &Expr, b: &Expr) -> Result<Thm, Error> {
-    let eq = refl(&(a.clone() + b.clone())); // a + b = a + b
+    let eq = refl(&(a.clone() + b.clone()))?; // a + b = a + b
     z_intro(a, b, a, b, &eq)
 }
 

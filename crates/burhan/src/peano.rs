@@ -93,10 +93,10 @@ pub fn add4_at(a: &Expr, b: &Expr, c: &Expr, d: &Expr) -> Result<Thm, Error> {
     let ac = a.clone() + c.clone();
     chain(&[
         add_assoc_at(a, b, &cd)?,                                  // (a+b)+(c+d) = a+(b+(c+d))
-        add_congr(&refl(a), &sym(&add_assoc_at(b, c, d)?)?)?,     //             = a+((b+c)+d)
-        add_congr(&refl(a), &add_congr(&add_comm_at(b, c)?, &refl(d))?)?, // = a+((c+b)+d)
+        add_congr(&refl(a)?, &sym(&add_assoc_at(b, c, d)?)?)?,     //             = a+((b+c)+d)
+        add_congr(&refl(a)?, &add_congr(&add_comm_at(b, c)?, &refl(d)?)?)?, // = a+((c+b)+d)
         sym(&add_assoc_at(a, &cb, d)?)?,                           //             = (a+(c+b))+d
-        add_congr(&sym(&add_assoc_at(a, c, b)?)?, &refl(d))?,      //             = ((a+c)+b)+d
+        add_congr(&sym(&add_assoc_at(a, c, b)?)?, &refl(d)?)?,      //             = ((a+c)+b)+d
         add_assoc_at(&ac, b, d)?,                                  //             = (a+c)+(b+d)
     ])
 }

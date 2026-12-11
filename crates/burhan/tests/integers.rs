@@ -65,13 +65,13 @@ fn one_integer_identity_between_numerals() {
 
     // (3 + 7) + 7 = 10 + 7 = 17
     let lhs = chain(&[
-        add_congr(&a, &refl(&lit(7))).expect("congruence"),
+        add_congr(&a, &refl(&lit(7)).expect("reflexivity")).expect("congruence"),
         seventeen.clone(),
     ])
     ;
     // 10 + (5 + 2) = 10 + 7 = 17
     let rhs = chain(&[
-        add_congr(&refl(&lit(10)), &b).expect("congruence"),
+        add_congr(&refl(&lit(10)).expect("reflexivity"), &b).expect("congruence"),
         seventeen,
     ])
     ;
@@ -101,12 +101,12 @@ fn symmetry_is_reversible() {
     let b = eval_lit(Op::Add, 5, 2).expect("5 + 2 = 7");
     let seventeen = eval_lit(Op::Add, 10, 7).expect("10 + 7 = 17");
     let lhs = chain(&[
-        add_congr(&a, &refl(&lit(7))).expect("congruence"),
+        add_congr(&a, &refl(&lit(7)).expect("reflexivity")).expect("congruence"),
         seventeen.clone(),
     ])
     ;
     let rhs = chain(&[
-        add_congr(&refl(&lit(10)), &b).expect("congruence"),
+        add_congr(&refl(&lit(10)).expect("reflexivity"), &b).expect("congruence"),
         seventeen,
     ])
     ;
@@ -135,12 +135,12 @@ fn a_wrong_integer_identity_is_refused() {
 
     // z_elim only takes an equality of two integers.
     assert!(matches!(
-        z_elim(&refl(&lit(0))),
+        z_elim(&refl(&lit(0)).expect("reflexivity")),
         Err(Error::Shape(_))
     ));
     // and so does z_sym.
     assert!(matches!(
-        z::z_sym(&refl(&lit(0))),
+        z::z_sym(&refl(&lit(0)).expect("reflexivity")),
         Err(Error::Shape(_))
     ));
 }

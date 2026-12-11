@@ -95,6 +95,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::Le(a, c, k) => [a, c, k].iter().any(|e| names_definition(e)),
         Prop::DivMod(a, k, q, r, w) => [a, k, q, r, w].iter().any(|e| names_definition(e)),
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| names_definition(v)),
+        Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| names_definition(e)),
         Prop::All(_, body) => names_definition_in(body),
     }
 }
@@ -250,17 +251,17 @@ pub fn z_intro(a: &Expr, b: &Expr, c: &Expr, d: &Expr, proof: &Thm) -> Result<Th
     if *proof.concl() != want {
         return Err(Error::Mismatch("z_intro: the proof is not a + d = c + b"));
     }
-    Ok(mk(
+    mk(
         proof.hyps().to_vec(),
         Prop::ZEq(a.clone(), b.clone(), c.clone(), d.clone()),
-    ))
+    )
 }
 
 /// `ZEq(a, b, c, d)  |-  a + d = c + b`: the equation behind the integer equality.
 pub fn z_elim(t: &Thm) -> Result<Thm, Error> {
     match &t.concl {
         Prop::ZEq(a, b, c, d) => {
-            Ok(mk(t.hyps.clone(), Prop::Eq(a.clone() + d.clone(), c.clone() + b.clone())))
+            mk(t.hyps.clone(), Prop::Eq(a.clone() + d.clone(), c.clone() + b.clone()))
         }
         _ => Err(Error::Shape("z_elim needs an equality of two integers")),
     }
