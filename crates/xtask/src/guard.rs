@@ -102,18 +102,49 @@ pub fn record_originals(root: &Path, orig_dir: &Path, files: &[String]) -> Resul
 pub fn recover_originals(root: &Path, orig_dir: &Path) -> Result<Vec<String>, String> {
     let index_path = orig_dir.join(INDEX);
     let Ok(text) = std::fs::read_to_string(&index_path) else { return Ok(Vec::new()) };
-    let mut repaired = Vec::new();
-    for rel in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    let files: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+
+    // The snapshot records what was present before an interrupted run, not
+    // whether later edits belong to that run or to the person working in the
+    // tree. Validate every path before touching any of them. If one has moved,
+    // preserve both the working tree and this recovery record for inspection.
+    let mut changed = Vec::new();
+    let mut missing = Vec::new();
+    for rel in &files {
         let from = slot(orig_dir, rel);
-        let Ok(original) = std::fs::read_to_string(&from) else { continue };
-        if std::fs::read_to_string(root.join(rel)).unwrap_or_default() != original {
-            write_back(root, rel, &original)?;
-            repaired.push(rel.to_string());
+        let original = match std::fs::read(&from) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                missing.push((*rel).to_string());
+                continue;
+            }
+        };
+        match std::fs::read(root.join(rel)) {
+            Ok(current) if current == original => {}
+            _ => changed.push((*rel).to_string()),
         }
+    }
+    if !missing.is_empty() || !changed.is_empty() {
+        let mut reasons = Vec::new();
+        if !changed.is_empty() {
+            reasons.push(format!("working-tree files differ from saved originals: {}", changed.join(", ")));
+        }
+        if !missing.is_empty() {
+            reasons.push(format!("saved originals are missing for: {}", missing.join(", ")));
+        }
+        return Err(format!(
+            "{}; kept {} for inspection and made no changes",
+            reasons.join("; "),
+            orig_dir.display()
+        ));
+    }
+
+    for rel in files {
+        let from = slot(orig_dir, rel);
         std::fs::remove_file(&from).map_err(|e| format!("cannot empty {}: {e}", from.display()))?;
     }
     std::fs::remove_file(&index_path).map_err(|e| format!("cannot empty {}: {e}", index_path.display()))?;
-    Ok(repaired)
+    Ok(Vec::new())
 }
 
 #[cfg(test)]
@@ -131,17 +162,41 @@ mod tests {
     /// the file changed on disk, and the process that could have said so was
     /// gone.
     #[test]
-    fn a_killed_run_is_repaired_by_the_next_one() {
-        let root = scratch("recover");
+    fn changed_working_tree_is_reported_without_overwriting() {
+        let root = scratch("changed");
         let file = root.join("a.rs");
         std::fs::write(&file, "fn a() {}\n").expect("write");
         let orig_dir = originals_dir(&root);
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
-        std::fs::write(&file, "fn b() {}\n").expect("mutate");
-        let repaired = recover_originals(&root, &orig_dir).expect("recover");
-        assert_eq!(repaired, vec!["a.rs".to_string()]);
-        assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn a() {}\n");
-        assert!(!orig_dir.join(INDEX).exists());
+        std::fs::write(&file, "fn the_persons_work() {}\n").expect("edit");
+
+        let error = recover_originals(&root, &orig_dir).expect_err("changed content must stop recovery");
+        assert!(error.contains("a.rs"), "the error names the changed path: {error}");
+        assert!(error.contains("made no changes"), "the error says no writes occurred: {error}");
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read"),
+            "fn the_persons_work() {}\n",
+            "recovery overwrote the changed working-tree content"
+        );
+        assert!(orig_dir.join(INDEX).exists(), "the recovery record remains for inspection");
+    }
+
+    #[test]
+    fn recovery_preflights_every_file_before_refusing() {
+        let root = scratch("preflight");
+        std::fs::write(root.join("a.rs"), "fn a() {}\n").expect("write a");
+        std::fs::write(root.join("b.rs"), "fn b() {}\n").expect("write b");
+        let orig_dir = originals_dir(&root);
+        record_originals(&root, &orig_dir, &["a.rs".to_string(), "b.rs".to_string()]).expect("record");
+        std::fs::write(root.join("a.rs"), "fn moved_a() {}\n").expect("edit a");
+        std::fs::write(root.join("b.rs"), "fn moved_b() {}\n").expect("edit b");
+
+        let error = recover_originals(&root, &orig_dir).expect_err("changed files must stop recovery");
+        assert!(error.contains("a.rs"), "the error names a.rs: {error}");
+        assert!(error.contains("b.rs"), "the error names b.rs: {error}");
+        assert_eq!(std::fs::read_to_string(root.join("a.rs")).expect("read a"), "fn moved_a() {}\n");
+        assert_eq!(std::fs::read_to_string(root.join("b.rs")).expect("read b"), "fn moved_b() {}\n");
+        assert!(orig_dir.join(INDEX).exists(), "the recovery record remains for inspection");
     }
 
     #[test]
@@ -160,19 +215,17 @@ mod tests {
     /// original before it recovered them, so the mutant became the truth and the
     /// repair had nothing left to put back.
     #[test]
-    fn a_second_recording_keeps_the_first_bytes() {
+    fn a_second_recording_does_not_authorize_overwriting_changed_content() {
         let root = scratch("second-record");
         let file = root.join("a.rs");
         std::fs::write(&file, "fn a() {}\n").expect("write");
         let orig_dir = originals_dir(&root);
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
-        std::fs::write(&file, "fn b() {}\n").expect("mutate");
-        // The run that finds a changed tree records what it finds before it
-        // looks at anything; that must not be able to make the mutant the
-        // original.
+        std::fs::write(&file, "fn b() {}\n").expect("edit");
         record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record again");
-        let repaired = recover_originals(&root, &orig_dir).expect("recover");
-        assert_eq!(repaired, vec!["a.rs".to_string()]);
-        assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn a() {}\n");
+        let error = recover_originals(&root, &orig_dir).expect_err("changed content must be preserved");
+        assert!(error.contains("a.rs"), "the error names the changed path: {error}");
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn b() {}\n");
+        assert!(orig_dir.join(INDEX).exists(), "the recovery record remains for inspection");
     }
 }

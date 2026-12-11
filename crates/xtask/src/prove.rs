@@ -481,16 +481,16 @@ mod restore_tests {
     }
 
     #[test]
-    fn a_move_an_earlier_run_left_behind_is_put_back_before_the_tree_is_judged() {
+    fn a_move_is_refused_if_the_working_tree_changed_before_recovery() {
         let root = scratch("recover");
         let file = root.join("a.rs");
         let original = "const N: usize = 4;\n";
         std::fs::write(&file, original).expect("write");
         let orig_dir = crate::guard::originals_dir(&root);
         crate::guard::record_originals(&root, &orig_dir, &["a.rs".to_string()]).expect("record");
-        std::fs::write(&file, "const N: usize = 0;\n").expect("killed mid-move");
-        let repaired = recover_before_judging(&root).expect("recover");
-        assert_eq!(repaired, vec!["a.rs".to_string()]);
-        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+        std::fs::write(&file, "const N: usize = 9;\n").expect("edit after interruption");
+        let error = recover_before_judging(&root).expect_err("changed content must stop recovery");
+        assert!(error.contains("a.rs"), "the error must name the changed path: {error}");
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "const N: usize = 9;\n");
     }
 }

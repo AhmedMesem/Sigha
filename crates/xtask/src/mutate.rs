@@ -921,10 +921,8 @@ mod restore_tests {
         assert_eq!(std::fs::read_dir(&root).expect("dir").count(), 1);
     }
 
-    /// The defect this pins: the originals are the only record of what a killed
-    /// run found, and nothing read them back.
     #[test]
-    fn a_killed_run_is_repaired_by_the_next_one() {
+    fn a_killed_run_is_reported_when_the_working_tree_changed() {
         let root = scratch("recover");
         let target = TARGETS.first().expect("a target").file;
         let file = root.join(target);
@@ -933,10 +931,10 @@ mod restore_tests {
         std::fs::write(&file, original).expect("write");
         let orig_dir = crate::guard::originals_dir(&root);
         crate::guard::record_originals(&root, &orig_dir, &[target.to_string()]).expect("record");
-        std::fs::write(&file, "fn b() {}\n").expect("killed mid-mutant");
-        let repaired = crate::guard::recover_originals(&root, &orig_dir).expect("recover");
-        assert_eq!(repaired, vec![target.to_string()]);
-        assert_eq!(std::fs::read_to_string(&file).expect("read"), original);
+        std::fs::write(&file, "fn person_changed_this() {}\n").expect("edit");
+        let error = crate::guard::recover_originals(&root, &orig_dir).expect_err("changed file must be preserved");
+        assert!(error.contains(target), "the error must name the path: {error}");
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn person_changed_this() {}\n");
     }
 }
 
