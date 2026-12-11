@@ -148,6 +148,12 @@ pub struct Stats {
     pub clip_pixels: usize,
     
     pub defaulted_media_box: bool,
+
+    /// Content streams the page named that could not be decoded. The reader
+    /// counts them while it assembles the page's contents; a page that lost one
+    /// is missing part of its drawing, and saying so is the render path's job
+    /// because the text path's warning is not on this route.
+    pub streams_lost: usize,
 }
 
 pub fn op_can_change_pixels(op: &str) -> bool {
@@ -2314,6 +2320,7 @@ fn render_with<'a, 'd>(
     let r = Raster { w: pw, h: ph, rgb: vec![255u8; needed as usize] };
     let mut stats = Stats::default();
     stats.defaulted_media_box = defaulted_media_box;
+    stats.streams_lost = raw.lost_streams;
 
     let base = {
         let to_origin = [1.0, 0.0, 0.0, 1.0, -mb[0], -mb[1]];

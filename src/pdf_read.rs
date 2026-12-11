@@ -99,6 +99,16 @@ fn counted(v: &[(String, usize)]) -> String {
 
 fn drawn_note(s: &crate::pdf_raster::Stats) -> Option<String> {
     let mut notes: Vec<String> = Vec::new();
+    // A content stream that failed to decode is a piece of the page that never
+    // arrived. The text path already names it (`Warning::StreamsDamaged`); the
+    // page drawn from the same file used to be reported as clean, which is the
+    // one verdict a person cannot check for themselves.
+    if s.streams_lost > 0 {
+        notes.push(format!(
+            "content stream not drawn: {} (damaged, so part of this page is missing)",
+            s.streams_lost
+        ));
+    }
     if !s.image_refusals.is_empty() {
         notes.push(format!("image not drawn: {}", counted(&s.image_refusals)));
     }
