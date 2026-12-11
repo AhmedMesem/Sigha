@@ -1679,19 +1679,37 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
             }
         }
     }
-    let mut unknown: Vec<String> = seen
+    let mut unknown: Vec<(String, u128, usize)> = seen
         .into_iter()
         .filter(|(name, values)| values.len() > 1 && !covered.contains(name) && values.iter().all(|v| *v == values[0]))
-        .map(|(name, values)| format!("{name} = {} in {} files", values[0], values.len()))
+        .map(|(name, values)| (name, values[0], values.len()))
         .collect();
     unknown.sort();
-    println!(
-        "xtask gates: [5c] limits-shared: {} consts written in more than one file with one value and no group",
-        unknown.len()
-    );
-    for u in &unknown {
-        println!("xtask gates: [5c] limits-shared: unknown site {u}");
+    // A ratchet, not a list of warnings: the number is written down, the gate
+    // fails when it grows, and it is lowered when a group is cut. Forty-eight
+    // lines printed every run is a line nobody reads.
+    let recorded_text = std::fs::read_to_string(root.join("gates/laws/limits-shared-unknown.txt")).unwrap_or_default();
+    let recorded = recorded_text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("# unknown:"))
+        .and_then(|n| n.trim().parse::<usize>().ok());
+    match recorded {
+        None => new.push("gates/laws/limits-shared-unknown.txt does not record `# unknown: <n>`".to_string()),
+        Some(n) if unknown.len() > n => new.push(format!(
+            "{} consts are written in more than one file with one value and no group; the file records {n}. Cut a group, or write the new number down",
+            unknown.len()
+        )),
+        Some(n) if unknown.len() < n => dead.push(format!(
+            "{} consts are written twice with no group; the file records {n}. Lower the number",
+            unknown.len()
+        )),
+        _ => {}
     }
+    println!(
+        "xtask gates: [5c] limits-shared: {} consts written in more than one file with one value and no group (recorded {})",
+        unknown.len(),
+        recorded.map(|n| n.to_string()).unwrap_or_else(|| "none".to_string())
+    );
     LawResult {
         name: "limits-shared",
         checked: groups,
@@ -1792,6 +1810,39 @@ pub fn run(args: &[String]) -> i32 {
     }
     let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
     if let Some(which) = list {
+        if which == "shared-unknown" {
+            let mut seen: HashMap<String, Vec<u128>> = HashMap::new();
+            for (_, src) in tree(&root) {
+                for line in src.lines() {
+                    let t = line.trim_start();
+                    let t = t.strip_prefix("pub ").unwrap_or(t);
+                    let Some(rest) = t.strip_prefix("const ") else { continue };
+                    let Some((name, tail)) = rest.split_once(':') else { continue };
+                    let Some(eq) = tail.find('=') else { continue };
+                    let Some(semi) = tail[eq..].find(';') else { continue };
+                    if let Some(v) = const_value(&tail[eq + 1..eq + semi]) {
+                        seen.entry(name.trim().to_string()).or_default().push(v);
+                    }
+                }
+            }
+            let covered_text = std::fs::read_to_string(root.join("gates/laws/limits-shared.txt")).unwrap_or_default();
+            let covered: HashSet<String> = covered_text
+                .lines()
+                .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+                .filter_map(|l| l.split('\t').next().map(|n| n.trim().to_string()))
+                .collect();
+            let mut out: Vec<String> = seen
+                .into_iter()
+                .filter(|(n, v)| v.len() > 1 && v.iter().all(|x| *x == v[0]) && !covered.contains(n))
+                .map(|(n, v)| format!("{n}\t{}\t{} files", v[0], v.len()))
+                .collect();
+            out.sort();
+            for l in &out {
+                println!("{l}");
+            }
+            eprintln!("-- {} consts written twice", out.len());
+            return 0;
+        }
         if which == "readers" {
             let files = tree(&root);
             for reader in readers(&files) {
