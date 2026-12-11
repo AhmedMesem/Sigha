@@ -432,7 +432,9 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     t.extend_from_slice(&0u32.to_be_bytes()); 
     t.extend_from_slice(&track_id.to_be_bytes()); 
     t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes()); 
+    // The min is the guard: burhan::machine::prove_u32_field_is_exact carries
+    // a value under u32::MAX whole into the 32-bit field.
+    t.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
     t.extend_from_slice(&[0u8; 8]); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
@@ -448,6 +450,8 @@ fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&spec.timescale.to_be_bytes());
+    // The min is the guard: burhan::machine::prove_u32_field_is_exact carries
+    // a value under u32::MAX whole into the 32-bit field.
     md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
     md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
     md.extend_from_slice(&0u16.to_be_bytes()); 
@@ -587,6 +591,8 @@ fn audio_trak_box(
     t.extend_from_slice(&0u32.to_be_bytes()); 
     t.extend_from_slice(&track_id.to_be_bytes());
     t.extend_from_slice(&0u32.to_be_bytes()); 
+    // The min is the guard: burhan::machine::prove_u32_field_is_exact carries
+    // a value under u32::MAX whole into the 32-bit field.
     t.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());
     t.extend_from_slice(&[0u8; 8]); 
     t.extend_from_slice(&0u16.to_be_bytes()); 
@@ -601,7 +607,9 @@ fn audio_trak_box(
     if a.priming > 0 {
         let mut elst = Vec::new();
         elst.extend_from_slice(&1u32.to_be_bytes()); 
-        elst.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes()); 
+        // The min is the guard: burhan::machine::prove_u32_field_is_exact carries
+        // a value under u32::MAX whole into the 32-bit field.
+        elst.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());
         elst.extend_from_slice(&a.priming.to_be_bytes()); 
         elst.extend_from_slice(&0x0001_0000u32.to_be_bytes()); 
         body.extend_from_slice(&boxed(b"edts", &full_box(b"elst", 0, 0, &elst)));
@@ -612,6 +620,8 @@ fn audio_trak_box(
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&0u32.to_be_bytes()); 
     md.extend_from_slice(&a.sample_rate.to_be_bytes());
+    // The min is the guard: burhan::machine::prove_u32_field_is_exact carries
+    // a value under u32::MAX whole into the 32-bit field.
     md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
     md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
     md.extend_from_slice(&0u16.to_be_bytes()); 

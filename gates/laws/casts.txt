@@ -3,6 +3,11 @@
 # A row says `limit:` with the ceiling that makes it safe, `cannot:` with the reason it
 # cannot lose a bit, or `legacy: not examined` for one nobody has looked at. The legacy
 # count may only go down. Rewritten by `cargo xtask casts --write`.
+#
+# The key carries the line's text, so a comment added to the END of a cast line changes the
+# key and turns the row into one the list no longer has; a comment on the line ABOVE the cast
+# leaves the key alone. Measured 11 December: five trailing comments made `casts --check` fail
+# and the same five comments moved one line up passed. Put the reason above the cast.
 crates/burhan/tests/proofs.rs::a_field_carries_the_value_whole_at_every_width_the_code_writes | 16 => u64::from(w as u16),	legacy: not examined
 crates/burhan/tests/proofs.rs::a_field_carries_the_value_whole_at_every_width_the_code_writes | 8 => u64::from(w as u8),	legacy: not examined
 crates/burhan/tests/proofs.rs::a_field_carries_the_value_whole_at_every_width_the_code_writes | _ => u64::from(w as u32),	legacy: not examined
