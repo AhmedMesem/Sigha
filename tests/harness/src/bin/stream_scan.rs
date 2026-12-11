@@ -124,7 +124,12 @@ fn scan_file(path: &Path, rows: &mut Vec<(String, usize, String, &'static str, b
                 let tail = &rest[at + reader.len()..];
                 let Some(close) = tail.find(')') else { break };
                 let arg = tail[..close].trim();
-                if arg.chars().all(|c| c.is_alphabetic() || c == '_') && !arg.is_empty() && arg != "n" {
+                // A field path counts too: `u(sps.log2_max_poc_lsb)` is the same
+                // question as `u(htps)`, and the read may be in another file.
+                let is_path = arg
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'));
+                if is_path && !arg.is_empty() && arg != "n" && !arg.chars().next().is_some_and(|c| c.is_ascii_digit()) {
                     let window: Vec<&str> = lines[i.saturating_sub(WINDOW)..(i + 5).min(lines.len())].to_vec();
                     let ok = bounded(arg, None, &window);
                     counts.push((path.display().to_string(), i + 1, arg.to_string(), ok));
@@ -182,5 +187,70 @@ fn main() {
     );
     for c in &open_counts {
         println!("  {}:{}  count={}", c.0, c.1, c.2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(source: &str) -> Vec<(String, usize, String, &'static str, bool)> {
+        let dir = std::env::temp_dir().join(format!("stream-scan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sample.rs");
+        std::fs::write(&path, source).expect("write");
+        let (mut rows, mut counts) = (Vec::new(), Vec::new());
+        scan_file(&path, &mut rows, &mut counts);
+        let _ = std::fs::remove_dir_all(&dir);
+        rows
+    }
+
+    #[test]
+    fn an_unbounded_stream_value_reaching_an_allocation_is_flagged() {
+        let rows = scan(
+            "fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    let v = vec![0u8; n];\n    Ok(())\n}\n",
+        );
+        assert_eq!(rows.len(), 1, "one site: {rows:?}");
+        assert_eq!(rows[0].2, "n");
+        assert_eq!(rows[0].3, "alloc");
+        assert!(!rows[0].4, "nothing bounds it, so it is reported as open");
+    }
+
+    #[test]
+    fn a_bound_on_the_line_before_clears_it() {
+        let rows = scan(
+            "fn f(b: &mut Bits) -> Result<()> {\n    let n = b.ue()?;\n    if n > 64 { return err(\"too many\"); }\n    let v = vec![0u8; n];\n    Ok(())\n}\n",
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].4, "the bound is in the same function, so the row is closed");
+    }
+
+    #[test]
+    fn a_bound_on_a_sum_the_value_is_part_of_clears_it() {
+        let rows = scan(
+            "fn f(b: &mut Bits) -> Result<()> {\n    let a = b.ue()?;\n    let c = b.ue()?;\n    if a + c > 16 { return err(\"too many\"); }\n    for _ in 0..a {}\n    Ok(())\n}\n",
+        );
+        let a: Vec<_> = rows.iter().filter(|r| r.2 == "a").collect();
+        assert!(!a.is_empty(), "the loop over a is reported: {rows:?}");
+        assert!(a.iter().all(|r| r.4), "the sum check closes it");
+    }
+
+    #[test]
+    fn a_bit_count_from_a_field_path_is_flagged() {
+        let dir = std::env::temp_dir().join(format!("stream-scan-count-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sample.rs");
+        std::fs::write(
+            &path,
+            "fn f(b: &mut Bits, sps: &Sps) -> Result<()> {\n    let _ = b.u(sps.log2_max_poc_lsb)?;\n    Ok(())\n}\n",
+        )
+        .expect("write");
+        let (mut rows, mut counts) = (Vec::new(), Vec::new());
+        scan_file(&path, &mut rows, &mut counts);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            counts.iter().any(|c| c.2 == "sps.log2_max_poc_lsb" && !c.3),
+            "the field path is reported as an unbounded bit count: {counts:?}"
+        );
     }
 }
