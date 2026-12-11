@@ -979,3 +979,29 @@ fn adding_one_is_not_adding_nothing() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
 }
+
+/// An integer cancels out of a sum: if `(a, b) + (c, d)` equals
+/// `(e, f) + (c, d)` then `(a, b)` equals `(e, f)`. The proof interchanges each
+/// side with `add4_at` and drops the common sum with `add_cancel_at`.
+#[test]
+fn an_integer_cancels_out_of_a_sum() {
+    use burhan::kernel::*;
+    let (a, b, c, d, e, f) = (
+        Expr::var("a"), Expr::var("b"), Expr::var("c"),
+        Expr::var("d"), Expr::var("e"), Expr::var("f"),
+    );
+    let t = burhan::z::z_cancel_right(&a, &b, &c, &d, &e, &f).expect("the kernel accepts every step");
+    let hyp = Prop::ZEq(
+        a.clone() + c.clone(), b.clone() + d.clone(),
+        e.clone() + c.clone(), f.clone() + d.clone(),
+    );
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(
+            Box::new(hyp),
+            Box::new(Prop::ZEq(a.clone(), b.clone(), e.clone(), f.clone()))
+        ),
+        "the claim is: (a+c, b+d) = (e+c, f+d) -> (a, b) = (e, f)"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+}
