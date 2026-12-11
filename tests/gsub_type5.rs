@@ -29,7 +29,7 @@ fn a_joining_word_is_shaped_by_the_substitutions_not_drawn_letter_by_letter() {
     let shaped = Shaper::with_layout(&ar, word, true, &layout)
         .shape_positioned_text(word)
         .expect("the word shapes");
-    let gids: Vec<u16> = shaped.iter().map(|(g, _, _, _, _)| *g).collect();
+    let gids: Vec<u16> = shaped.iter().map(|(g, _, _, _, _, _)| *g).collect();
     assert!(!gids.is_empty(), "the word shaped to nothing");
     assert!(
         gids.len() >= word.chars().count(),

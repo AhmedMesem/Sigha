@@ -425,7 +425,7 @@ pub fn shape_segment(
     let shaped = shaper.shape_positioned_text(seg)?;
     Ok(shaped
         .into_iter()
-        .map(|(gid, adv, xo, yo, _src)| (gid, adv, xo, yo))
+        .map(|(gid, adv, xo, yo, _src, _cluster)| (gid, adv, xo, yo))
         .collect())
 }
 
