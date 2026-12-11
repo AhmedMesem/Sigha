@@ -98,3 +98,12 @@ f52e5a1dfed920e6120e03bb97be7ad2436747bf
 f7377a17db1fb561ce17949ddbc208c891396534
 fce80487b72b17694f9158343ab99225d1a1ac08
 ffe135c521a2961fff4c66e426bc85df4ee80742
+
+# Two commits landed on main in the night of 11 December without a trailer the
+# check could read: 5a79cb3 carried none (it was rebased onto main by the person
+# landing it, who added the trailer only to the commit above), and edb7246 named
+# "the worktree of this commit" instead of a sha. The rule below now accepts a
+# tree sha as well as a commit sha, so the shape that produced edb7246 cannot
+# recur; these two are listed because their bytes cannot change.
+5a79cb3132e38f77433c962dde563a4ed0741153
+edb72465ce1a870bd9ac3e65a2d69822fe8ec110

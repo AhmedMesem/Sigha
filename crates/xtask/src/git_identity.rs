@@ -366,6 +366,17 @@ fn tree_of(root: &std::path::Path, sha: &str) -> Option<String> {
 }
 
 fn same_tree(root: &std::path::Path, cited: &str, commit: &str) -> bool {
+    // A trailer may name the tree itself instead of a commit. The tree sha is the
+    // content, it survives an amend (which changes only the message, and therefore
+    // the commit sha), and it is the same object on every clone - so a pusher can
+    // cite what the gates measured without needing a commit that stops existing
+    // once the trailer is added. Measured on 11 December: a trailer naming a phrase
+    // instead of a sha turned main red with `git has no object`.
+    if let Some(commit_tree) = tree_of(root, commit)
+        && cited == commit_tree
+    {
+        return true;
+    }
     match (tree_of(root, cited), tree_of(root, commit)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
