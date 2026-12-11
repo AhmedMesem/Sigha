@@ -74,7 +74,7 @@ round's work.
 | 14 | `h264/slice.rs:195` | `num_ref_idx_l0_active` (`ue()` + 1) | `slice.rs:346` `Vec::with_capacity(l0)`, before the first weight bit is read | defect, closed in `ca7b092` |
 | 15 | `h264/slice.rs:197` | `num_ref_idx_l1_active` | `slice.rs:350` | defect, closed in `ca7b092` |
 | 16 | `h264/slice.rs:161` | `delta_pic_order_cnt_bottom` (`se()`) | `slice.rs:468` `top + h.delta_pic_order_cnt_bottom` | defect, closed in `210efe8`: the sum is `checked_add`, and a stream whose bottom field does not fit a count is refused with the field named |
-| 17 | `h264/slice.rs:225` | `slice_qp_delta` (`se()`) | `decode.rs:127`, `:186` `pic_init_qp + slice_qp_delta`; `reconstruct.rs:524` | defect, recorded: same shape, on the QP path. The 26..=25 bound on `pic_init_qp` closes one addend and not the other. See section 6, row 3 |
+| 17 | `h264/slice.rs:225` | `slice_qp_delta` (`se()`) | `decode.rs:127`, `:186` `pic_init_qp + slice_qp_delta`; `reconstruct.rs:524` | defect, closed in `23767ad`: the field is refused outside -26..=25 where it is read |
 | 18 | `h264/slice.rs:241` | `slice_alpha_c0_offset_div2`, `slice_beta_offset_div2` (`se()`) | `decode.rs:264`, `p_slice.rs:654` into the deblocking parameters | defect, recorded: H.264 puts both in -6..=6, and the deblocking filter reads them as offsets into a 52-entry table. See section 6, row 4 |
 | 19 | `h264/slice.rs:233` | `disable_deblocking_filter_idc` (`ue()`) | compared `> 2` at `:234` before any use | checked at `slice.rs:234` |
 | 20 | `h264/slice.rs:318` | `luma_log2_weight_denom`, `chroma_log2_weight_denom` (`ue()`) | `slice.rs:344` `1i32 << luma_log2` | checked at `slice.rs:320` (refused above 7 before the shift) |
@@ -93,8 +93,8 @@ round's work.
 | 33 | `h264/dpb.rs:135` | `max_long_term_frame_idx_plus1` (`ue()`) | `- 1` into `max_long_term_index` | checked at `dpb.rs:135` (`i32::try_from` before the subtraction) |
 | 34 | `h264/dpb.rs:165` | `long_term_frame_idx` (`ue()`) | `Some(idx)` on a picture, compared to `max_long_term_index` | checked at `dpb.rs:165` (refused at or above 16) |
 | 35 | `h264/dpb.rs:169` | `max_refs` (SPS `max_num_ref_frames`, `ue()`) | `refs < self.max_refs` in `sliding_window` | bounded by construction for this class: a large value makes the window *keep* more pictures, and the count of pictures is bounded by the input. It is a memory-ceiling question, not an overflow one |
-| 36 | `h264/decode.rs:127` | `pic_init_qp + header.slice_qp_delta` | `mb_qp` | defect, recorded: both addends come from `se()`; the `pic_init_qp` side is now bounded (row 9), the delta is not (row 17) |
-| 37 | `h264/reconstruct.rs:524` | `(base + delta + 52).rem_euclid(52)` | the QP every macroblock uses | defect, recorded: the addition wraps before `rem_euclid` can make it a QP, so a wrapped value is a QP inside 0..=51. Same fix as row 17 |
+| 36 | `h264/decode.rs:127` | `pic_init_qp + header.slice_qp_delta` | `mb_qp` | defect, closed in `23767ad`: both addends are bounded now (rows 9 and 17), so the sum is at most 76 |
+| 37 | `h264/reconstruct.rs:524` | `(base + delta + 52).rem_euclid(52)` | the QP every macroblock uses | defect, closed in `23767ad`: the sum is made in i64 and the remainder converted back with `try_from` |
 | 38 | `h264/decode.rs:101` | `width_mbs * height_mbs` | `vec![0i32; total_mbs]` at `:103`, `reconstruct::Counts::new` at `:110` | defect, closed in `af128df`: the grid is refused before the product is used to allocate |
 
 ## 2. HEVC parameter sets and slice headers
@@ -190,7 +190,7 @@ and a defect with neither is not.
 | --- | --- | --- |
 | 1 | rows 4, 5, 38 | **closed in `af128df`**: the ceiling is asked about the grid before the allocations. A stream with a 2048x2048 grid and a crop that leaves 2x32768 pixels is refused, and with the guard removed the same stream reaches "the slices of this intra picture cover 0 of 4194304 macroblocks" |
 | 2 | row 16 | **closed in `210efe8`**: `checked_add` on the sum, since the spec gives the field no range of its own to check |
-| 3 | rows 17, 36, 37 | `slice_qp_delta` bounded where it is read, and `mb_qp`'s `base + delta + 52` made in `i64` before `rem_euclid` |
+| 3 | rows 17, 36, 37 | **closed in `23767ad`**: `slice_qp_delta` refused outside -26..=25, and `mb_qp` sums in i64. The macroblock delta still has no range of its own; the sum is safe for it, a range is its own commit |
 | 4 | row 18 | `slice_alpha_c0_offset_div2` and `slice_beta_offset_div2` bounded to -6..=6 where they are read, before the deblocking tables index with them |
 | 5 | rows 24, 25 | the POC accumulators (`prev_msb`, `prev_frame_num_offset`) are the only unbounded state in the header path; the sum and the cast need to be made in a width that holds the worst case, or refused |
 | 6 | row 59 | `sps.width + sps.ctb_size() - 1` in `hevc/slice.rs:110` made with `checked_add`, or the whole branch moved below the refusal it returns |
