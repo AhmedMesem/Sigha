@@ -117,3 +117,37 @@ pub fn pow_at(a: u128, b: u128) -> Result<Thm, Error> {
     }
     Ok(t)
 }
+
+/// `forall a b. exists c. Pow(a, b, c)`: every power has a value.
+///
+/// `pow_unique` says there is at most one; this says there is at least one, and
+/// together they say `a ^ b` is a number and not only a relation. Induction on
+/// the exponent: `pow_zero` gives the value at zero, and the step multiplies the
+/// value the hypothesis carries by the base, which is what `pow_succ` asks for.
+pub fn pow_total() -> Result<Thm, Error> {
+    let a = Expr::var("a");
+    let b = Expr::var("b");
+    let body = |n: &Expr| Prop::Pow(a.clone(), n.clone(), Expr::var("c"));
+    let p = Prop::Exists("c".to_string(), Box::new(body(&b)));
+
+    let base = {
+        let t = pow_zero(&a)?; // Pow(a, 0, 1)
+        exists_intro(&body(&Expr::lit(0)), "c", &Expr::lit(1), &t)?
+    };
+
+    let step = {
+        let ih = assume(p.clone())?;
+        let inner = {
+            let c = Expr::var("c");
+            let hc = assume(body(&b))?;
+            let value = c * a.clone();
+            let up = pow_succ(&hc, &refl(&value)?)?; // Pow(a, S(b), c*a)
+            let sb = Expr::Succ(Box::new(b.clone()));
+            exists_intro(&body(&sb), "c", &value, &up)?
+        };
+        exists_elim(&ih, "c", &inner)?
+    };
+
+    let t = induction("b", &p, &base, &step)?;
+    all_intro("a", &t)
+}

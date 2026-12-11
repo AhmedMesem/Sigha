@@ -643,3 +643,75 @@ fn a_nonzero_left_factor_cancels() {
         "S(m)*a = S(m)*b -> a = b"
     );
 }
+
+/// Every power has a value, and `pow_unique` says it has only one.
+#[test]
+fn every_power_has_a_value() {
+    use burhan::kernel::*;
+    let t = burhan::pow::pow_total().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "no hypotheses");
+    let a = Expr::var("a");
+    let want = Prop::All(
+        "a".into(),
+        Box::new(Prop::All(
+            "b".into(),
+            Box::new(Prop::Exists(
+                "c".into(),
+                Box::new(Prop::Pow(a, Expr::var("b"), Expr::var("c"))),
+            )),
+        )),
+    );
+    assert_eq!(*t.concl(), want, "forall a b. exists c. Pow(a, b, c)");
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("pow_total:"), "report names pow_total");
+}
+
+/// A sum that is zero leaves nothing: `k + j = 0` gives `k = 0`.
+#[test]
+fn a_zero_sum_leaves_nothing() {
+    use burhan::kernel::*;
+    let t = burhan::peano::zero_sum_at(&Expr::var("kk"), &Expr::var("jj"))
+        .expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty());
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(
+            Box::new(Prop::Eq(
+                Expr::var("kk") + Expr::var("jj"),
+                Expr::lit(0)
+            )),
+            Box::new(Prop::Eq(Expr::var("kk"), Expr::lit(0))),
+        ),
+        "k + j = 0 -> k = 0"
+    );
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("zero_sum:"), "report names zero_sum");
+}
+
+/// A positive step changes the number: `a + S(k)` is never `a`.
+#[test]
+fn a_positive_step_changes_the_number() {
+    use burhan::kernel::*;
+    let t = burhan::peano::no_self_successor().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty());
+    let (a, k) = (Expr::var("a"), Expr::var("k"));
+    assert_eq!(
+        *t.concl(),
+        Prop::All(
+            "a".into(),
+            Box::new(Prop::All(
+                "k".into(),
+                Box::new(Prop::Imp(
+                    Box::new(Prop::Eq(
+                        a.clone() + Expr::Succ(Box::new(k)),
+                        a
+                    )),
+                    Box::new(Prop::False),
+                )),
+            )),
+        ),
+        "a + S(k) = a -> False"
+    );
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("no_self_successor:"), "report names no_self_successor");
+}

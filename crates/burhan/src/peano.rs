@@ -494,6 +494,9 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("mul_assoc", mul_assoc()?),
         ("distrib", distrib()?),
         ("add_cancel", add_cancel()?),
+        ("zero_sum", zero_sum_all()?),
+        ("no_self_successor", no_self_successor()?),
+        ("pow_total", crate::pow::pow_total()?),
         ("mul_cancel", mul_cancel()?),
         ("mul_distinct", mul_distinct()?),
         ("mul_injective", mul_injective()?),
@@ -748,5 +751,79 @@ pub fn mul_injective() -> Result<Thm, Error> {
     let t = imp_intro(&eq, &same)?;
     let t = all_intro("m", &t)?;
     let t = all_intro("b", &t)?;
+    all_intro("a", &t)
+}
+
+// ---------------------------------------------------------------------------
+// A sum that is zero leaves nothing on either side.
+
+/// `forall k. forall j. k + j = 0 -> k = 0`.
+///
+/// Induction on `k`: at zero the conclusion is `0 = 0`; at a successor
+/// `S(k) + j` is `S(k + j)`, which `succ_ne_zero` refuses as zero. The step
+/// cannot use its hypothesis, so it carries it through a conjunction, the shape
+/// the kernel documents for exactly this case.
+pub fn zero_sum_all() -> Result<Thm, Error> {
+    let (k, j) = (Expr::var("k"), Expr::var("j"));
+    let zero = Expr::lit(0);
+    let at = |n: &Expr| Prop::Eq(n.clone() + j.clone(), zero.clone());
+    let p = Prop::Imp(
+        Box::new(at(&k)),
+        Box::new(Prop::Eq(k.clone(), zero.clone())),
+    );
+
+    let base = {
+        let h = assume(at(&zero))?;
+        let carried = and_elim_right(&and_intro(&h, &refl(&zero)?)?)?;
+        imp_intro(&at(&zero), &carried)?
+    };
+
+    let step = {
+        let ih = assume(p.clone())?;
+        let sk = Expr::Succ(Box::new(k.clone()));
+        let h = assume(at(&sk))?;
+        let as_succ = chain(&[
+            sym(&succ_add_ax(&k, &j)?)?, // S(k) + j = S(k + j)
+            h,                           // S(k) + j = 0
+        ])?;                             // S(k + j) = 0
+        let absurd = succ_ne_zero(&as_succ)?;
+        let goal = false_elim(&absurd, &Prop::Eq(sk.clone(), zero.clone()))?;
+        let carried = and_elim_right(&and_intro(&ih, &goal)?)?;
+        imp_intro(&at(&sk), &carried)?
+    };
+
+    let t = induction("k", &p, &base, &step)?;
+    all_intro("j", &t)
+}
+
+/// `k + j = 0 -> k = 0`, at the terms the caller needs.
+///
+/// `j` is bound first, so it comes out outermost: the first elimination is the
+/// one for `j`, and the second for `k`.
+pub fn zero_sum_at(k: &Expr, j: &Expr) -> Result<Thm, Error> {
+    let t = all_elim(&zero_sum_all()?, j)?;
+    all_elim(&t, k)
+}
+
+/// `forall a k. a + S(k) = a -> False`: a positive step always changes the
+/// number.
+///
+/// `S(k) + a` is `a + S(k)`, which is `a`, and `0 + a` is `a` too, so
+/// `add_cancel_at` leaves `S(k) = 0`, which `succ_ne_zero` refuses.
+pub fn no_self_successor() -> Result<Thm, Error> {
+    let (a, k) = (Expr::var("a"), Expr::var("k"));
+    let sk = Expr::Succ(Box::new(k.clone()));
+    let zero = Expr::lit(0);
+    let hyp = Prop::Eq(a.clone() + sk.clone(), a.clone());
+    let h = assume(hyp.clone())?;
+    let same = chain(&[
+        add_comm_at(&sk, &a)?,        // S(k) + a = a + S(k)
+        h,                            // a + S(k) = a
+        sym(&zero_add_ax(&a)?)?,      // a = 0 + a
+    ])?;                              // S(k) + a = 0 + a
+    let sk_is_zero = imp_elim(&add_cancel_at(&sk, &zero, &a)?, &same)?;
+    let absurd = succ_ne_zero(&sk_is_zero)?;
+    let t = imp_intro(&hyp, &absurd)?;
+    let t = all_intro("k", &t)?;
     all_intro("a", &t)
 }
