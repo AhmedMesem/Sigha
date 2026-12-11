@@ -507,12 +507,39 @@ mod palette_depth_tests {
             a = (a + x as u32) % 65521;
             b = (b + a) % 65521;
         }
-        let mut z = vec![0x78, 0x01, 0x01];
-        z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
-        z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
-        z.extend_from_slice(raw);
+        let mut z = vec![0x78, 0x01];
+        // A stored block's length field is 16 bits, so the data goes out in
+        // 65_535-byte blocks and only the last one carries BFINAL. One block
+        // carrying more than that used to truncate both fields and produce a
+        // stream no decoder accepts.
+        let mut rest = raw;
+        loop {
+            let take = rest.len().min(65_535);
+            let last = take == rest.len();
+            z.push(u8::from(last));
+            let n = u16::try_from(take).expect("a stored block is at most 65_535 bytes");
+            z.extend_from_slice(&n.to_le_bytes());
+            z.extend_from_slice(&(!n).to_le_bytes());
+            z.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if last {
+                break;
+            }
+        }
         z.extend_from_slice(&((b << 16) | a).to_be_bytes());
         z
+    }
+
+    #[test]
+    fn a_stored_stream_past_one_block_still_round_trips() {
+        // 70_000 bytes is past the 65_535 a single stored block can state, so
+        // this exercises the split: the old writer truncated the length field
+        // and produced a stream the decoder refuses.
+        let raw: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        let z = stored_zlib(&raw);
+        let back = sigha_base::deflate::inflate::zlib_inflate(&z, Some(1 << 20))
+            .expect("the stream decodes");
+        assert_eq!(back, raw, "the bytes come back whole");
     }
 
     /// A palette picture of two colours, red and blue, with the indices

@@ -1492,8 +1492,6 @@ src/png_read.rs::decode | Rgba8::from_raw(w, h, samples.iter().map(|&s| s as u8)
 src/png_read.rs::decode | d.extend_from_slice(&[px[0] as u8, a]);	legacy: not examined
 src/png_read.rs::decode | d.extend_from_slice(&[px[0] as u8, px[1] as u8, px[2] as u8, a]);	legacy: not examined
 src/png_read.rs::decode | let most = (row * u64::from(ih.height) + 8 * u64::from(ih.height) + (1 << 20)) as usize;	legacy: not examined
-src/png_read.rs::stored_zlib | z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());	legacy: not examined
-src/png_read.rs::stored_zlib | z.extend_from_slice(&(raw.len() as u16).to_le_bytes());	legacy: not examined
 src/png_read.rs::unfilter | cur[i] = cur[i].wrapping_add(((a + b) / 2) as u8);	legacy: not examined
 src/png_write.rs::apply | 3 => ((a as u16 + b as u16) / 2) as u8,	legacy: not examined
 src/png_write.rs::chunk | out.extend_from_slice(&(body.len() as u32).to_be_bytes());	legacy: not examined
