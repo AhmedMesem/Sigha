@@ -177,7 +177,12 @@ impl Fonts {
             }
         }
         let mut res = Vec::with_capacity(shaped.len());
-        for (i, (gid, adv, xo, yo, cluster_text, cluster)) in shaped.iter().enumerate() {
+        // The offsets are not read here on purpose: this loop fills the width
+        // table and the ToUnicode map, and neither of those is about where on the
+        // page the glyph lands. The loop below this one places each glyph at
+        // `x + xo` and `baseline + yo`, so they are used, one loop later, on the
+        // same tuple.
+        for (i, (gid, adv, _, _, cluster_text, cluster)) in shaped.iter().enumerate() {
             font.used
                 .entry(*gid)
                 .or_insert((*adv as f32, cluster_text.clone()));
