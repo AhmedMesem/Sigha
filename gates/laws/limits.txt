@@ -92,6 +92,8 @@ crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len < 0x80 {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if s.bytes.len() > MAX_SAMPLE {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if spec.width > u16::MAX as u32 || spec.height > u16::MAX as u32 {	none: unrecorded
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|let wide = offsets.iter().any(|&o| o > u32::MAX as u64);	none: unrecorded
+crates/sigha-codecs/src/enc/mp4_write.rs|checked|.try_fold(0u64, |acc, s| acc.checked_add(s.duration as u64))	untestable: a sum of `u32` sample durations reaches `u64::MAX` only past 2^32 frames, which no test can build
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|let wide = duration > u32::MAX as u64;	witness: `enc::mp4_write::tests::a_duration_past_u32_max_is_stated_not_clamped`; forcing the narrow version reads back 1, not 4294967297
 crates/sigha-codecs/src/media/audio/aac_bits.rs|assert|assert!(n <= 32, );	none: unrecorded
 crates/sigha-codecs/src/media/audio/aac_cpe.rs|cmp|if delta.abs() > MAX_SF_DELTA {	none: unrecorded
 crates/sigha-codecs/src/media/audio/aac_cpe.rs|cmp|if guard && relative_error(specs[c], &plan) > MAX_RELATIVE_ERROR {	none: unrecorded

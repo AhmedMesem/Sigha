@@ -279,7 +279,15 @@ fn moov_box_audio_only(
     samples: &[AudioSample],
     offsets: &[u64],
 ) -> Result<Vec<u8>> {
-    let total: u64 = samples.iter().map(|s| s.duration as u64).sum();
+    let total = samples
+        .iter()
+        .try_fold(0u64, |acc, s| acc.checked_add(s.duration as u64))
+        .ok_or_else(|| {
+            MediaError(format!(
+                "mp4_write: the {} samples of this track do not add up inside a 64-bit duration",
+                samples.len()
+            ))
+        })?;
     if a.priming as u64 >= total {
         return err(format!(
             "mp4_write: a priming offset of {} samples is the whole {} sample track; nothing would be heard",
@@ -310,6 +318,76 @@ fn full_box(ty: &[u8; 4], version: u8, flags: u32, body: &[u8]) -> Vec<u8> {
     b.extend_from_slice(&[version, (flags >> 16) as u8, (flags >> 8) as u8, flags as u8]);
     b.extend_from_slice(body);
     boxed(ty, &b)
+}
+
+/// A track header at the version its duration needs. Version 1 carries 64-bit
+/// creation, modification and duration fields, which is the route `mvhd` already
+/// takes; the reader accepts both, so a track whose duration passes `u32::MAX`
+/// states it rather than clamping to a number the file does not have.
+fn tkhd_box(track_id: u32, duration: u64, volume: u16, width: u32, height: u32) -> Vec<u8> {
+    let mut t = Vec::new();
+    let wide = duration > u32::MAX as u64;
+    if wide {
+        t.extend_from_slice(&0u64.to_be_bytes());
+        t.extend_from_slice(&0u64.to_be_bytes());
+    } else {
+        t.extend_from_slice(&0u32.to_be_bytes());
+        t.extend_from_slice(&0u32.to_be_bytes());
+    }
+    t.extend_from_slice(&track_id.to_be_bytes());
+    t.extend_from_slice(&0u32.to_be_bytes());
+    if wide {
+        t.extend_from_slice(&duration.to_be_bytes());
+    } else {
+        t.extend_from_slice(&(duration as u32).to_be_bytes());
+    }
+    t.extend_from_slice(&[0u8; 8]);
+    t.extend_from_slice(&0u16.to_be_bytes());
+    t.extend_from_slice(&0u16.to_be_bytes());
+    t.extend_from_slice(&volume.to_be_bytes());
+    t.extend_from_slice(&0u16.to_be_bytes());
+    t.extend_from_slice(&unity_matrix());
+    t.extend_from_slice(&width.to_be_bytes());
+    t.extend_from_slice(&height.to_be_bytes());
+    full_box(b"tkhd", wide as u8, 7, &t)
+}
+
+/// A media header, at the version its duration needs. Same reason as `tkhd_box`.
+fn mdhd_box(timescale: u32, duration: u64) -> Vec<u8> {
+    let mut md = Vec::new();
+    let wide = duration > u32::MAX as u64;
+    if wide {
+        md.extend_from_slice(&0u64.to_be_bytes());
+        md.extend_from_slice(&0u64.to_be_bytes());
+    } else {
+        md.extend_from_slice(&0u32.to_be_bytes());
+        md.extend_from_slice(&0u32.to_be_bytes());
+    }
+    md.extend_from_slice(&timescale.to_be_bytes());
+    if wide {
+        md.extend_from_slice(&duration.to_be_bytes());
+    } else {
+        md.extend_from_slice(&(duration as u32).to_be_bytes());
+    }
+    md.extend_from_slice(&0x55C4u16.to_be_bytes());
+    md.extend_from_slice(&0u16.to_be_bytes());
+    full_box(b"mdhd", wide as u8, 0, &md)
+}
+
+/// One edit, at the version its segment duration needs.
+fn elst_box(duration: u64, media_time: u32) -> Vec<u8> {
+    let mut elst = Vec::new();
+    elst.extend_from_slice(&1u32.to_be_bytes());
+    let wide = duration > u32::MAX as u64;
+    if wide {
+        elst.extend_from_slice(&duration.to_be_bytes());
+        elst.extend_from_slice(&u64::from(media_time).to_be_bytes());
+    } else {
+        elst.extend_from_slice(&(duration as u32).to_be_bytes());
+        elst.extend_from_slice(&media_time.to_be_bytes());
+    }
+    elst.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+    full_box(b"elst", wide as u8, 0, &elst)
 }
 
 fn ftyp_box() -> Vec<u8> {
@@ -424,34 +502,22 @@ fn mvhd_box(timescale: u32, duration: u64, next_track_id: u32) -> Vec<u8> {
 }
 
 fn trak_box(spec: &VideoSpec, samples: &[Sample], offsets: &[u64], track_id: u32) -> Result<Vec<u8>> {
-    let total: u64 = samples.iter().map(|s| s.duration as u64).sum();
+    let total = samples
+        .iter()
+        .try_fold(0u64, |acc, s| acc.checked_add(s.duration as u64))
+        .ok_or_else(|| {
+            MediaError(format!(
+                "mp4_write: the {} samples of this track do not add up inside a 64-bit duration",
+                samples.len()
+            ))
+        })?;
     let mut body = Vec::new();
     
-    let mut t = Vec::new();
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&track_id.to_be_bytes()); 
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes()); 
-    t.extend_from_slice(&[0u8; 8]); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&unity_matrix());
-    t.extend_from_slice(&(spec.width << 16).to_be_bytes());
-    t.extend_from_slice(&(spec.height << 16).to_be_bytes());
-    body.extend_from_slice(&full_box(b"tkhd", 0, 7, &t));
+    let tkhd = tkhd_box(track_id, total, 0, spec.width << 16, spec.height << 16);
+    body.extend_from_slice(&tkhd);
 
     let mut mdia = Vec::new();
-    let mut md = Vec::new();
-    md.extend_from_slice(&0u32.to_be_bytes()); 
-    md.extend_from_slice(&0u32.to_be_bytes()); 
-    md.extend_from_slice(&spec.timescale.to_be_bytes());
-    md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
-    md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
-    md.extend_from_slice(&0u16.to_be_bytes()); 
-    mdia.extend_from_slice(&full_box(b"mdhd", 0, 0, &md));
+    mdia.extend_from_slice(&mdhd_box(spec.timescale, total));
 
     let mut h = Vec::new();
     h.extend_from_slice(&0u32.to_be_bytes()); 
@@ -582,40 +648,14 @@ fn audio_trak_box(
     let dur_movie = scale_ticks(presented, a.sample_rate, movie_ts);
     let mut body = Vec::new();
     
-    let mut t = Vec::new();
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&track_id.to_be_bytes());
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes());
-    t.extend_from_slice(&[0u8; 8]); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&0x0100u16.to_be_bytes()); 
-    t.extend_from_slice(&0u16.to_be_bytes()); 
-    t.extend_from_slice(&unity_matrix());
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    t.extend_from_slice(&0u32.to_be_bytes()); 
-    body.extend_from_slice(&full_box(b"tkhd", 0, 7, &t));
+    body.extend_from_slice(&tkhd_box(track_id, dur_movie, 0x0100, 0, 0));
 
     if a.priming > 0 {
-        let mut elst = Vec::new();
-        elst.extend_from_slice(&1u32.to_be_bytes()); 
-        elst.extend_from_slice(&(dur_movie.min(u32::MAX as u64) as u32).to_be_bytes()); 
-        elst.extend_from_slice(&a.priming.to_be_bytes()); 
-        elst.extend_from_slice(&0x0001_0000u32.to_be_bytes()); 
-        body.extend_from_slice(&boxed(b"edts", &full_box(b"elst", 0, 0, &elst)));
+        body.extend_from_slice(&boxed(b"edts", &elst_box(dur_movie, a.priming)));
     }
 
     let mut mdia = Vec::new();
-    let mut md = Vec::new();
-    md.extend_from_slice(&0u32.to_be_bytes()); 
-    md.extend_from_slice(&0u32.to_be_bytes()); 
-    md.extend_from_slice(&a.sample_rate.to_be_bytes());
-    md.extend_from_slice(&(total.min(u32::MAX as u64) as u32).to_be_bytes());
-    md.extend_from_slice(&0x55C4u16.to_be_bytes()); 
-    md.extend_from_slice(&0u16.to_be_bytes()); 
-    mdia.extend_from_slice(&full_box(b"mdhd", 0, 0, &md));
+    mdia.extend_from_slice(&mdhd_box(a.sample_rate, total));
 
     let mut h = Vec::new();
     h.extend_from_slice(&0u32.to_be_bytes()); 
@@ -831,6 +871,34 @@ mod tests {
     /// An audio-only file: one sound track, the movie timescale taken from the
     /// audio rate, and the encoder delay declared as an edit list that skips
     /// it. Without the edit list a player starts 1024 samples early.
+    /// A track whose duration passes `u32::MAX` states it in the 64-bit version
+    /// of the boxes instead of clamping to a number the file does not have. The
+    /// reader accepts both versions, so this is a round trip through the real
+    /// parser and not a byte count.
+    #[test]
+    fn a_duration_past_u32_max_is_stated_not_clamped() {
+        let mut w = Mp4Writer::new();
+        w.set_audio(AudioSpec { sample_rate: 44100, channels: 2, asc: vec![0x12, 0x10], priming: 1 })
+            .expect("declare the audio track");
+        for _ in 0..2 {
+            w.push_audio(AudioSample::new(vec![0u8; 16], 1 << 31)).expect("push a frame");
+        }
+        w.push_audio(AudioSample::new(vec![0u8; 16], 1)).expect("push the last frame");
+        let f = w.finish().expect("a long track must still finish");
+
+        let ts = super::super::super::media::container::mp4::tracks(&f).expect("the file parses");
+        assert_eq!(ts.len(), 1);
+        assert_eq!(ts[0].timescale, 44100);
+        assert_eq!(ts[0].duration, (1u64 << 32) + 1, "the media header states the whole duration");
+
+        let tkhd = find(&f, &[b"moov", b"trak", b"tkhd"]).expect("a track header");
+        assert_eq!(tkhd[0], 1, "the track header must take the 64-bit version");
+        let mdhd = find(&f, &[b"moov", b"trak", b"mdia", b"mdhd"]).expect("a media header");
+        assert_eq!(mdhd[0], 1, "the media header must take the 64-bit version");
+        let elst = find(&f, &[b"moov", b"trak", b"edts", b"elst"]).expect("an edit list");
+        assert_eq!(elst[0], 1, "the edit must take the 64-bit version");
+    }
+
     #[test]
     fn an_audio_only_file_declares_its_priming() {
         let mut w = Mp4Writer::new();
