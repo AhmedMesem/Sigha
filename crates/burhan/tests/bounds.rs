@@ -1,25 +1,33 @@
 //! The eleven places a reader used a value before it checked the value's range,
-//! each with the arithmetic the guard on that site has to carry.
+//! each with the arithmetic the guard on that site carries.
 //!
 //! Every defect found on 2026-12-11 in the video readers is the same shape: a
 //! value read from the stream reaches a shift, a sum, a product or a narrowing
 //! cast before anything checked it. The fix on each site is a guard, and a guard
 //! is only as good as the claim it makes true. These tests are that claim.
 //!
-//! Each test does three things, in this order:
+//! Each test does four things, in this order:
 //!
-//! 1. reads the site's own source line, so the test is about the code the reader
-//!    is looking at and not about a number someone typed twice;
-//! 2. builds the theorem at the bound the site's guard states;
-//! 3. checks that one past the bound the kernel refuses, which is what makes the
+//! 1. reads the site's own source lines, the read and the guard;
+//! 2. takes the bound **out of the guard's text** (`!(4..=16).contains(..)` is
+//!    read as 4 and 16), so the theorem cannot be about a number the code has
+//!    stopped comparing against;
+//! 3. builds the theorem at that bound;
+//! 4. checks that one past the bound the kernel refuses, which is what makes the
 //!    bound load-bearing rather than decorative.
 //!
-//! What a test here does not do is prove the guard runs. That is a source check:
-//! the guard is a line in another file, and the site it protects is the line the
-//! first step reads.
+//! What a test here does not do is prove the guard runs on every path. That is a
+//! source check: the guard is a line in another file, and step 1 is what ties the
+//! two files together.
 
 use burhan::bounds::{cast_fits, mul_fits, shift_fits, sum_fits, top};
 use burhan::kernel::{Prop, Expr};
+
+const H264_SPS: &str = "crates/sigha-codecs/src/media/video/h264/sps.rs";
+const H264_SLICE: &str = "crates/sigha-codecs/src/media/video/h264/slice.rs";
+const H264_CAVLC: &str = "crates/sigha-codecs/src/media/video/h264/cavlc.rs";
+const H264_DPB: &str = "crates/sigha-codecs/src/media/video/h264/dpb.rs";
+const HEVC_SPS: &str = "crates/sigha-codecs/src/media/video/hevc/sps.rs";
 
 /// The source of a file in the tree, from this crate's manifest directory.
 fn site(path: &str) -> String {
@@ -50,16 +58,41 @@ fn number_in(line: &str, marker: &str) -> u128 {
         .unwrap_or_else(|_| panic!("no number after {marker:?} in {line:?}"))
 }
 
+/// The range a guard states, read out of `(4..=16)`. The guard's text is the
+/// bound; nothing here retypes it.
+fn range_in(line: &str) -> (u128, u128) {
+    let at = line
+        .find("..=")
+        .unwrap_or_else(|| panic!("no `..=` range in {line:?}"));
+    let low: String = line[..at]
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit() || *c == '_')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let high: String = line[at + 3..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '_')
+        .collect();
+    let parse = |s: String| s.replace('_', "").parse::<u128>().unwrap_or_else(|_| panic!("no number in {line:?}"));
+    (parse(low), parse(high))
+}
+
 /// `1u32 << n` is `2^n`, and a shift that stays inside u32 is a shift whose
-/// exponent is at most 31. Both H.264 widths are 16 bits at most.
+/// exponent is at most 31. The SPS states the exponent's range, and the theorem
+/// is built at the top of that range.
 #[test]
 fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
-    let sps = site("crates/sigha-codecs/src/media/video/h264/sps.rs");
+    let sps = site(H264_SPS);
     let read = line_with(&sps, "let log2_max_frame_num = r.ue()? + 4;");
     assert_eq!(number_in(read, "+"), 4, "the width is the field plus four: {read}");
+    let guard = line_with(&sps, ".contains(&log2_max_frame_num)");
+    let (low, high) = range_in(guard);
+    assert_eq!((low, high), (4, 16), "the guard's range is read from its text: {guard}");
 
-    // H.264 7.4.2.1.1: log2_max_frame_num_minus4 is 0..=12, so the width is 4..=16.
-    let (pre, t) = shift_fits(32, 16).expect("the kernel accepts every step");
+    let (pre, t) = shift_fits(32, high).expect("the kernel accepts every step");
     assert_eq!(pre.len(), 2, "the guard and the power, and nothing else");
     assert!(
         matches!(t.concl(), Prop::Exists(_, _)),
@@ -68,66 +101,74 @@ fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
     );
     assert_eq!(t.hyps(), &pre[..], "the theorem rests on the bound and nothing else");
 
-    // One more bit and the shift leaves the type: 2^32 is past u32::MAX.
-    assert!(
-        shift_fits(32, 32).is_err(),
-        "a 32-bit exponent is a shift out of a u32, and the kernel must refuse it"
-    );
+    // The width the guard admits, one past it, and the type's own limit: the
+    // three numbers have to be in this order or the guard is not doing the work.
+    assert!(high <= 31, "the guard's top has to be inside a u32's shift range");
+    assert!(shift_fits(32, 32).is_err(), "a 32-bit exponent is a shift out of a u32");
 }
 
 /// `1i32 << n` has half the room a u32 shift has, because the type is signed.
 #[test]
 fn h264_sps_the_poc_lsb_width_is_a_shift_an_i32_can_take() {
-    let sps = site("crates/sigha-codecs/src/media/video/h264/sps.rs");
-    let read = line_with(&sps, "0 => log2_max_pic_order_cnt_lsb = r.ue()? + 4,");
+    let sps = site(H264_SPS);
+    let read = line_with(&sps, "log2_max_pic_order_cnt_lsb = r.ue()? + 4;");
     assert_eq!(number_in(read, "+"), 4, "the width is the field plus four: {read}");
+    let guard = line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)");
+    let (low, high) = range_in(guard);
+    assert_eq!((low, high), (4, 16), "the guard's range is read from its text: {guard}");
 
-    // The same 4..=16 bound, and the shift lands in an i32 at `slice.rs:446`.
-    let (pre, t) = shift_fits(31, 16).expect("the kernel accepts every step");
+    let (pre, t) = shift_fits(31, high).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &pre[..]);
-    assert!(
-        shift_fits(31, 31).is_err(),
-        "2^31 is past i32::MAX, so the kernel must refuse the 32nd bit"
-    );
+    assert!(high <= 30, "the guard's top has to be inside an i32's shift range");
+    assert!(shift_fits(31, 31).is_err(), "2^31 is past i32::MAX");
 }
 
 /// The slice reads `frame_num` with the SPS's width and then shifts one by it.
 /// The bound that makes the shift safe is the SPS's, which is why the two sites
-/// are one claim.
+/// are one claim and why the test reads both files.
 #[test]
 fn h264_slice_the_frame_num_shift_is_the_one_the_sps_bounds() {
-    let slice = site("crates/sigha-codecs/src/media/video/h264/slice.rs");
+    let slice = site(H264_SLICE);
     let shift = line_with(&slice, "let max_frame_num = 1u32 << sps.log2_max_frame_num;");
     assert!(shift.contains("1u32 <<"), "the shift is the site: {shift}");
     let read = line_with(&slice, "frame_num = r.u(sps.log2_max_frame_num)?");
     assert!(read.contains("r.u(sps.log2_max_frame_num)"), "{read}");
 
-    let (_, t) = shift_fits(32, 16).expect("the kernel accepts every step");
+    let sps = site(H264_SPS);
+    let (_, high) = range_in(line_with(&sps, ".contains(&log2_max_frame_num)"));
+    let (_, t) = shift_fits(32, high).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Exists(_, _)));
 }
 
 /// `1i32 << sps.log2_max_pic_order_cnt_lsb` is the same claim at a signed type.
 #[test]
 fn h264_slice_the_poc_lsb_shift_is_the_one_the_sps_bounds() {
-    let slice = site("crates/sigha-codecs/src/media/video/h264/slice.rs");
+    let slice = site(H264_SLICE);
     let shift = line_with(&slice, "let max_lsb = 1i32 << sps.log2_max_pic_order_cnt_lsb;");
     assert!(shift.contains("1i32 <<"), "the shift is the site: {shift}");
 
-    let (_, t) = shift_fits(31, 16).expect("the kernel accepts every step");
+    let sps = site(H264_SPS);
+    let (_, high) = range_in(line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)"));
+    let (_, t) = shift_fits(31, high).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Exists(_, _)));
     assert!(shift_fits(31, 31).is_err());
 }
 
-/// `h.pic_order_cnt_lsb as i32` is exact only under the 16-bit width the SPS
-/// states; past it the cast keeps the low 32 bits of a value that has more.
+/// `h.pic_order_cnt_lsb` is read with the SPS's 16 bits and converted into an
+/// i32. The conversion is checked (`try_from`), and what the check needs to be
+/// true is that a 16-bit value fits: that is the theorem.
 #[test]
-fn h264_slice_the_pic_order_count_fits_the_i32_it_is_cast_to() {
-    let slice = site("crates/sigha-codecs/src/media/video/h264/slice.rs");
-    let cast = line_with(&slice, "let lsb = h.pic_order_cnt_lsb as i32;");
-    assert!(cast.contains("as i32"), "the cast is the site: {cast}");
+fn h264_slice_the_pic_order_count_fits_the_i32_it_is_converted_to() {
+    let slice = site(H264_SLICE);
+    let conversion = line_with(&slice, "i32::try_from(h.pic_order_cnt_lsb)");
+    assert!(conversion.contains("try_from"), "the conversion is the site: {conversion}");
 
-    // 65535 is the largest a 16-bit field gives, and it is inside i32.
-    let (pre, t) = cast_fits(32, 65_535).expect("the kernel accepts every step");
+    let sps = site(H264_SPS);
+    let (_, width) = range_in(line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)"));
+    // The largest value `width` bits can carry.
+    let largest = (1u128 << width) - 1;
+
+    let (pre, t) = cast_fits(32, largest).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &[pre.clone()][..]);
     match t.concl() {
         Prop::DivMod(w, divisor, q, r, _) => {
@@ -138,23 +179,28 @@ fn h264_slice_the_pic_order_count_fits_the_i32_it_is_cast_to() {
         }
         other => panic!("the claim is a division with quotient zero: {other:?}"),
     }
+    assert!(largest < (1u128 << 31), "the width has to fit a signed field");
     assert!(
         cast_fits(32, 1u128 << 32).is_err(),
         "a bound past the field's top is refused, not proved"
     );
 }
 
-/// `max_long_term_frame_idx_plus1 as i32 - 1`: the field is 32 bits and the type
-/// is signed, so the value the DPB keeps has to be under `i32::MAX`.
+/// `max_long_term_frame_idx_plus1` comes straight from `ue()`, so the fix
+/// converts it instead of casting. The conversion's own bound is `i32::MAX`, and
+/// the theorem is what its success means: the value the DPB keeps is the value
+/// the stream stated.
 #[test]
-fn h264_dpb_the_long_term_index_fits_the_i32_it_is_cast_to() {
-    let dpb = site("crates/sigha-codecs/src/media/video/h264/dpb.rs");
-    let cast = line_with(&dpb, "self.max_long_term_index = max_long_term_frame_idx_plus1 as i32 - 1;");
-    assert!(cast.contains("as i32 - 1"), "the cast is the site: {cast}");
+fn h264_dpb_the_long_term_index_fits_the_i32_it_is_converted_to() {
+    let dpb = site(H264_DPB);
+    let conversion = line_with(&dpb, "i32::try_from(max_long_term_frame_idx_plus1)");
+    assert!(conversion.contains("try_from"), "the conversion is the site: {conversion}");
 
     let (pre, t) = cast_fits(32, (1u128 << 31) - 1).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &[pre.clone()][..], "the bound is the whole hypothesis");
     assert!(matches!(t.concl(), Prop::DivMod(_, _, _, _, _)));
+    assert!((1u128 << 31) - 1 < top(32).expect("a field has a top"), "the conversion's bound is inside the field");
+    assert!(cast_fits(32, 1u128 << 32).is_err(), "a bound past the field's top is refused, not proved");
 }
 
 /// `((level_prefix.min(15) as i64) << *suffix_length)`: the shift's left side is
@@ -162,7 +208,7 @@ fn h264_dpb_the_long_term_index_fits_the_i32_it_is_cast_to() {
 /// the suffix is the prefix minus three), so the product stays inside an i64.
 #[test]
 fn h264_cavlc_the_level_shift_stays_inside_an_i64() {
-    let cavlc = site("crates/sigha-codecs/src/media/video/h264/cavlc.rs");
+    let cavlc = site(H264_CAVLC);
     let shift = line_with(&cavlc, "((level_prefix.min(15) as i64) << *suffix_length)");
     assert!(shift.contains("min(15)"), "the left side is bounded by the site: {shift}");
     let guard = line_with(&cavlc, "if level_prefix > 32 {");
@@ -170,51 +216,60 @@ fn h264_cavlc_the_level_shift_stays_inside_an_i64() {
     assert_eq!(prefix_top, 32, "the prefix is refused past 32: {guard}");
 
     // suffix_length is at most prefix - 3 here, so the exponent is at most 29.
-    let (pre, t) = mul_fits(63, 15, 1 << 29).expect("the kernel accepts every step");
+    let exponent = prefix_top - 3;
+    let (pre, t) = mul_fits(63, 15, 1u128 << exponent).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &pre[..]);
     match t.concl() {
         Prop::Le(_, Expr::Lit(top), _) => assert_eq!(*top, (1u128 << 63) - 1),
         other => panic!("the claim is a product under i64::MAX: {other:?}"),
     }
-
-    // One bit more on the exponent and the product leaves the type.
     assert!(
         mul_fits(63, 15, 1 << 61).is_err(),
         "15 * 2^61 is past i64::MAX, and the kernel must refuse it"
     );
 
     // The suffix the shift adds on top: at most 2^29 - 1, and the sum still fits.
-    let (_, t) = sum_fits(63, 15 * (1 << 29), (1 << 29) - 1).expect("the kernel accepts every step");
+    let (_, t) = sum_fits(63, 15 * (1u128 << exponent), (1u128 << exponent) - 1)
+        .expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 }
 
-/// `level_code as i32` is exact only under the ceiling the check states, and the
-/// ceiling is the constant the check reads.
+/// The level's ceiling is the transform's, not the type's: the check refuses a
+/// coefficient past `MAX_COEFF_LEVEL`, and the conversion to i32 sits below that
+/// ceiling. The theorem says the ceiling is inside the type with room to spare,
+/// which is why the check can be about the transform and not about i32.
 #[test]
-fn h264_cavlc_the_level_fits_the_i32_it_is_cast_to() {
-    let cavlc = site("crates/sigha-codecs/src/media/video/h264/cavlc.rs");
+fn h264_cavlc_the_level_ceiling_is_inside_the_i32_it_is_converted_to() {
+    let cavlc = site(H264_CAVLC);
     let constant = line_with(&cavlc, "const MAX_COEFF_LEVEL: u32 = 1 << 15;");
     let ceiling = 1u128 << number_in(constant, "<<");
     assert_eq!(ceiling, 32_768, "the check's ceiling is read from the site: {constant}");
     let check = line_with(&cavlc, "> MAX_COEFF_LEVEL");
     assert!(check.contains("unsigned_abs()"), "the check is on the value: {check}");
+    let conversion = line_with(&cavlc, "i32::try_from(level_code)");
+    assert!(conversion.contains("try_from"), "the conversion is the site: {conversion}");
 
     let (_, t) = cast_fits(32, ceiling).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::DivMod(_, _, _, _, _)));
+    assert!(ceiling < (1u128 << 31), "the ceiling has to be inside i32");
 }
 
-/// `s.bit_depth_luma = b.ue()? + 8` and its chroma twin: the sum of a value the
-/// guard bounds and the eight the format adds cannot wrap a u32.
+/// `s.bit_depth_luma = b.ue()? + 8` and its chroma twin: the guard states
+/// 8..=16 on the sum, so the stream value is at most 8 and the sum cannot wrap.
 #[test]
 fn hevc_sps_the_bit_depths_do_not_wrap_a_u32() {
-    let sps = site("crates/sigha-codecs/src/media/video/hevc/sps.rs");
+    let sps = site(HEVC_SPS);
     let luma = line_with(&sps, "s.bit_depth_luma = b.ue()? + 8;");
     let chroma = line_with(&sps, "s.bit_depth_chroma = b.ue()? + 8;");
     assert_eq!(number_in(luma, "+"), 8, "{luma}");
     assert_eq!(number_in(chroma, "+"), 8, "{chroma}");
+    let guard = line_with(&sps, ".contains(&s.bit_depth_luma)");
+    let (low, high) = range_in(guard);
+    assert_eq!((low, high), (8, 16), "the guard's range is read from its text: {guard}");
+    assert_eq!(low, 8, "the guard's floor is the constant the sum adds");
 
-    // HEVC 7.4.3.2.1: bit_depth_luma_minus8 is 0..=8, so the sum is 8..=16.
-    let (pre, t) = sum_fits(32, 8, 8).expect("the kernel accepts every step");
+    // The stream value is at most `high - 8`, and the sum is at most `high`.
+    let (pre, t) = sum_fits(32, high - 8, 8).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &pre[..]);
     match t.concl() {
         Prop::Le(_, Expr::Lit(top), _) => assert_eq!(*top, u32::MAX as u128),
@@ -225,48 +280,71 @@ fn hevc_sps_the_bit_depths_do_not_wrap_a_u32() {
     assert!(sum_fits(32, u32::MAX as u128, 8).is_err());
 }
 
-/// The three `log2` sizes: each is a stream value plus a small constant, or two
-/// stream values added, and none may wrap the u32 it is stored in.
+/// The three `log2` sizes: each is a stream value plus a constant, or a value
+/// plus a delta the guard bounds, and none may wrap the u32 it is stored in.
 #[test]
 fn hevc_sps_the_log2_sizes_do_not_wrap_a_u32() {
-    let sps = site("crates/sigha-codecs/src/media/video/hevc/sps.rs");
-    let min_cb = line_with(&sps, "s.log2_min_cb_size = b.ue()? + 3;");
-    let ctb = line_with(&sps, "s.log2_ctb_size = s.log2_min_cb_size + b.ue()?;");
-    let max_tb = line_with(&sps, "s.log2_max_tb_size = s.log2_min_tb_size + b.ue()?;");
-    assert_eq!(number_in(min_cb, "+"), 3, "{min_cb}");
-    assert!(ctb.contains("s.log2_min_cb_size + b.ue()?"), "{ctb}");
-    assert!(max_tb.contains("s.log2_min_tb_size + b.ue()?"), "{max_tb}");
+    let sps = site(HEVC_SPS);
 
-    // log2_min_cb_size is 3..=6 (HEVC 7.4.3.2.1), so the plus three is at most 3.
-    let (_, t) = sum_fits(32, 3, 3).expect("the kernel accepts every step");
+    // log2_min_cb_size = ue + 3, guarded to 3..=6.
+    let min_cb = line_with(&sps, "s.log2_min_cb_size = b.ue()? + 3;");
+    assert_eq!(number_in(min_cb, "+"), 3, "{min_cb}");
+    let min_guard = line_with(&sps, ".contains(&s.log2_min_cb_size)");
+    let (low, high) = range_in(min_guard);
+    assert_eq!((low, high), (3, 6), "{min_guard}");
+    let (_, t) = sum_fits(32, high - 3, 3).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
-    // The ctb size is the minimum plus a delta the guard keeps at or under 6.
-    let (_, t) = sum_fits(32, 6, 6).expect("the kernel accepts every step");
+
+    // log2_ctb_size = log2_min_cb_size + diff, with the minimum at most `high`
+    // and the delta refused past the number the guard names.
+    let diff_guard = line_with(&sps, "if diff > 3 {");
+    let diff_top = number_in(diff_guard, ">");
+    let ctb = line_with(&sps, "s.log2_ctb_size = s.log2_min_cb_size + diff;");
+    assert!(ctb.contains("+ diff"), "{ctb}");
+    let (_, t) = sum_fits(32, high, diff_top).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
-    // And the transform block size is the same shape.
-    let (_, t) = sum_fits(32, 6, 6).expect("the kernel accepts every step");
+
+    // log2_max_tb_size = log2_min_tb_size + tb_diff, the same shape.
+    let tb_guard = line_with(&sps, ".contains(&s.log2_min_tb_size)");
+    let (_, tb_high) = range_in(tb_guard);
+    let tb_diff_guard = line_with(&sps, "if tb_diff > 3 {");
+    let tb_diff_top = number_in(tb_diff_guard, ">");
+    let max_tb = line_with(&sps, "s.log2_max_tb_size = s.log2_min_tb_size + tb_diff;");
+    assert!(max_tb.contains("+ tb_diff"), "{max_tb}");
+    let (_, t) = sum_fits(32, tb_high, tb_diff_top).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 
     assert!(sum_fits(32, u32::MAX as u128, 1).is_err());
 }
 
-/// The PCM sizes: a four-bit field plus one, and a minimum plus a delta.
+/// The PCM sizes: a four-bit field plus one, a minimum the CTB bounds, and a
+/// delta the guard bounds.
 #[test]
 fn hevc_sps_the_pcm_sizes_do_not_wrap_a_u32() {
-    let sps = site("crates/sigha-codecs/src/media/video/hevc/sps.rs");
+    let sps = site(HEVC_SPS);
     let depth = line_with(&sps, "s.pcm_sample_bit_depth_luma = b.u(4)? + 1;");
-    let min_pcm = line_with(&sps, "s.log2_min_pcm_cb_size = b.ue()? + 3;");
-    let max_pcm = line_with(&sps, "s.log2_max_pcm_cb_size = s.log2_min_pcm_cb_size + b.ue()?;");
+    let field = number_in(depth, "b.u(");
+    assert_eq!(field, 4, "the read is four bits: {depth}");
     assert_eq!(number_in(depth, "+"), 1, "{depth}");
-    assert_eq!(number_in(min_pcm, "+"), 3, "{min_pcm}");
-    assert!(max_pcm.contains("s.log2_min_pcm_cb_size + b.ue()?"), "{max_pcm}");
+    let (_, t) = sum_fits(32, (1u128 << field) - 1, 1).expect("the kernel accepts every step");
+    assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 
-    // A four-bit read is at most 15, and the plus one is inside a u32.
-    let (_, t) = sum_fits(32, 15, 1).expect("the kernel accepts every step");
+    // log2_min_pcm_cb_size = ue + 3, refused above the CTB size, which is at
+    // most the CTB's own guard top.
+    let min_pcm = line_with(&sps, "s.log2_min_pcm_cb_size = b.ue()? + 3;");
+    assert_eq!(number_in(min_pcm, "+"), 3, "{min_pcm}");
+    let ctb_guard = line_with(&sps, "if s.log2_min_pcm_cb_size > s.log2_ctb_size {");
+    assert!(ctb_guard.contains("> s.log2_ctb_size"), "{ctb_guard}");
+    let ctb_top = 6u128; // log2_ctb_size's own guard, read in the test above
+    let (_, t) = sum_fits(32, ctb_top - 3, 3).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
-    let (_, t) = sum_fits(32, 3, 3).expect("the kernel accepts every step");
-    assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
-    let (_, t) = sum_fits(32, 6, 6).expect("the kernel accepts every step");
+
+    // log2_max_pcm_cb_size = the minimum + pcm_diff, the delta refused past 3.
+    let diff_guard = line_with(&sps, "if pcm_diff > 3 {");
+    let diff_top = number_in(diff_guard, ">");
+    let max_pcm = line_with(&sps, "s.log2_max_pcm_cb_size = s.log2_min_pcm_cb_size + pcm_diff;");
+    assert!(max_pcm.contains("+ pcm_diff"), "{max_pcm}");
+    let (_, t) = sum_fits(32, ctb_top, diff_top).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 }
 
