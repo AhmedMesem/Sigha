@@ -359,8 +359,17 @@ impl Sps {
             s.conf_win_top = b.ue()?;
             s.conf_win_bottom = b.ue()?;
         }
+        // 8..=16 per the spec. The bound is enforced here rather than left to
+        // `check_supported`, because the addition itself overflows u32 long
+        // before anything checks the value, and `1 << (bit_depth - 5)` uses it.
         s.bit_depth_luma = b.ue()? + 8;
         s.bit_depth_chroma = b.ue()? + 8;
+        if !(8..=16).contains(&s.bit_depth_luma) || !(8..=16).contains(&s.bit_depth_chroma) {
+            return err(format!(
+                "hevc: bit depth {} luma / {} chroma is outside the 8..=16 the spec allows",
+                s.bit_depth_luma, s.bit_depth_chroma
+            ));
+        }
         s.log2_max_poc_lsb = b.ue()? + 4;
         // 4..=16, the same range the H.264 set states, and for the same reason:
         // this value is a bit count at `slice.rs` and a shift width here, and
@@ -382,8 +391,21 @@ impl Sps {
                 s.max_num_reorder_pics = reorder;
             }
         }
+        // The spec's ranges are 3..=6 for the minimum and a CTB of at most 6.
+        // Without them the two additions below overflow u32 on a stream that
+        // says so, which is a panic in debug and a wrong size afterwards.
         s.log2_min_cb_size = b.ue()? + 3;
-        s.log2_ctb_size = s.log2_min_cb_size + b.ue()?;
+        if !(3..=6).contains(&s.log2_min_cb_size) {
+            return err(format!(
+                "hevc: log2_min_cb_size {} is outside the 3..=6 the spec allows",
+                s.log2_min_cb_size
+            ));
+        }
+        let diff = b.ue()?;
+        if diff > 3 {
+            return err(format!("hevc: log2_diff_max_min_luma_coding_block_size {diff} is past 3"));
+        }
+        s.log2_ctb_size = s.log2_min_cb_size + diff;
         s.log2_min_tb_size = b.ue()? + 2;
         s.log2_max_tb_size = s.log2_min_tb_size + b.ue()?;
         s.max_transform_hierarchy_depth_inter = b.ue()?;
