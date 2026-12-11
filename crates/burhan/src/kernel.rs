@@ -516,7 +516,32 @@ pub fn exists_elim(t: &Thm, fresh: &str, branch: &Thm) -> Result<Thm, Error> {
             "exists_elim: the fresh name occurs in another hypothesis",
         ));
     }
-    mk(merge(t.hyps(), &rest), branch.concl().clone())}
+    mk(merge(t.hyps(), &rest), branch.concl().clone())
+}
+
+/// `Lit m = Lit n`  |-  `False`, for two different numerals.
+///
+/// The numerals are the kernel's own constants, so two different ones are
+/// different, and this is the rule that says so. It is arithmetic, not logic:
+/// `succ_ne_zero` refutes `S(a) = 0` and cannot refute `1 = 2`, because `Lit 1`
+/// is not syntactically `S(_)`.
+///
+/// The refusal when the two numerals are equal is the whole of its soundness.
+/// `Lit m = Lit m` is true, so concluding `False` from it would make the kernel
+/// inconsistent.
+pub fn lit_ne(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::Eq(Expr::Lit(m), Expr::Lit(n)) => {
+            if m == n {
+                return Err(Error::Mismatch(
+                    "lit_ne: the two numerals are equal, so there is nothing to refute",
+                ));
+            }
+            mk(t.hyps.clone(), Prop::False)
+        }
+        _ => Err(Error::Shape("lit_ne needs an equation between two numerals")),
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
