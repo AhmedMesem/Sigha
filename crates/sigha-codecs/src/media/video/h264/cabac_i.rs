@@ -225,7 +225,8 @@ impl<'a> CabacI<'a> {
                     // Equation 8-41: the three bits carry the mode with the
                     // predicted value removed from the range, so a value at or
                     // above the prediction is one higher than the bits say.
-                    let rem = rem as u8;
+                    // Three bits, so the value is 0..=7.
+                    let rem = u8::try_from(rem).expect("three bits fit a byte");
                     (if rem < pred { rem } else { rem + 1 }, rem)
                 };
                 self.r.set_pred4x4(mbx, mby, blk, mode);
