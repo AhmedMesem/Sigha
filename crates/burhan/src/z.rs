@@ -14,7 +14,9 @@
 //! `(a + f) + d` and `(e + b) + d` out of the two premises, and cancellation
 //! drops the `d`.
 
-use crate::kernel::{add_congr, imp_elim, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm};
+use crate::kernel::{
+    add_congr, assume, imp_elim, imp_intro, refl, sym, z_elim, z_intro, Error, Expr, Prop, Thm,
+};
 use crate::peano;
 
 /// The four terms of an integer equality.
@@ -37,6 +39,22 @@ pub fn z_sym(t: &Thm) -> Result<Thm, Error> {
     let eq = z_elim(t)?; // a + d = c + b
     let eq = sym(&eq)?; // c + b = a + d
     z_intro(&c, &d, &a, &b, &eq)
+}
+
+/// `ZEq(a, 0, c, 0)  |-  a = c`: writing a natural as an integer loses nothing.
+///
+/// The integer `n` is the pair `(n, 0)`, so `ZEq(a, 0, c, 0)` is
+/// `a + 0 = c + 0`, and `+`'s own zero clause gives `a = c` from it. No axiom and
+/// no induction.
+pub fn z_injective(a: &Expr, c: &Expr) -> Result<Thm, Error> {
+    let zero = Expr::lit(0);
+    let hyp = Prop::ZEq(a.clone(), zero.clone(), c.clone(), zero.clone());
+    let h = assume(hyp.clone())?;
+    let eq = z_elim(&h)?; // a + 0 = c + 0
+    let left = peano::add_zero_at(a)?; // a + 0 = a
+    let right = peano::add_zero_at(c)?; // c + 0 = c
+    let to = peano::chain(&[sym(&left)?, eq, right])?; // a = c
+    imp_intro(&hyp, &to)
 }
 
 /// `ZEq(a, b, c, d)` and `ZEq(e, f, g, h)` give
