@@ -28,3 +28,6 @@ sigha-guardmax = { path = "../sigha-guardmax" }
 # nothing. A separate weekly step runs `cargo test --doc` on every crate, so a
 # ```-block written tomorrow is not left unrun by this line.
 doctest = false
+
+[dev-dependencies]
+sigha-limits = { path = "../sigha-limits" }

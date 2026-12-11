@@ -177,3 +177,48 @@ impl Frame {
         (y, u, v)
     }
 }
+
+#[cfg(test)]
+mod allocation_binding {
+    use super::*;
+
+    /// The three sizes the burhan certificate names, the boundaries of a 16x16
+    /// macroblock, and a sweep that lands on both sides of one.
+    fn sizes() -> Vec<(usize, usize)> {
+        let mut v = vec![(0, 0), (1, 1), (3, 3), (15, 15), (16, 16), (17, 15), (641, 481), (1920, 1080)];
+        let mut s = 0x9E37_79B9_7F4A_7C15u64;
+        for _ in 0..500 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            v.push(((s % 600) as usize, ((s >> 32) % 600) as usize));
+        }
+        v
+    }
+
+    /// The number a proof is about has to be the number the allocation makes.
+    ///
+    /// `allocation_bytes` is the rule, `Frame::new` is the allocation, and
+    /// `sigha_limits::padded_picture_bytes` is what the burhan certificate in
+    /// `crates/burhan` proves a ceiling over. All three are compared here
+    /// because two of them agreeing with each other and not with the third is
+    /// exactly the defect this test exists for: a ceiling on a number nothing
+    /// allocates.
+    #[test]
+    fn the_allocation_the_kernel_proves_is_the_one_frame_new_makes() {
+        for (w, h) in sizes() {
+            let counted = allocation_bytes(w, h);
+            let f = Frame::new(w, h);
+            let real = f.y.len() + f.u.len() + f.v.len();
+            assert_eq!(
+                real, counted,
+                "Frame::new({w}, {h}) allocates {real} bytes; allocation_bytes says {counted}"
+            );
+            assert_eq!(
+                sigha_limits::padded_picture_bytes(w as u64, h as u64),
+                Some(counted as u64),
+                "sigha_limits::padded_picture_bytes disagrees with allocation_bytes at {w}x{h}"
+            );
+        }
+    }
+}
