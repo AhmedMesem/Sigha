@@ -2072,7 +2072,6 @@ mod typed_tests;
 // there where that reply is: on macOS the import below names a module that was
 // configured out, and `--all-targets` is part of the gate on every platform.
 #[cfg(all(test, target_os = "linux"))]
-
 #[cfg(test)]
 mod version_tests {
     #[test]
