@@ -264,6 +264,37 @@ fn premise_taking_rules() -> Vec<String> {
     out
 }
 
+fn pow_succ_f() -> (Thm, Vec<Prop>) {
+    // two premises: a power, and the product it steps to
+    let (a, b, c, d) = (v("a"), v("b"), v("c"), v("d"));
+    let h1 = Prop::Pow(a.clone(), b.clone(), c.clone());
+    let h2 = eq(&(c.clone() * a.clone()), &d);
+    (
+        pow_succ(&hyp(h1.clone()), &hyp(h2.clone())).expect("pow_succ"),
+        vec![h1, h2],
+    )
+}
+fn pow_zero_inv_f() -> (Thm, Vec<Prop>) {
+    let h = Prop::Pow(v("a"), l(0), v("c"));
+    (pow_zero_inv(&hyp(h.clone())).expect("pow_zero_inv"), vec![h])
+}
+fn pow_succ_inv_f() -> (Thm, Vec<Prop>) {
+    let h = Prop::Pow(v("a"), s(&v("b")), v("c"));
+    (pow_succ_inv(&hyp(h.clone())).expect("pow_succ_inv"), vec![h])
+}
+fn pow_congr_f() -> (Thm, Vec<Prop>) {
+    // The equation and the power each carry a different hypothesis, and the
+    // result must carry both. A `pow_congr` that returned only the equation's
+    // hypotheses would fail this fixture, which is the point: the power's
+    // hypothesis is the one a rewrite is most likely to drop.
+    let h1 = eq(&v("a"), &v("a2"));
+    let h2 = Prop::Pow(v("a"), v("b"), v("c"));
+    (
+        pow_congr(&hyp(h1.clone()), &hyp(h2.clone())).expect("pow_congr"),
+        vec![h1, h2],
+    )
+}
+
 fn fixtures() -> Vec<(&'static str, Fixture)> {
     vec![
         ("sym", sym_f as Fixture),
@@ -298,6 +329,10 @@ fn fixtures() -> Vec<(&'static str, Fixture)> {
         ("all_elim", all_elim_f),
         ("all_intro", all_intro_f),
         ("induction", induction_f),
+        ("pow_succ", pow_succ_f),
+        ("pow_zero_inv", pow_zero_inv_f),
+        ("pow_succ_inv", pow_succ_inv_f),
+        ("pow_congr", pow_congr_f),
     ]
 }
 
@@ -325,7 +360,7 @@ fn every_rule_that_takes_a_premise_has_a_fixture() {
     );
     assert_eq!(
         from_source.len(),
-        32,
+        36,
         "the number of premise-taking rules moved: add the new rule's fixture to \
          `fixtures()` and raise this number in the same commit, or say why it carries \
          nothing"

@@ -165,7 +165,7 @@ fn a_name_used_wrongly_is_refused() {
 fn the_trusted_base_does_not_grow() {
     assert_eq!(
         peano::TRUSTED.len(),
-        34,
+        35,
         "the trusted list changed; say which lane moved it and why the new rule cannot be derived"
     );
     assert!(

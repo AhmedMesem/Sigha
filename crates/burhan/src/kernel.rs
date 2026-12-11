@@ -1,6 +1,6 @@
-//! The kernel: 44 rules, in three lists.
+//! The kernel: 45 rules, in three lists.
 //!
-//! - **Arithmetic axioms (23).** The four equations that define `+` and `*`,
+//! - **Arithmetic axioms (24).** The four equations that define `+` and `*`,
 //!   the successor's three, `succ_ne_zero` and `lit_ne`, the four that write a
 //!   power as `a ^ b = c` and open it again, and the four signs
 //!   whose meaning is an equation: `<=` as `a + k = b`, division with its
@@ -18,11 +18,11 @@
 //! - **Numeral computation (1).** `eval_lit`, which computes a numeral sum or
 //!   product and refuses to overflow.
 //!
-//! 23 + 20 + 1 = 44. `tests/trusted_lists.rs` pins the three numbers and the
+//! 24 + 20 + 1 = 45. `tests/trusted_lists.rs` pins the three numbers and the
 //! total, and says why the pin is written by hand: Rust cannot enumerate these
 //! functions at test time, so the numbers are a claim the test holds still
 //! rather than a fact it discovers. `peano::TRUSTED` is not the whole list and
-//! never was: it names 34 of the 44.
+//! never was: it names 35 of the 45.
 
 use std::ops::{Add, Mul};
 
@@ -611,6 +611,57 @@ pub fn pow_succ_inv(p: &Thm) -> Result<Thm, Error> {
             _ => Err(Error::Shape("pow_succ_inv needs an exponent of S(b)")),
         },
         _ => Err(Error::Shape("pow_succ_inv needs a power")),
+    }
+}
+
+/// `a = a'` and `Pow(a, b, c)`  |-  `Pow(a', b, c)`, with every occurrence of
+/// `a` rewritten, and the same for the exponent and the value.
+///
+/// A power is a relation, so nothing else in the kernel carries a theorem from
+/// one term to a term equal to it. Without this, no exponent law can be stated:
+/// `b + 0` is not `b` as a term even though `add_zero` proves they are equal.
+///
+/// It refuses an equation whose left side does not occur in the power, because
+/// rewriting nothing and handing the theorem back would look like it had done
+/// something.///
+/// A rule rather than a theorem, and the measurement is short: the only rules
+/// whose conclusion is a `Pow` are `pow_zero` and `pow_succ`, and both build it
+/// from the terms they are given. So at `Pow(a, 0, c)` with `Pow(a, 0, 1)` and
+/// `c = 1` in hand there is nothing to apply, and the base case of every
+/// exponent law would be unreachable. That is the whole reason this is trusted
+/// and not derived.
+pub fn pow_congr(eq: &Thm, p: &Thm) -> Result<Thm, Error> {
+    let (from, to) = match eq.concl() {
+        Prop::Eq(from, to) => (from, to),
+        _ => return Err(Error::Shape("pow_congr needs an equation to rewrite with")),
+    };
+    let (a, b, c) = match p.concl() {
+        Prop::Pow(a, b, c) => (a, b, c),
+        _ => return Err(Error::Shape("pow_congr needs a power")),
+    };
+    let (na, nb, nc) = (rewrite(a, from, to), rewrite(b, from, to), rewrite(c, from, to));
+    if na == *a && nb == *b && nc == *c {
+        return Err(Error::Mismatch(
+            "pow_congr: the equation's left side does not occur in the power",
+        ));
+    }
+    mk(merge(eq.hyps(), p.hyps()), Prop::Pow(na, nb, nc))
+}
+
+/// Every occurrence of the term `from` replaced by `to`, structurally.
+fn rewrite(e: &Expr, from: &Expr, to: &Expr) -> Expr {
+    if e == from {
+        return to.clone();
+    }
+    match e {
+        Expr::Var(_) | Expr::Lit(_) => e.clone(),
+        Expr::Succ(a) => Expr::Succ(Box::new(rewrite(a, from, to))),
+        Expr::Add(a, c) => rewrite(a, from, to) + rewrite(c, from, to),
+        Expr::Mul(a, c) => rewrite(a, from, to) * rewrite(c, from, to),
+        Expr::App(name, args) => Expr::App(
+            name.clone(),
+            args.iter().map(|a| rewrite(a, from, to)).collect(),
+        ),
     }
 }
 
