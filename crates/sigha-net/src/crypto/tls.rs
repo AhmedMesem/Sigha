@@ -1354,6 +1354,25 @@ mod tests {
 
     use super::*;
 
+    /// The name check at the top of `client_hello` is what lets every length in
+    /// the hello be a 16-bit or an 8-bit field: the name is the only field whose
+    /// length is not a constant, and the check holds it to 255 bytes. This test is
+    /// what keeps that claim from rotting if the line is ever deleted.
+    #[test]
+    fn a_server_name_past_255_bytes_is_refused_before_the_hello_is_built() {
+        let long = "a".repeat(256);
+        let e = client_hello(&long, &[0u8; 32])
+            .expect_err("a 256-byte name does not fit the encoding");
+        assert!(
+            e.to_string().contains("not a name a hello can carry"),
+            "the refusal names the name: {e}"
+        );
+        assert!(
+            client_hello(&"a".repeat(255), &[0u8; 32]).is_ok(),
+            "255 bytes is the most the field carries, and it is written"
+        );
+    }
+
     /// A server that sends a Certificate message with nothing in it is refused,
     /// not panicked on. This is the case that used to index an empty chain.
     #[test]
