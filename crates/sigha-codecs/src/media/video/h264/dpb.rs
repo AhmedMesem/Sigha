@@ -125,7 +125,16 @@ impl<T> Dpb<T> {
                 }
             }
             Mmco::SetMaxLongTermIndex { max_long_term_frame_idx_plus1 } => {
-                self.max_long_term_index = max_long_term_frame_idx_plus1 as i32 - 1;
+                // The value comes straight from `ue()`, so it is converted rather
+                // than cast: a truncation here would change which pictures the
+                // buffer keeps.
+                self.max_long_term_index = i32::try_from(max_long_term_frame_idx_plus1)
+                    .map_err(|_| {
+                        crate::media::util::MediaError(
+                            "h264: max_long_term_frame_idx_plus1 does not fit i32".into(),
+                        )
+                    })?
+                    - 1;
                 self.pics.retain(|p| match p.long_term {
                     Some(i) => i as i32 <= self.max_long_term_index,
                     None => true,
