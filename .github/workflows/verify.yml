@@ -294,6 +294,12 @@ jobs:
       - name: clippy (count, casts, documents)
         run: cargo xtask clippy --check
 
+      # The dependency graph, and the document generated from it. A cycle in the
+      # crate graph is a failure, and so is a docs/code-map.md that no longer
+      # matches it.
+      - name: graph
+        run: cargo xtask graph --check
+
       - name: the capture settles, across two processes
         run: |
           set -euo pipefail

@@ -162,7 +162,8 @@ fn main() {
         Some("perf") => std::process::exit(perf::run(&args[1..])),
         Some("memory-graph") => std::process::exit(memory::run(&args[1..])),
         Some("map") | Some("find") => std::process::exit(map::run(&args)),
-        Some("callers") => std::process::exit(graph::run(&args[1..])),
+        Some("graph") => std::process::exit(graph::graph_run(&args[1..])),
+        Some("callers") => std::process::exit(graph::callers(&args[1..])),
         Some("verify") => std::process::exit(verify::run(&args[1..])),
         Some(
             gone @ ("suite" | "fast" | "test-warnings" | "external-sites"
@@ -191,6 +192,7 @@ fn main() {
             eprintln!("       cargo xtask perf --self-test | --write-baseline | --check [--tolerance 0.35]");
         eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
             eprintln!("       cargo xtask map [--no-symbols] [--root DIR]");
+            eprintln!("       cargo xtask graph [--write|--check] [--png] [--dependents NAME]");
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
         eprintln!("       cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--list] [--dry-run]");
