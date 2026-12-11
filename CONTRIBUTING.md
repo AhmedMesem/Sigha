@@ -59,7 +59,7 @@ by extension alone on every run.
 failure, and pushes only when they pass. On success it prints the line a
 `Gates:` trailer cites:
 
-    Gates: laws,matrix,fixtures,checks-wired,warnings @ <sha>
+    Gates: laws,matrix,fixtures,checks-wired,warnings,casts
 
 **A hook in this repository does not run for an agent.** `tools/hooks/pre-push`
 holds the same five gates and `cargo xtask hooks install` puts it in
