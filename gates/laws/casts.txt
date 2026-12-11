@@ -1051,9 +1051,6 @@ crates/sigha-scene/src/mesh/gltf.rs::read_accessor | let ct = idx_of(acc.get("co
 crates/sigha-scene/src/mesh/gltf.rs::read_with | Some(v) => read_accessor(&doc, idx_of(Some(v), "indices")?, "SCALAR", &[5121, 5123, 5125], &format!("{} indices", loc))?.0.into_iter().map(|x| x as usize).collect(),	legacy: not examined
 crates/sigha-scene/src/mesh/gltf.rs::read_with | let base = mesh.positions.len() as u32;	pending: MAX_INSTANCED_VERTICES - no lemma yet
 crates/sigha-scene/src/mesh/gltf.rs::read_with | mesh.triangles.push([base + tri[0] as u32, base + tri[1] as u32, base + tri[2] as u32]);	legacy: not examined
-crates/sigha-scene/src/mesh/gltf.rs::write_glb | o.extend_from_slice(&(bin.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-scene/src/mesh/gltf.rs::write_glb | o.extend_from_slice(&(json.len() as u32).to_le_bytes());	legacy: not examined
-crates/sigha-scene/src/mesh/gltf.rs::write_glb | o.extend_from_slice(&(total as u32).to_le_bytes());	legacy: not examined
 crates/sigha-scene/src/mesh/obj.rs::read | vs.push(v as u32);	legacy: not examined
 crates/sigha-scene/src/mesh/obj.rs::resolve | Ok(r as usize)	legacy: not examined
 crates/sigha-scene/src/mesh/obj.rs::resolve | if r < 0 || r as usize >= count {	legacy: not examined
