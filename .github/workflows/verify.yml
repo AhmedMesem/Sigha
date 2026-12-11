@@ -128,6 +128,11 @@ jobs:
           cargo xtask harness-checks
           cargo xtask warnings
           cargo xtask memory-graph --check
+          # clippy-pin-scan reads the documents that state the clippy count and
+          # compares each one to CLIPPY_PIN. It ran nowhere: not in this
+          # workflow, not in any other, so a document could drift from the pin
+          # and nothing noticed. It costs milliseconds.
+          cargo xtask clippy-pin-scan
           cargo xtask git-identity --trailers || [ $? -eq 3 ]
 
       - name: the capture settles, across two processes
