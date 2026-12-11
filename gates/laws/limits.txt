@@ -9,6 +9,9 @@ crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_u64(a, env)?.checke
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),
 crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
+crates/burhan/src/machine.rs|checked|let sum = na.checked_add(nc).ok_or(Error::Numeral( ))?;
+crates/burhan/src/machine.rs|checked|let product = na.checked_mul(nc).ok_or(Error::Numeral( ))?;
+crates/burhan/src/machine.rs|checked|let next = na.checked_add(1).ok_or(Error::Numeral( ))?;
 crates/lawha/src/demo.rs|assert|debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, );
 crates/lawha/src/demo.rs|cmp|if b >= 1024.0 * 1024.0 {
 crates/lawha/src/demo.rs|cmp|let small = h < 500.0;

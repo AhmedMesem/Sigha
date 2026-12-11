@@ -170,3 +170,6 @@ crates/burhan/tests/pow_add.rs::products_regroup_with_nothing_assumed	incidental
 crates/burhan/tests/pow_add.rs::the_exponent_law_is_proved_with_nothing_assumed	pending
 crates/burhan/tests/pow_add.rs::two_powers_of_two_multiply_to_the_seventh	pending
 crates/burhan/tests/proofs.rs::an_index_below_the_count_is_below_the_length_the_array_states	pending
+crates/burhan/tests/proofs.rs::a_bound_that_runs_past_u128_is_refused_not_wrapped	incidental
+crates/burhan/tests/proofs.rs::the_bound_a_raster_gets_from_its_sides_is_the_one_a_ceiling_is_compared_with	incidental
+crates/burhan/tests/proofs.rs::the_bound_of_a_sum_and_a_successor_is_the_arithmetic_the_term_performs	incidental
