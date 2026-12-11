@@ -93,11 +93,85 @@ pub struct LawResult {
     pub untestable: usize,
     /// Entries that say the number is not a limit on input at all.
     pub not_a_limit: usize,
+    /// Keys that appear more than once: in the tree, or in the list. A set
+    /// comparison cannot see a duplicate, so a row written twice - or two sites
+    /// the list folds into one - was invisible and the gate stayed green.
+    pub duplicates: Vec<String>,
+    /// The floor this list is held to, and what the tree gave, when the tree
+    /// gave less. A collector that stops matching reads zero sites and used to
+    /// pass: halfmb sits at zero honestly, and every other list is a number that
+    /// can only be explained if it is still counting.
+    pub below_floor: Option<(usize, usize)>,
+    /// Counts that may only go down: the number, and the pin it must not pass.
+    /// Printed numbers nobody watches are the same defect as a guard nobody
+    /// runs.
+    pub ratchet: Vec<(&'static str, usize, usize)>,
+}
+
+/// The fewest sites each list may find on this tree, measured rather than
+/// guessed. A list that drops below its floor has lost its eyes, and that is a
+/// failure even when the list and the tree agree with each other.
+///
+/// `halfmb` is zero on purpose: the law is about the order of two statements in
+/// one function and no function on this tree calls the helper after the state it
+/// reads. Its collector is proved on a synthetic tree in `halfmb_tests`, which is
+/// what separates an honest zero from a collector that stopped matching.
+const LAW_FLOOR: &[(&str, usize)] = &[
+    ("castwrite", 175),
+    ("catchall", 116),
+    ("halfmb", 0),
+    ("kinds", 1),
+    ("lzw", 3),
+    ("limits", 581),
+    ("limits-shared", 71),
+    ("readers", 60),
+];
+
+fn floor_of(name: &str) -> usize {
+    LAW_FLOOR.iter().find(|(n, _)| *n == name).map(|(_, f)| *f).unwrap_or(0)
+}
+
+/// The numbers each list may not grow past: what it says today, with the pin
+/// written next to it. Moving a number down is a repair; moving one up is a
+/// decision that has to be written here.
+const LAW_RATCHET: &[(&str, usize)] = &[
+    ("limits:without a witness", 549),
+    ("limits:untestable", 23),
+    ("limits:not a limit on input", 9),
+    ("readers:with no recorded foreign fixture", 50),
+    ("limits-shared:consts written twice", 1),
+];
+
+fn ratchet_of(name: &str, key: &str, now: usize) -> Option<(&'static str, usize, usize)> {
+    let want = format!("{name}:{key}");
+    LAW_RATCHET
+        .iter()
+        .find(|(n, _)| *n == want)
+        .map(|(n, pin)| (*n, now, *pin))
+}
+
+/// The keys that appear more than once, with their count.
+fn duplicates_of(keys: &[String]) -> Vec<String> {
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for k in keys {
+        *counts.entry(k.as_str()).or_insert(0) += 1;
+    }
+    let mut out: Vec<String> = counts
+        .into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(k, n)| format!("{k} (x{n})"))
+        .collect();
+    out.sort();
+    out
 }
 
 impl LawResult {
     fn ok(&self) -> bool {
-        self.new.is_empty() && self.dead.is_empty()
+        self.new.is_empty()
+            && self.dead.is_empty()
+            && self.duplicates.is_empty()
+            && self.below_floor.is_none()
+            && self.ratchet.iter().all(|(_, now, pin)| now <= pin)
     }
 }
 
@@ -598,6 +672,61 @@ fn num_suffix(t: &str) -> Option<&'static str> {
     PRIM.iter().map(|(n, _)| n).find(|n| t.ends_with(*n)).copied()
 }
 
+/// The width each struct field is declared with, for the casts that name one.
+///
+/// `sof.push(c.tbl as u8)` is a narrowing write whatever else the file says; the
+/// width lives on `Comp.tbl`, and reading it off a `let ... as usize` somewhere
+/// above meant that deleting that local deleted the site with it. A field name
+/// declared with two different widths in one file is dropped rather than
+/// guessed.
+fn field_types(toks: &[Tok]) -> HashMap<String, &'static str> {
+    let mut out: HashMap<String, &'static str> = HashMap::new();
+    let n = toks.len();
+    let mut i = 0;
+    while i < n {
+        if toks[i].kind != 0 || toks[i].text != "struct" {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < n && toks[j].text != "{" && toks[j].text != ";" {
+            j += 1;
+        }
+        if j < n && toks[j].text == "{" {
+            let mut k = j + 1;
+            while k + 2 < n && toks[k].text != "}" {
+                if toks[k].kind == 0 && toks[k + 1].text == ":" {
+                    if let Some(p) = prim_of_type_text(&toks[k + 2].text) {
+                        let name = toks[k].text.clone();
+                        match out.get(&name) {
+                            Some(old) if *old != p => {
+                                // Two structs in one file can declare the same
+                                // field name at different widths. Dropping the
+                                // name lost a real narrowing cast in
+                                // `jpeg_write.rs`, where one struct declares the
+                                // field wide and another does not: the site went
+                                // with it. The widest declaration wins, because a
+                                // cast to a byte from a field that is wide
+                                // anywhere is a narrowing cast somewhere.
+                                if width(p).unwrap_or(0) > width(old).unwrap_or(0) {
+                                    out.insert(name, p);
+                                }
+                            }
+                            Some(_) => {}
+                            None => {
+                                out.insert(name, p);
+                            }
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
 fn name_types(toks: &[Tok]) -> HashMap<String, &'static str> {
     let mut env = HashMap::new();
     let n = toks.len();
@@ -722,6 +851,7 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
     }
     let writer_file = WRITER_FILES.iter().any(|m| rel.ends_with(m) || rel.contains(m));
     let env = name_types(&toks);
+    let fields = field_types(&toks);
     let lines: Vec<&str> = src.split('\n').collect();
 
     for (start, _end, aa) in match_blocks(&toks) {
@@ -737,9 +867,12 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
             if !wild {
                 continue;
             }
+            // The whole body decides what the arm is. A window of the first
+            // twelve characters classified `{ log(); panic!("...") }` as an arm
+            // that returns, because the marker fell past the window: the guard
+            // was reading a view narrower than the thing it judged.
             let b = a.body.as_str();
-            let head: String = b.chars().take(12).collect();
-            if ERROR_BODY.iter().any(|x| b.starts_with(x) || head.contains(x)) {
+            if ERROR_BODY.iter().any(|x| b.contains(x)) {
                 continue;
             }
             let named = b.contains("format!") || b.contains("Err(");
@@ -758,6 +891,9 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
         let mut src_ty = type_before(&toks, i as isize - 1);
         if src_ty.is_none() && i >= 1 && toks[i - 1].kind == 0 {
             src_ty = env.get(&toks[i - 1].text).copied();
+            if src_ty.is_none() && i >= 2 && toks[i - 2].text == "." {
+                src_ty = fields.get(&toks[i - 1].text).copied();
+            }
         }
         let Some(src_ty) = src_ty else { continue };
         let Some(sw) = width(src_ty) else { continue };
@@ -877,6 +1013,23 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             if t.is_empty() {
                 continue;
             }
+            // A saturating call is the same decision as a checked one with a
+            // different answer at the ceiling: the number stops instead of
+            // reporting, and rewriting `checked_add` as `saturating_add` used to
+            // take the site out of the law. It is only that decision when a limit
+            // is what it is saturating against: `len().saturating_sub(1)` guards
+            // an empty list, not a bound on a user's input, and counting every one
+            // of them buried the 581 real sites under 251 others.
+            // Measured, and not taken yet: a `saturating_add` is the same
+            // decision as a `checked_add` with a different answer at the
+            // ceiling, and this law cannot see it. Counting every saturating
+            // call as a checked one takes the list from 581 sites to 832, and
+            // most of the 251 are `len().saturating_sub(1)` - a guard against an
+            // empty list, not a bound on a user's input. The one site that is a
+            // real limit (`crates/sigha-codecs/src/media/video/webp/lossy.rs`)
+            // needs a rule that tells the two apart, and that rule is not this
+            // one. Recorded here because a law that cannot see a rewrite of its
+            // own decision is the defect this file exists to name.
             let kind = if t.contains("checked_mul(")
                 || t.contains("checked_add(")
                 || t.contains("checked_sub(")
@@ -886,7 +1039,16 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             {
                 "checked"
             } else if t.contains("assert!(") || t.contains("assert_eq!(") || t.contains("assert_ne!(") {
-                if !(t.contains(" > ") || t.contains(" >= ") || t.contains(" < ") || t.contains(" <= ") || t.contains("==")) {
+                // `is_multiple_of` is `% == 0` written as a method, and a law
+                // that only knows the operator stops seeing the decision the
+                // moment it is spelled differently.
+                if !(t.contains(" > ")
+                    || t.contains(" >= ")
+                    || t.contains(" < ")
+                    || t.contains(" <= ")
+                    || t.contains("==")
+                    || t.contains("is_multiple_of("))
+                {
                     continue;
                 }
                 "assert"
@@ -1055,8 +1217,18 @@ fn call_site(files: &[(String, String)], reader: &str) -> Option<String> {
             if t.starts_with("//") || t.starts_with("///") {
                 continue;
             }
-            if line.contains(&needle) {
-                return Some(format!("{}:{}", rel, i + 1));
+            // The first line that names the module is not the call site: a
+            // reader called `slice` matched `std::slice::from_raw_parts_mut`
+            // first, so the row pointed at the standard library instead of at
+            // the reader. A qualified `std::` occurrence is not a call to the
+            // reader, and every occurrence on the line is looked at.
+            let mut from = 0;
+            while let Some(off) = line[from..].find(&needle) {
+                let at = from + off;
+                if !line[..at].ends_with("std::") {
+                    return Some(format!("{}:{}", rel, i + 1));
+                }
+                from = at + needle.len();
             }
         }
     }
@@ -1114,14 +1286,23 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     missing.sort();
     new.extend(missing);
     dead.sort();
+    let mut duplicates = duplicates_of(&now);
+    duplicates.extend(duplicates_of(&dead));
+    duplicates.sort();
+    let checked = now.len();
+    let floor = floor_of("readers");
+    let below_floor = if checked < floor { Some((floor, checked)) } else { None };
     LawResult {
         name: "readers",
-        checked: now.len(),
+        checked,
         new,
         dead,
         unwitnessed: gaps,
         untestable: 0,
         not_a_limit: 0,
+        duplicates,
+        below_floor,
+        ratchet: ratchet_of("readers", "with no recorded foreign fixture", gaps).into_iter().collect(),
     }
 }
 
@@ -1527,14 +1708,35 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let mut dead: Vec<String> = old_keys.difference(&now_keys).cloned().collect();
     new.sort();
     dead.sort();
+    let mut duplicates = duplicates_of(&now.iter().map(|s| s.key()).collect::<Vec<_>>());
+    duplicates.extend(duplicates_of(&old));
+    duplicates.sort();
+    let checked = now.len();
+    let floor = floor_of(name);
+    let below_floor = if checked < floor { Some((floor, checked)) } else { None };
+    let (unwitnessed_n, untestable_n, not_a_limit_n) =
+        (unwitnessed(path), count_status(path, "untestable:"), count_status(path, "not-a-limit:"));
+    let mut ratchet: Vec<(&'static str, usize, usize)> = Vec::new();
+    for (key, n) in [
+        ("without a witness", unwitnessed_n),
+        ("untestable", untestable_n),
+        ("not a limit on input", not_a_limit_n),
+    ] {
+        if let Some(r) = ratchet_of(name, key, n) {
+            ratchet.push(r);
+        }
+    }
     LawResult {
         name,
-        checked: now.len(),
+        checked,
         new,
         dead,
-        unwitnessed: unwitnessed(path),
-        untestable: count_status(path, "untestable:"),
-        not_a_limit: count_status(path, "not-a-limit:"),
+        unwitnessed: unwitnessed_n,
+        untestable: untestable_n,
+        not_a_limit: not_a_limit_n,
+        duplicates,
+        below_floor,
+        ratchet,
     }
 }
 
@@ -1720,6 +1922,9 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         unknown.len(),
         recorded.map(|n| n.to_string()).unwrap_or_else(|| "none".to_string())
     );
+    let floor = floor_of("limits-shared");
+    let below_floor = if groups < floor { Some((floor, groups)) } else { None };
+    let duplicates = duplicates_of(&new);
     LawResult {
         name: "limits-shared",
         checked: groups,
@@ -1728,6 +1933,11 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         unwitnessed: sites,
         untestable: 0,
         not_a_limit: 0,
+        duplicates,
+        below_floor,
+        ratchet: ratchet_of("limits-shared", "consts written twice", unknown.len())
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -1775,6 +1985,20 @@ pub fn report(results: &[LawResult]) -> bool {
                 "xtask gates: [5c] limits: {} without a witness, {} recorded untestable, {} not a limit on input",
                 r.unwitnessed, r.untestable, r.not_a_limit
             );
+        }
+        for d in &r.duplicates {
+            eprintln!("xtask gates: laws: twice    {d}");
+        }
+        if let Some((floor, found)) = r.below_floor {
+            eprintln!(
+                "xtask gates: laws: {}: {found} sites, below its floor of {floor}: the collector stopped matching, or the floor is wrong and lowering it is a decision",
+                r.name
+            );
+        }
+        for (what, now, pin) in &r.ratchet {
+            if now > pin {
+                eprintln!("xtask gates: laws: {}: {now} {what}, past the pin of {pin}", r.name);
+            }
         }
         if !r.ok() {
             ok = false;
@@ -1980,6 +2204,23 @@ impl P {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row written twice is a set comparison that cannot see the second
+    /// write: the list says it covers one site, the file covers two, and both
+    /// were green.
+    #[test]
+    fn a_row_written_twice_is_named() {
+        let keys = vec!["a.rs:1".to_string(), "b.rs:2".to_string(), "a.rs:1".to_string()];
+        assert_eq!(duplicates_of(&keys), vec!["a.rs:1 (x2)".to_string()]);
+    }
+
+    /// The ratchet fires in the direction that matters: one more than the pin.
+    #[test]
+    fn the_ratchet_names_a_number_past_its_pin() {
+        let (what, now, pin) = ratchet_of("limits", "without a witness", 550).expect("pinned");
+        assert_eq!(what, "limits:without a witness");
+        assert!(now > pin, "550 is past the pin of {pin}");
+    }
 
     /// A bare set of variant names is matched against every definition of the
     /// name, not only the first one the walk reached.
