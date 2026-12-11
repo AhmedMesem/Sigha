@@ -1,0 +1,30 @@
+# One number written at more than one site, all of which must carry it.
+# Row: NAME<TAB>value<TAB>site;site;site. Each site is a file whose `const NAME`
+# must hold the row's number; a site whose value differs turns the gate red.
+# A group is one law about several places, which is why it is not a row in
+# limits.txt, where a row is one place. Cut from the tree, not from arithmetic.
+#
+ATLAS_MAX	4096	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
+PICTURES_MAX	4	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
+TAG_ROWS_PER_STRIP	278	src/tiff_write.rs;src/tiff_read.rs
+TAG_STRIP_COUNTS	279	src/tiff_write.rs;src/tiff_read.rs
+MAX_MATCH	258	crates/sigha-inflate/src/enc.rs;crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
+MIN_MATCH	3	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
+MAX_CHAIN	128	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
+FIX_0_298631336	2446	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_0_390180644	3196	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_0_541196100	4433	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_0_765366865	6270	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_0_899976223	7373	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_1_175875602	9633	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_1_501321110	12299	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_1_847759065	15137	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_1_961570560	16069	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_2_053119869	16819	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_2_562915447	20995	src/jpeg_write.rs;src/jpeg_read.rs
+FIX_3_072711026	25172	src/jpeg_write.rs;src/jpeg_read.rs
+METADATA_SIZE	8192	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/lib.rs
+SUPERBLOCK_BYTES	96	crates/sigha-squashfs/src/write.rs;crates/sigha-squashfs/src/lib.rs
+MAX_STYLE_CHAIN	16	crates/sigha-formats/src/odt.rs;crates/sigha-formats/src/docx_model.rs
+MAX_CODE_LEN	15	src/webp/lossless.rs;src/webp/encode.rs
+ID_BIT_DEPTH	0x6264	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs
