@@ -10,6 +10,7 @@
 //! extracted tree against it. It is the only integrity an AppImage has: the
 //! footer has no checksum.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -63,8 +64,7 @@ fn run() -> Result<(), String> {
 
     let temporary = PathBuf::from(format!("{out}.writing-{}", std::process::id()));
     std::fs::write(&temporary, &image).map_err(|e| format!("{}: {e}", temporary.display()))?;
-    std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("{}: {e}", temporary.display()))?;
+    set_executable(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
     std::fs::rename(&temporary, out).map_err(|e| format!("{out}: {e}"))?;
     println!(
         "{} files, payload {} bytes, image {} bytes, runtime {} bytes, footer 11 bytes",
@@ -131,10 +131,37 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: u8) -> Result<()
 /// outside is not something to reproduce.
 fn mode_of(root: &Path, name: &str) -> u16 {
     let path = root.join(name);
-    match std::fs::metadata(&path) {
-        Ok(meta) if meta.permissions().mode() & 0o111 != 0 => 0o755,
-        _ => 0o644,
+    #[cfg(unix)]
+    {
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.permissions().mode() & 0o111 != 0 => 0o755,
+            _ => 0o644,
+        }
     }
+    // There is no execute bit to read on Windows. An AppImage is a Unix format,
+    // so the entry that comes out of a tree packed there is not one this runtime
+    // will ever start; the packer still writes the image, and this crate still
+    // compiles and tests on the platform, which is what the Windows suite needs.
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        0o644
+    }
+}
+
+/// The image is written to a temporary file and given the execute bit before it
+/// is renamed into place, so a reader never sees a half-written program that
+/// already looks runnable.
+#[cfg(unix)]
+fn set_executable(path: &Path) -> std::io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
+/// No execute bit exists on Windows. The file is still written and renamed; see
+/// `mode_of` for why the packer compiles there at all.
+#[cfg(not(unix))]
+fn set_executable(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn hex(bytes: &[u8]) -> String {
