@@ -18,8 +18,8 @@
 # Checked both ways: a test that is neither bound nor here fails, a row whose test is now
 # bound fails, and a row whose test is gone fails.
 #
-# tree: 9d845542bf703e41
-# measured at: 933b1ca4 (2026-12-11), which is not a condition
+# tree: 462d2edbf56dcc05
+# measured at: f885f98f (2026-12-11), which is not a condition
 crates/burhan/tests/and.rs::a_conjunction_carries_both_halves_and_gives_them_back	rule
 crates/burhan/tests/and.rs::a_conjunction_carries_the_hypotheses_of_both_premises	rule
 crates/burhan/tests/and.rs::a_left_elimination_of_something_that_is_not_a_conjunction_is_refused	rule
@@ -126,6 +126,10 @@ crates/burhan/tests/proofs.rs::the_mpegts_length_the_kernel_proves_is_the_one_th
 crates/burhan/tests/proofs.rs::the_padded_picture_the_kernel_proves_is_the_one_the_tree_allocates	applied
 crates/burhan/tests/proofs.rs::the_rgb_render_count_the_kernel_proves_is_the_one_the_tree_calls	applied
 crates/burhan/tests/proofs.rs::unproved_function_is_not_certified	applied
+crates/burhan/tests/report_coverage.rs::every_theorem_constructor_that_takes_arguments_is_called	report
+crates/burhan/tests/report_coverage.rs::every_theorem_the_crate_can_build_is_in_the_report	report
+crates/burhan/tests/scheme_declarations.rs::every_printed_theorem_declares_its_shape	report
+crates/burhan/tests/scheme_declarations.rs::the_tree_is_mostly_schemes_and_that_is_written_down	report
 crates/burhan/tests/total.rs::a_natural_is_zero_or_a_successor	pending
 crates/burhan/tests/total.rs::the_statement_mentions_both_sides	kernel
 crates/burhan/tests/trusted_lists.rs::every_rule_the_lists_name_is_a_public_function_in_the_kernel	rule
