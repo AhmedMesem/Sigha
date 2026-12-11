@@ -873,3 +873,99 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod desc_len_tests {
+    //! The descriptor length the writer emits and the length the reader gets
+    //! back are the same number only below 2^28.
+    //!
+    //! `push_desc_len` writes four base-128 digits and masks each one with
+    //! `& 0x7f`, so every bit above the twenty-eighth is dropped rather than
+    //! refused. The reader, `mp4::descriptor`, reassembles with
+    //! `(len << 7) | (b & 0x7f)`, which cannot recover what was never written.
+
+    use super::push_desc_len;
+    use crate::media::container::mp4::{descriptor, esds};
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The digits the writer emits for `len`, and the number the reader
+    /// reassembles out of them.
+    ///
+    /// The parent's end is `usize::MAX` on purpose: this is about the number
+    /// the reader reassembles, not about whether a body that size is present.
+    fn round_trip(len: usize) -> (Vec<u8>, usize) {
+        let mut v = vec![0x03];
+        push_desc_len(&mut v, len);
+        let digits = v[1..].to_vec();
+        let (tag, start, stop) =
+            descriptor(&v, 0, usize::MAX).expect("the reader reads the digits the writer wrote");
+        assert_eq!(tag, 0x03, "the tag is not the length and is not affected");
+        (digits, stop - start)
+    }
+
+    /// A whole esds box whose ES_Descriptor length is the digits the writer
+    /// emits for `len`, so the public reader can be asked what it makes of it.
+    fn esds_with_len(len: usize) -> Vec<u8> {
+        let mut es = Vec::new();
+        es.push(0x03);
+        push_desc_len(&mut es, len);
+        es.extend_from_slice(&[0x00, 0x01, 0x00]); // ES_ID, flags
+        es.extend_from_slice(&[0x04, 0x0d]); // DecoderConfigDescriptor, 13 bytes
+        es.extend_from_slice(&[0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        es.extend_from_slice(&[0x05, 0x02, 0x12, 0x10]); // DecoderSpecificInfo
+
+        let mut box_body = vec![0u8; 4]; // version + flags
+        box_body.extend_from_slice(&es);
+        let mut out = vec![0u8; 16]; // the entry: what `esds` skips before scanning
+        out.extend_from_slice(&((box_body.len() + 8) as u32).to_be_bytes());
+        out.extend_from_slice(b"esds");
+        out.extend_from_slice(&box_body);
+        out
+    }
+
+    #[test]
+    fn a_descriptor_length_past_twenty_eight_bits_comes_back_as_a_different_number() {
+        let cases = [(1usize << 28, "2^28"), ((1usize << 28) + 1, "2^28 + 1")];
+        // Every case is printed before any of them is asserted, so the run that
+        // goes red still shows what each length came back as.
+        let mut got = Vec::new();
+        for (wrote, what) in cases {
+            let (digits, read) = round_trip(wrote);
+            println!("{what}: wrote {wrote}, digits {}, read back {read}", hex(&digits));
+            got.push((wrote, read, digits, what));
+        }
+        for (wrote, read, digits, what) in got {
+            assert_eq!(
+                read, wrote,
+                "{what}: wrote {wrote} and the reader read back {read} from the digits {}",
+                hex(&digits)
+            );
+        }
+    }
+
+    #[test]
+    fn a_control_length_below_the_fourth_digit_survives() {
+        for wrote in [0usize, 1, 0x7f, 0x80, 0x3fff, (1usize << 21) - 1] {
+            let (digits, read) = round_trip(wrote);
+            println!("control: wrote {wrote}, digits {}, read back {read}", hex(&digits));
+            assert_eq!(read, wrote, "wrote {wrote}, read back {read} from {}", hex(&digits));
+        }
+    }
+
+    #[test]
+    fn what_the_public_reader_makes_of_the_truncated_box() {
+        for wrote in [0x80usize, 1usize << 28, (1usize << 28) + 5] {
+            let made = esds_with_len(wrote);
+            match esds(&made, 0) {
+                Ok((oti, dsi)) => println!(
+                    "wrote {wrote}: the reader accepted the box, object type {oti:#04x}, {} byte(s) of DecoderSpecificInfo",
+                    dsi.len()
+                ),
+                Err(e) => println!("wrote {wrote}: the reader refused it: {}", e.0),
+            }
+        }
+    }
+}
