@@ -693,3 +693,46 @@ fn a_power_of_a_power_multiplies_the_exponents() {
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("pow_associative:"), "report names pow_associative");
 }
+
+/// A power of a base at least one grows with its exponent.
+#[test]
+fn a_power_grows_with_its_exponent() {
+    use burhan::kernel::*;
+    let t = burhan::pow::pow_monotone().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "no hypotheses");
+    let zero = Expr::lit(0);
+    let one = Expr::Succ(Box::new(zero.clone()));
+    let two = Expr::Succ(Box::new(one.clone()));
+    let three = Expr::Succ(Box::new(two.clone()));
+    let t = all_elim(&t, &one).expect("j, so the base is S(1) = 2");
+    let t = all_elim(&t, &two).expect("m");
+    let t = all_elim(&t, &one).expect("k, since 2 + 1 is 3");
+    let t = all_elim(&t, &three).expect("n");
+    let t = all_elim(&t, &Expr::lit(4)).expect("b, since 2^2 = 4");
+    let t = all_elim(&t, &Expr::lit(8)).expect("c, since 2^3 = 8");
+    let rest = Prop::Imp(
+        Box::new(Prop::Pow(
+            Expr::Succ(Box::new(one.clone())),
+            two.clone(),
+            Expr::lit(4),
+        )),
+        Box::new(Prop::Imp(
+            Box::new(Prop::Pow(
+                Expr::Succ(Box::new(one)),
+                three.clone(),
+                Expr::lit(8),
+            )),
+            Box::new(Prop::Exists(
+                "w".into(),
+                Box::new(Prop::Le(Expr::lit(4), Expr::lit(8), Expr::var("w"))),
+            )),
+        )),
+    );
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(Box::new(Prop::Le(two, three, Expr::Succ(Box::new(zero)))), Box::new(rest)),
+        "2 <= 3 gives 2^2 <= 2^3, with the witness carried"
+    );
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("pow_monotone:"), "report names pow_monotone");
+}
