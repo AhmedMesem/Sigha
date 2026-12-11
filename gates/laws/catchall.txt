@@ -35,8 +35,8 @@ crates/sigha-formats/src/pdf.rs:1217
 crates/sigha-formats/src/pdf.rs:1238
 crates/sigha-formats/src/pdf.rs:1279
 crates/sigha-formats/src/pdf.rs:1335
-crates/sigha-formats/src/pdf.rs:1485
-crates/sigha-formats/src/pdf.rs:1699
+crates/sigha-formats/src/pdf.rs:1495
+crates/sigha-formats/src/pdf.rs:1709
 crates/sigha-formats/src/pdf.rs:172
 crates/sigha-formats/src/pdf.rs:78
 crates/sigha-formats/src/pdf.rs:785
