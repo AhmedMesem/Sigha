@@ -654,3 +654,4 @@ A pull request no longer edits this file, so it can no longer conflict on it.
 | 2026-12-11 | matrix-pin-not-stamp | `crates/xtask/src/matrix.rs`, `gates/matrix/burhan.tsv`, `gates/matrix/unbound-tests.tsv`, `gates/matrix/unclaimed.tsv` |
 | 2026-12-11 | casts-h264 | `crates/xtask/src/casts.rs`, `gates/laws/casts.txt`, `tests/harness/src/bin/stream_scan.rs` |
 | 2026-12-11 | gates | `crates/xtask/src/casts.rs`, `crates/xtask/src/lanes.rs`, `crates/xtask/src/wiring.rs` |
+| 2026-12-11 | gates | `CONTRIBUTING.md`, `crates/xtask/src/git_identity.rs`, `crates/xtask/src/push.rs` |
