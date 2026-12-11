@@ -82,6 +82,14 @@ pub enum Prop {
     /// anything: the hypothesis discharged is one the premise carries, and the
     /// antecedent applied to is the one the arrow names.
     Imp(Box<Prop>, Box<Prop>),
+    /// `Or(p, q)`: `p` or `q`.
+    ///
+    /// A disjunction says one of the two holds and does not say which, which is
+    /// why it has two introductions and one elimination that needs both
+    /// branches. That elimination is the whole of what a case split is:
+    /// `or_intro_left` and `or_intro_right` are the two ways in, `or_elim` is
+    /// the way out, and the way out cannot be derived from the ways in.
+    Or(Box<Prop>, Box<Prop>),
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -129,6 +137,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| names_definition(v)),
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| names_definition(e)),
         Prop::Imp(p, q) => names_definition_in(p) || names_definition_in(q),
+        Prop::Or(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::All(_, body) => names_definition_in(body),
     }
 }
@@ -339,6 +348,57 @@ pub fn imp_elim(t: &Thm, s: &Thm) -> Result<Thm, Error> {
     mk(merge(&t.hyps, &s.hyps), (**q).clone())
 }
 
+/// `p`  |-  `p or q`.
+///
+/// Either side states the disjunction, and neither has to say which side is
+/// true, because a disjunction does not say that.
+pub fn or_intro_left(t: &Thm, q: &Prop) -> Result<Thm, Error> {
+    mk(t.hyps.clone(), Prop::Or(Box::new(t.concl.clone()), Box::new(q.clone())))
+}
+
+/// `q`  |-  `p or q`.
+pub fn or_intro_right(p: &Prop, t: &Thm) -> Result<Thm, Error> {
+    mk(t.hyps.clone(), Prop::Or(Box::new(p.clone()), Box::new(t.concl.clone())))
+}
+
+/// `p or q`, `p -> r`, `q -> r`  |-  `r`: the case split.
+///
+/// The two branches have to start from the two disjuncts and end at the same
+/// proposition. Anything else is not a split: a branch that starts from some
+/// other proposition was not reached by assuming either side, and two branches
+/// that end somewhere different prove nothing that can be written down outside
+/// the split.
+pub fn or_elim(t: &Thm, left: &Thm, right: &Thm) -> Result<Thm, Error> {
+    let (p, q) = match &t.concl {
+        Prop::Or(p, q) => (p, q),
+        _ => return Err(Error::Shape("or_elim needs a disjunction")),
+    };
+    let (left_from, left_to) = match &left.concl {
+        Prop::Imp(a, c) => (a, c),
+        _ => return Err(Error::Shape("or_elim needs an implication on the left branch")),
+    };
+    let (right_from, right_to) = match &right.concl {
+        Prop::Imp(a, c) => (a, c),
+        _ => return Err(Error::Shape("or_elim needs an implication on the right branch")),
+    };
+    if **left_from != **p {
+        return Err(Error::Mismatch(
+            "or_elim: the left branch does not start from the left disjunct",
+        ));
+    }
+    if **right_from != **q {
+        return Err(Error::Mismatch(
+            "or_elim: the right branch does not start from the right disjunct",
+        ));
+    }
+    if left_to != right_to {
+        return Err(Error::Mismatch(
+            "or_elim: the branches prove different propositions",
+        ));
+    }
+    mk(merge(&merge(&t.hyps, &left.hyps), &right.hyps), (**left_to).clone())
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -419,6 +479,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::Ceil(a, k, c, e, u, d) => [a, k, c, e, u, d].iter().any(|v| mentions_expr(v, name)),
         Prop::ZEq(a, b, c, d) => [a, b, c, d].iter().any(|e| mentions_expr(e, name)),
         Prop::Imp(p, q) => mentions(p, name) || mentions(q, name),
+        Prop::Or(p, q) => mentions(p, name) || mentions(q, name),
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -483,6 +544,10 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             subst_expr(d, name, with),
         )),
         Prop::Imp(p, q) => Ok(Prop::Imp(
+            Box::new(subst(p, name, with)?),
+            Box::new(subst(q, name, with)?),
+        )),
+        Prop::Or(p, q) => Ok(Prop::Or(
             Box::new(subst(p, name, with)?),
             Box::new(subst(q, name, with)?),
         )),
