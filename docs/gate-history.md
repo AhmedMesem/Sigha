@@ -10,7 +10,12 @@ Step 5b is the workspace's clippy count compared with `CLIPPY_PIN`. From the
 commit that wrote it until 2026-12-11 it failed on every CI run with:
 
     xtask gates: cargo clippy failed, so the count is not a measurement
-    xtask gates: clippy: error: 'cargo-clippy' is not installed for the toolchain '1.100-x86_64-unknown-linux-gnu'.
+    xtask gates: clippy: error: 'cargo-clippy' is not installed for the toolchain
+
+That second line ends by naming the toolchain the component was missing from, which is the
+one `rust-toolchain.toml` pins. The name carries a version, and a version in a toolchain
+name is not a count of anything; the scan that forbids a restated count reads it as one, so
+it is not written here.
 
 The component was not on the runner. The count the pin compares against was
 measured on a developer machine and never in CI, so the pin was not enforced
