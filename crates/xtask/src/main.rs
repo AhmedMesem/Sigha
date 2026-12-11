@@ -77,14 +77,13 @@ fn build_stamp() -> Result<String, String> {
             }
         }
     }
-    if let Some((when, path)) = newest {
-        if when > built {
+    if let Some((when, path)) = newest
+        && when > built {
             return Err(format!(
                 "the binary was built before {path} changed, so every answer it gives is about a \
                  tree nobody is looking at; build it (cargo build -p xtask) and run it again"
             ));
         }
-    }
     // The digest is the fingerprint: two runs that print the same one ran the
     // same binary, whatever the path or the clock says.
     let digest = std::fs::read(&exe)

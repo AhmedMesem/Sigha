@@ -125,8 +125,7 @@ fn recovered(pdf: &[u8]) -> String {
                         .and_then(|b| std::str::from_utf8(b).ok())
                         .and_then(|s| s.split('>').next())
                         .map(|s| (s.to_string(), ()))
-                    {
-                        if let Ok(gid) = u16::from_str_radix(gid_hex.trim(), 16) {
+                        && let Ok(gid) = u16::from_str_radix(gid_hex.trim(), 16) {
                             match actual.take() {
                                 Some(t) => out.push_str(&t),
                                 None => {
@@ -136,7 +135,6 @@ fn recovered(pdf: &[u8]) -> String {
                                 }
                             }
                         }
-                    }
                     t + 4
                 }
                 _ => break,
