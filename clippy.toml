@@ -1,0 +1,12 @@
+# A law that used to be a list of allowed call sites is a lint now.
+#
+# The LZW decoder has one definition (`crates/sigha-base/src/lzw.rs`) and three
+# callers, one per container that carries an LZW stream: PDF (`/LZWDecode`),
+# TIFF (compression 5) and GIF (the picture data). Naming the decoder here means
+# a fourth caller fails where it is written, not in a gate somebody runs later,
+# and each permitted site carries `#[expect(clippy::disallowed_methods, reason =
+# "law lzw: ...")]`, which also fails if that call goes away.
+disallowed-methods = [
+  { path = "sigha_base::lzw::lzw_decode", reason = "law lzw: only the PDF (/LZWDecode) and TIFF (compression 5) readers may decode an LZW stream" },
+  { path = "sigha_base::lzw::lzw_decode_with", reason = "law lzw: only the GIF reader may hand the decoder its own alphabet" },
+]

@@ -48,7 +48,12 @@ impl<'a> Bits<'a> {
 }
 
 pub fn lzw_decode(data: &[u8], early_change: bool, limit: Option<usize>) -> Result<Vec<u8>, LzwError> {
-    lzw_decode_with(data, 256, false, early_change, limit)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "law lzw: the plain entry point is the `_with` form with the default alphabet, so the decoder's own definition is not a fourth caller"
+    )]
+    let out = lzw_decode_with(data, 256, false, early_change, limit);
+    out
 }
 
 /// The same decoder for a file that states its own alphabet.

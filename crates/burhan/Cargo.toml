@@ -5,3 +5,6 @@ edition = "2021"
 description = "A small proof checker for integer arithmetic: only the kernel can make a theorem."
 [dependencies]
 sigha-limits = { path = "../sigha-limits" }
+
+[lints]
+workspace = true

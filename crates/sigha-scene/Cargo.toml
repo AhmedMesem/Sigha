@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 sigha-base = { path = "../sigha-base" }
+
+[lints]
+workspace = true

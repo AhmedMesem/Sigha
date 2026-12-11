@@ -19,3 +19,6 @@ devtools = ["sigha/devtools"]
 
 [dependencies]
 sigha = { path = "../.." }
+
+[lints]
+workspace = true

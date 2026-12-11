@@ -480,6 +480,10 @@ fn r_deflate(d: &[u8], _: &str) {
 /// things that matter - the alphabet a file states, the end the bits are packed
 /// from, and whether the width grows one code early - so the reader walks all
 /// eight combinations, and the limit at nothing, zero and a megabyte.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "law lzw: the fuzz harness drives the decoder directly, which is what the harness is for; it is a consumer of the decoder, not a fourth container that reads LZW"
+)]
 fn r_lzw(d: &[u8], _: &str) {
     use fileconv::base::lzw::{lzw_decode, lzw_decode_with};
 

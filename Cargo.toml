@@ -90,5 +90,15 @@ strip = true
 lto = true
 codegen-units = 1
 
-[lints.rust]
+# The laws that are about an API call are denied in every crate, not only in the
+# one that happens to hold a caller today: a permitted site says so with
+# `#[expect(clippy::disallowed_methods, reason = "...")]` beside it, and a site
+# whose call goes away leaves an unfulfilled expectation behind.
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+
+[workspace.lints.rust]
 unfulfilled_lint_expectations = "deny"
+
+[lints]
+workspace = true

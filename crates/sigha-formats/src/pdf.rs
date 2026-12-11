@@ -1489,8 +1489,13 @@ impl<'a> Pdf<'a> {
                 "LZWDecode" | "LZW" => {
                     let early_change =
                         parm_int(s.dict.get("DecodeParms").or_else(|| s.dict.get("DP")), "EarlyChange", 1) != 0;
-                    sigha_base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
-                        .map_err(|e| Error::Pdf(format!("an LZW stream is damaged: {e:?}")))?
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "law lzw: the PDF reader is one of the three places allowed to decode an LZW stream, and the ceiling it passes is MAX_STREAM"
+                    )]
+                    let decoded = sigha_base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
+                        .map_err(|e| Error::Pdf(format!("an LZW stream is damaged: {e:?}")))?;
+                    decoded
                 }
                 "DCTDecode" | "JPXDecode" | "CCITTFaxDecode" | "JBIG2Decode" => data,
                 

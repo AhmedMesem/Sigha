@@ -21,3 +21,6 @@ path = "src/pack.rs"
 [dependencies]
 sigha-base = { path = "../sigha-base" }
 sigha-squashfs = { path = "../sigha-squashfs" }
+
+[lints]
+workspace = true

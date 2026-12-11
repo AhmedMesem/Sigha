@@ -11,3 +11,6 @@ publish = false
 
 [dependencies]
 sigha-kinds = { path = "../sigha-kinds" }
+
+[lints]
+workspace = true

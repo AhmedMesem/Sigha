@@ -383,6 +383,10 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
         1 => Ok(chunk.to_vec()),
         5 => {
             
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "law lzw: the TIFF reader is one of the three places allowed to decode an LZW stream, and the ceiling it passes is the page's own expectation"
+            )]
             let mut out = crate::base::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))
                 .map_err(|e| format!("tiff: LZW: {e:?}"))?;
             out.truncate(expected);

@@ -23,3 +23,6 @@ lawha = { path = "../lawha" }
 
 [dev-dependencies]
 sigha-base = { path = "../sigha-base" }
+
+[lints]
+workspace = true

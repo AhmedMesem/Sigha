@@ -31,3 +31,6 @@ doctest = false
 
 [dev-dependencies]
 sigha-limits = { path = "../sigha-limits" }
+
+[lints]
+workspace = true

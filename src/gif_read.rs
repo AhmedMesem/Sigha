@@ -109,6 +109,10 @@ pub fn decode(d: &[u8]) -> Result<Gif, String> {
                 if fw == 0 || fh == 0 {
                     return Err(format!("the first frame is {}x{}", fw, fh));
                 }
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "law lzw: the GIF reader is one of the three places allowed to decode an LZW stream, and the only one that hands the decoder its own alphabet"
+                )]
                 let indices = crate::base::lzw::lzw_decode_with(
                     &data,
                     1u16 << min_code,

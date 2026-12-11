@@ -10,3 +10,6 @@ publish = false
 [dependencies]
 sigha-base = { path = "../sigha-base" }
 sigha-guardmax = { path = "../sigha-guardmax" }
+
+[lints]
+workspace = true

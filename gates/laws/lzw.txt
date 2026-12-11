@@ -1,3 +1,0 @@
-crates/sigha-formats/src/pdf.rs:1492
-src/gif_read.rs:112
-src/tiff_read.rs:386

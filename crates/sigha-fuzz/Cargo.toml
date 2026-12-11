@@ -12,3 +12,6 @@ sigha-base = { path = "../sigha-base" }
 [[bin]]
 name = "sigha-fuzz"
 path = "src/main.rs"
+
+[lints]
+workspace = true

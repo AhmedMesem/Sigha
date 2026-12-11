@@ -12,3 +12,6 @@ publish = false
 
 [dependencies]
 sigha-guardmax = { path = "../sigha-guardmax" }
+
+[lints]
+workspace = true

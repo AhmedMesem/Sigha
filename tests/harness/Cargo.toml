@@ -24,3 +24,6 @@ sigha-codecs = { path = "../../crates/sigha-codecs" }
 sigha-formats = { path = "../../crates/sigha-formats" }
 sigha-net = { path = "../../crates/sigha-net" }
 sigha-squashfs = { path = "../../crates/sigha-squashfs" }
+
+[lints]
+workspace = true
