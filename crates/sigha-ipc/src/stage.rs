@@ -234,10 +234,7 @@ impl Shelf {
     /// is not a protocol method, so an agent cannot accept its own change.
     pub fn take(&self, id: &str) -> Option<Staged> {
         match self.changes.lock() {
-            Ok(mut changes) => match changes.iter().position(|change| change.id == id) {
-                Some(at) => Some(changes.remove(at)),
-                None => None,
-            },
+            Ok(mut changes) => changes.iter().position(|change| change.id == id).map(|at| changes.remove(at)),
             Err(_) => None,
         }
     }

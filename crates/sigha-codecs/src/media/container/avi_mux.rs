@@ -585,8 +585,8 @@ mod tests {
     }
 
     fn index_of_movi(bytes: &[u8]) -> usize {
-        let list = bytes.windows(4).position(|w| w == b"movi").expect("a media list");
-        list
+        
+        bytes.windows(4).position(|w| w == b"movi").expect("a media list")
     }
 
     #[test]

@@ -247,7 +247,7 @@ pub fn find_styled(slot: Slot, bold: bool) -> Result<Found, String> {
             pool = bold_pool;
         }
     }
-    pool.sort_by(|a, b| rank(slot, a, wanted).cmp(&rank(slot, b, wanted)));
+    pool.sort_by_key(|a| rank(slot, a, wanted));
     let chosen = pool[0];
     Ok(Found {
         path: chosen.path.clone(),
@@ -625,7 +625,7 @@ fn family_name(font: &Font) -> Option<String> {
 
 fn utf16be(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| u16::from_be_bytes([c[0], c[1]]))
         .collect();
     String::from_utf16_lossy(&units)

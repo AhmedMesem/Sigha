@@ -256,7 +256,7 @@ fn parse_manifest(path: &Path) -> Option<Package> {
                     .map(str::trim)
                     .find_map(|part| {
                         let rest = part.strip_prefix("path")?;
-                        Some(unquote(rest.trim_start_matches(|c: char| c == ' ' || c == '=')))
+                        Some(unquote(rest.trim_start_matches([' ', '='])))
                     });
                 deps.push(Dep { alias: key.to_string(), path, section: section.clone() });
             }
@@ -488,10 +488,9 @@ fn mod_decl(s: &str) -> Option<(String, bool)> {
     let rest = t.strip_prefix("mod ")?.trim();
     let (name, inline) = if let Some(n) = rest.strip_suffix(';') {
         (n.trim(), false)
-    } else if let Some(n) = rest.strip_suffix('{') {
-        (n.trim(), true)
     } else {
-        return None;
+        let n = rest.strip_suffix('{')?;
+        (n.trim(), true)
     };
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return None;
@@ -960,7 +959,7 @@ fn map(args: &[String]) -> i32 {
     for file in &files {
         symbols_in(&tree, &mut src, file, &mut syms);
     }
-    syms.sort_by(|a, b| (a.file.clone(), a.line).cmp(&(b.file.clone(), b.line)));
+    syms.sort_by_key(|a| (a.file.clone(), a.line));
 
     out!("== symbols ({}) =====================================================", syms.len());
     let mut current = String::new();

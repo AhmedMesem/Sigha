@@ -232,7 +232,7 @@ fn a_list_reads_the_texture_its_corners_point_at() {
     // left half and white on its right, and the boundary between them is a
     // texel edge and not a coverage loss.
     let mut b = CpuBackend::headless(64, 64);
-    let mut src = vec![0u8; 2 * 1 * 4];
+    let mut src = vec![0u8; 2 * 4];
     for x in 0..2 {
         let v = if x == 0 { 0u8 } else { 255 };
         let i = x * 4;

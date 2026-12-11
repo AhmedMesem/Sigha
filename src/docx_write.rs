@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(first_link(&doc), None, "a script must not come back as a link");
         let rels = package_part(&written, "word/_rels/document.xml.rels").expect("the package has relationships");
         assert!(!rels.contains("javascript"), "the script must not reach the package at all");
-        assert!(crate::model::text_of(&para_inlines(&doc)).contains("the link text"), "the text stays");
+        assert!(crate::model::text_of(para_inlines(&doc)).contains("the link text"), "the text stays");
     }
 
     /// Two runs of the same address share one relationship; two addresses get one each.

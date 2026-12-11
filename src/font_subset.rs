@@ -194,7 +194,7 @@ fn post_v3() -> Vec<u8> {
 }
 
 fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    tables.sort_by_key(|a| a.0);
     let n = tables.len() as u16;
     let mut entry_selector = 0u16;
     while entry_selector < 15 && (2u16 << entry_selector) <= n {

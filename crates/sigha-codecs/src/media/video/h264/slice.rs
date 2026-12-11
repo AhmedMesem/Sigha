@@ -157,14 +157,13 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
                 delta_pic_order_cnt_bottom = r.se()?;
             }
         }
-        1 => {
-            if !sps.delta_pic_order_always_zero {
+        1
+            if !sps.delta_pic_order_always_zero => {
                 delta_pic_order_cnt[0] = r.se()?;
                 if pps.bottom_field_pic_order_in_frame_present {
                     delta_pic_order_cnt[1] = r.se()?;
                 }
             }
-        }
         _ => {}
     }
 

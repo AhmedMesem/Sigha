@@ -426,8 +426,8 @@ impl Layer {
     /// image, then sample it back up bilinearly. Only the filter region and the
     /// kernel's reach are written back.
     fn blur_reduced(&mut self, sigma: f32, region: [f32; 4]) {
-        let sw = (self.w + 1) / 2;
-        let sh = (self.h + 1) / 2;
+        let sw = self.w.div_ceil(2);
+        let sh = self.h.div_ceil(2);
         let mut small = vec![0.0f32; (sw as usize) * (sh as usize) * 4];
         for y in 0..self.h {
             for x in 0..self.w {
@@ -1691,7 +1691,7 @@ mod tests {
         assert_eq!(t.pixel(14, 8), [255, 255, 255], "so is the middle of the right edge");
         let dark = dark_count(&t);
         let area = std::f32::consts::PI * 16.0;
-        assert!(dark >= 32 && dark <= 64, "dark pixels {dark} outside the square bounds");
+        assert!((32..=64).contains(&dark), "dark pixels {dark} outside the square bounds");
         assert!((dark as f32 - area).abs() <= area * 0.2, "dark pixels {dark} against the circle's {area}");
     }
 

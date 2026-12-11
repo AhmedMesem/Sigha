@@ -355,8 +355,8 @@ impl Pix {
         match self {
             Pix::La8(b) => b.pixels().filter(|p| p[1] != u8::MAX).count(),
             Pix::Rgba8(b) => b.pixels().filter(|p| p[3] != u8::MAX).count(),
-            Pix::La16(b) => b.as_raw().chunks_exact(2).filter(|p| p[1] != u16::MAX).count(),
-            Pix::Rgba16(b) => b.as_raw().chunks_exact(4).filter(|p| p[3] != u16::MAX).count(),
+            Pix::La16(b) => b.as_raw().as_chunks::<2>().0.iter().filter(|p| p[1] != u16::MAX).count(),
+            Pix::Rgba16(b) => b.as_raw().as_chunks::<4>().0.iter().filter(|p| p[3] != u16::MAX).count(),
             _ => 0,
         }
     }

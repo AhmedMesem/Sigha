@@ -86,9 +86,7 @@ const NO_SAN: &str = concat!(
 );
 
 /// The scalar this client used for the recorded handshake below.
-const RECORDED_SCALAR: &str = concat!(
-    "142f65b93772c3a59fab258800a6af0c0dd77facd1fbf19d44ac22fc5aefa6a7",
-);
+const RECORDED_SCALAR: &str = "142f65b93772c3a59fab258800a6af0c0dd77facd1fbf19d44ac22fc5aefa6a7";
 
 /// The ClientHello this client sent to example.com, byte for byte.
 const RECORDED_HELLO: &str = concat!(
@@ -408,7 +406,7 @@ fn flight_checks(r: &mut Report) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let inside = now >= RECORDING_VALID_FROM && now < RECORDING_VALID_UNTIL;
+    let inside = (RECORDING_VALID_FROM..RECORDING_VALID_UNTIL).contains(&now);
     r.yes(
         "the recording is inside its certificate's validity window",
         inside,
@@ -685,7 +683,7 @@ fn application_checks(r: &mut Report) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    if now < RECORDING_VALID_FROM || now >= RECORDING_VALID_UNTIL {
+    if !(RECORDING_VALID_FROM..RECORDING_VALID_UNTIL).contains(&now) {
         return; // flight_checks already said the recording expired, and said why
     }
     let session = match tls::verify_flight(&flight, "example.com", now) {

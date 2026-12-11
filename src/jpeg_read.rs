@@ -343,7 +343,7 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
         return err("jpeg: missing SOI");
     }
     if let Some((w, h)) = dimensions(data) {
-        crate::util::check_pixels("jpeg", w, h).or_else(|m| err(m))?;
+        crate::util::check_pixels("jpeg", w, h).or_else(err)?;
     }
     let mut pos = 2usize;
     let mut qt = [[0u16; 64]; 4];
@@ -447,7 +447,7 @@ pub fn decode(data: &[u8]) -> Res<Pix> {
                     }
                 }
             }
-            0xc0 | 0xc1 | 0xc2 => {
+            0xc0..=0xc2 => {
                 progressive = marker == 0xc2;
                 
                 if end < body + 6 {

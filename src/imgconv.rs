@@ -429,10 +429,10 @@ pub fn write_pix_meta(
             Ok(data)
         }
         other => {
-            return Err(format!(
+            Err(format!(
                 "{}: .{} is not a format this tool writes; it writes png, jpg, webp, tif, bmp and gif",
                 output, other
-            ));
+            ))
         }
     }
     })();

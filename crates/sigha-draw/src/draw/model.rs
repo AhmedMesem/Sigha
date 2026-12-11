@@ -376,6 +376,7 @@ impl Geometry {
 /// `ByBlock` and `Default` together would draw every door and window in every
 /// block at the same floor and no table could say why.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Default)]
 pub enum LineWeight {
     /// The file stated this width, in millimetres.
     Stated(f32),
@@ -384,14 +385,10 @@ pub enum LineWeight {
     /// 370 = -2: take the weight of the block that placed this entity.
     ByBlock,
     /// 370 = -3, or no 370 at all: the file stated no weight.
+    #[default]
     Default,
 }
 
-impl Default for LineWeight {
-    fn default() -> Self {
-        LineWeight::Default
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entity {

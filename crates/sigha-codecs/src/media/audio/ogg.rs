@@ -114,6 +114,6 @@ pub fn logical(d: &[u8]) -> Result<Vec<Logical>> {
     Ok(streams)
 }
 
-pub fn first_stream<'a>(streams: &'a [Logical], f: impl Fn(&[u8]) -> bool) -> Option<&'a Logical> {
+pub fn first_stream(streams: &[Logical], f: impl Fn(&[u8]) -> bool) -> Option<&Logical> {
     streams.iter().find(|s| s.packets.first().map(|p| f(&p.data)).unwrap_or(false))
 }

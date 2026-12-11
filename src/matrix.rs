@@ -732,7 +732,7 @@ mod tests {
         for t in TARGET_EXTS {
             if kind_of(t) == "mesh" {
                 assert!(
-                    MESH_WRITES.contains(&t),
+                    MESH_WRITES.contains(t),
                     "{t} is a mesh target with no writer"
                 );
             }

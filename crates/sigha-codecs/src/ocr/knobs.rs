@@ -150,6 +150,18 @@ pub fn check_with(debug: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub fn announcement() -> Option<String> {
+    let act = active();
+    if act.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = act.iter().map(|(n, v)| format!("{n}={v}")).collect();
+    Some(format!(
+        "sigha-ocr: {} set - numbers from this run are this run's, not the default path's",
+        list.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,16 +190,4 @@ mod tests {
         assert_eq!(verdict("RUTRIX_PROFILE", true), Verdict::Allowed);
         assert_eq!(verdict("RUTRIX_TOP", true), Verdict::Allowed);
     }
-}
-
-pub fn announcement() -> Option<String> {
-    let act = active();
-    if act.is_empty() {
-        return None;
-    }
-    let list: Vec<String> = act.iter().map(|(n, v)| format!("{n}={v}")).collect();
-    Some(format!(
-        "sigha-ocr: {} set - numbers from this run are this run's, not the default path's",
-        list.join(", ")
-    ))
 }

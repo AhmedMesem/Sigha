@@ -55,8 +55,8 @@ impl Frame {
             width,
             height,
             y: Plane::new(width, height),
-            u: Plane::new((width + 1) / 2, (height + 1) / 2),
-            v: Plane::new((width + 1) / 2, (height + 1) / 2),
+            u: Plane::new(width.div_ceil(2), height.div_ceil(2)),
+            v: Plane::new(width.div_ceil(2), height.div_ceil(2)),
             poc: 0,
             decode_index: 0,
             is_idr: false,
@@ -79,8 +79,8 @@ impl Frame {
         for y in 0..height {
             out.y.data[y * width..(y + 1) * width].copy_from_slice(&self.y.data[y * self.width..y * self.width + width]);
         }
-        let cw = (width + 1) / 2;
-        let ch = (height + 1) / 2;
+        let cw = width.div_ceil(2);
+        let ch = height.div_ceil(2);
         for y in 0..ch {
             out.u.data[y * cw..(y + 1) * cw].copy_from_slice(&self.u.data[y * self.u.width..y * self.u.width + cw]);
             out.v.data[y * cw..(y + 1) * cw].copy_from_slice(&self.v.data[y * self.v.width..y * self.v.width + cw]);

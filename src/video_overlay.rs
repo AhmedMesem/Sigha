@@ -128,7 +128,7 @@ pub fn texture_from_frame(frame: &Decoded, matrix: Matrix, range: Range, sampler
     let (stride_y, stride_c) = visible.strides();
     let mut rgb = vec![0u8; w * h * 3];
     color::yuv420p_to_rgb24(&visible.y, &visible.u, &visible.v, w, h, stride_y, stride_c, matrix, range, &mut rgb);
-    let texels: Vec<[u8; 3]> = rgb.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let texels: Vec<[u8; 3]> = rgb.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
     Texture::new(w, h, texels, sampler)
 }
 

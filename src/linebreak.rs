@@ -83,7 +83,7 @@ const ALL: [Class; 49] = [
     Class::SG, Class::SP, Class::SY, Class::VF, Class::VI, Class::WJ, Class::XX, Class::ZW, Class::ZWJ,
 ];
 
-const RANGES: [(u32, u32, u8); 3685] = [
+static RANGES: [(u32, u32, u8); 3685] = [
     (0x0000, 0x0008, 12),
     (0x0009, 0x0009, 6),
     (0x000A, 0x000A, 30),
@@ -4435,14 +4435,9 @@ impl Ctx<'_> {
                     return true;
                 }
         
-        if self.ak_as_or_circle(li)
+        self.ak_as_or_circle(li)
             && self.ak_as_or_circle(i)
-            && i + 1 < self.n()
-            && self.cls[i + 1] == Class::VF
-        {
-            return true;
-        }
-        false
+            && i + 1 < self.n() && self.cls[i + 1] == Class::VF
     }
 
     fn decide(&self, i: usize) -> Decision {

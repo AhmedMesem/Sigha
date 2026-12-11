@@ -180,7 +180,7 @@ mod tests {
         let pad = bytes - head.len() - tail.len();
         let mut out = Vec::with_capacity(bytes + 1);
         out.extend_from_slice(head.as_bytes());
-        out.extend(std::iter::repeat(b'a').take(pad));
+        out.extend(std::iter::repeat_n(b'a', pad));
         out.extend_from_slice(tail.as_bytes());
         assert_eq!(out.len(), bytes);
         out

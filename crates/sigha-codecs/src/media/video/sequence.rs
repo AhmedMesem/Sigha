@@ -228,9 +228,8 @@ impl VideoSource {
                 VopType::I => {}
                 VopType::P if i > 0 => {}
                 VopType::P => {
-                    return Err(OpenError::NotOurs(format!(
-                        "frame 1 is a P VOP and there is no picture before it to predict from, so \
-                         this stream does not start at a key frame")))
+                    return Err(OpenError::NotOurs("frame 1 is a P VOP and there is no picture before it to predict from, so \
+                         this stream does not start at a key frame".to_string()))
                 }
                 VopType::B => {
                     return Err(OpenError::NotOurs(format!(

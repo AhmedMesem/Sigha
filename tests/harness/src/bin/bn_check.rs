@@ -228,7 +228,7 @@ fn main() {
     }
     r.ok(
         "a signature one byte short is refused",
-        wy.recover(&hex(first.sig).get(1..).unwrap_or_default()).is_err(),
+        wy.recover(hex(first.sig).get(1..).unwrap_or_default()).is_err(),
     );
     r.ok("a signature that is not reduced is refused", wy.recover(&all_ones).is_err());
 

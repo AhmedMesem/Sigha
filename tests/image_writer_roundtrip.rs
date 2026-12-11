@@ -318,7 +318,7 @@ fn gif_palette(bytes: &[u8]) -> Option<Vec<[u8; 3]>> {
     }
     let entries = 2usize << (bytes[10] & 0x07);
     let table = bytes.get(13..13 + 3 * entries)?;
-    Some(table.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect())
+    Some(table.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect())
 }
 
 #[test]

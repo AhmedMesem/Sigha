@@ -470,7 +470,7 @@ fn account_inner(drawing: &Drawing, report: &Report, face: Option<&'static str>)
         }
     }
     let mut unreached_by_kind: Vec<(&'static str, usize)> = unreached_by_kind.into_iter().collect();
-    unreached_by_kind.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    unreached_by_kind.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     unreached.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
     // What the reader counted and did not keep: it saw these records in the file.

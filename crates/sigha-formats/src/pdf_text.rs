@@ -2203,7 +2203,7 @@ pub fn space_between(prev_end: f32, prev_blank: bool, c: &crate::pdf_runs::Run) 
     space_gap(f64::from(prev_end), prev_blank, c.blank_before, f64::from(c.x), f64::from(c.size))
 }
 
-fn split_blocks<'r>(runs: Vec<&'r Run>, depth: u32) -> Vec<Vec<&'r Run>> {
+fn split_blocks(runs: Vec<&Run>, depth: u32) -> Vec<Vec<&Run>> {
     if depth > 6 || runs.len() < 16 {
         return vec![runs];
     }

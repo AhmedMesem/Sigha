@@ -228,3 +228,9 @@ impl Browser {
             .unwrap_or(self.field.len())
     }
 }
+
+impl Default for Browser {
+    fn default() -> Self {
+        Self::new()
+    }
+}

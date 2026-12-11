@@ -258,7 +258,7 @@ fn main() {
     // X.690 §8.1.3: the short form carries 0 to 127, the long form everything
     // above it, and the first byte of the long form says how many bytes follow.
     let mut short = vec![0x04, 0x7f];
-    short.extend(std::iter::repeat(0x41).take(127));
+    short.extend(std::iter::repeat_n(0x41, 127));
     match der::single(&short) {
         Ok(t) => {
             r.eq("the short form carries 127 bytes", t.body.len(), 127);
@@ -268,7 +268,7 @@ fn main() {
     }
 
     let mut l128 = vec![0x04, 0x81, 0x80];
-    l128.extend(std::iter::repeat(0x41).take(128));
+    l128.extend(std::iter::repeat_n(0x41, 128));
     match der::single(&l128) {
         Ok(t) => {
             r.eq("the long form starts at 128, in one byte", t.body.len(), 128);
@@ -278,7 +278,7 @@ fn main() {
     }
 
     let mut l256 = vec![0x04, 0x82, 0x01, 0x00];
-    l256.extend(std::iter::repeat(0x41).take(256));
+    l256.extend(std::iter::repeat_n(0x41, 256));
     match der::single(&l256) {
         Ok(t) => {
             r.eq("two length bytes carry 256", t.body.len(), 256);
@@ -288,7 +288,7 @@ fn main() {
     }
 
     let mut l65536 = vec![0x04, 0x83, 0x01, 0x00, 0x00];
-    l65536.extend(std::iter::repeat(0x41).take(65536));
+    l65536.extend(std::iter::repeat_n(0x41, 65536));
     match der::single(&l65536) {
         Ok(t) => {
             r.eq("three length bytes carry 65536, with zero bytes inside the count", t.body.len(), 65536);
@@ -315,7 +315,7 @@ fn main() {
     // a length that says 256. A reader that took the ten would be reporting an
     // object the length does not describe.
     let mut over = vec![0x04, 0x82, 0x01, 0x00];
-    over.extend(std::iter::repeat(0x41).take(10));
+    over.extend(std::iter::repeat_n(0x41, 10));
     r.refuses("a length past the end of the buffer is refused", der::single(&over), &|e| {
         matches!(e, Error::Truncated { at: 4, wanted: 256, left: 10 })
     });
@@ -347,7 +347,7 @@ fn main() {
     r.refuses("indefinite length is refused", der::single(&hex("30800201050000")), &is_length);
 
     let mut long_short = vec![0x04, 0x81, 0x7f];
-    long_short.extend(std::iter::repeat(0x41).take(127));
+    long_short.extend(std::iter::repeat_n(0x41, 127));
     r.refuses(
         "a length in the long form that the short form carries is refused",
         der::single(&long_short),
@@ -355,7 +355,7 @@ fn main() {
     );
 
     let mut lead_zero = vec![0x04, 0x82, 0x00, 0x80];
-    lead_zero.extend(std::iter::repeat(0x41).take(128));
+    lead_zero.extend(std::iter::repeat_n(0x41, 128));
     r.refuses("a length with a leading zero byte is refused", der::single(&lead_zero), &is_length);
     r.refuses(
         "a length written in more than four bytes is refused",

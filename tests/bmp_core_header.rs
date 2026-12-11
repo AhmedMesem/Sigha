@@ -15,7 +15,7 @@ fn colour(x: u32, y: u32) -> [u8; 3] {
 }
 
 fn core_header_bmp() -> Vec<u8> {
-    let row = ((W * 3 + 3) / 4) * 4;
+    let row = (W * 3).div_ceil(4) * 4;
     let data_at = 14 + 12;
     let mut out: Vec<u8> = Vec::new();
     out.extend_from_slice(b"BM");

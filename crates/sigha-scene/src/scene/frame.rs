@@ -72,7 +72,7 @@ impl Frame {
         self.rgb.fill(0);
         self.depth.fill(f64::INFINITY);
         let clear = self.clear;
-        for px in self.rgb.chunks_exact_mut(3) {
+        for px in self.rgb.as_chunks_mut::<3>().0 {
             px.copy_from_slice(&clear);
         }
     }

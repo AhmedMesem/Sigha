@@ -298,7 +298,7 @@ fn furniture_lines(pkg: &mut Package<'_>, rels: &Rels) -> Result<(u32, u32), opc
     let mut seen: Vec<String> = Vec::new();
     for (i, kind) in ["header", "footer"].into_iter().enumerate() {
         for rel in rels.all(kind) {
-            if seen.iter().any(|t| *t == rel.target) {
+            if seen.contains(&rel.target) {
                 continue;
             }
             seen.push(rel.target.clone());

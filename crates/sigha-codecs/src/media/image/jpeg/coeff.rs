@@ -262,7 +262,7 @@ pub fn write(j: &Jpeg, out: &mut Vec<u8>) -> Result<()> {
                 }
                 segment(out, 0xC4, &body);
             }
-            0xC0 | 0xC1 | 0xC2 => {
+            0xC0..=0xC2 => {
                 if m != j.frame.marker() {
                     return err("jpeg: frame marker does not match the frame type");
                 }
@@ -342,8 +342,8 @@ fn scan_data(j: &Jpeg, s: &Scan, defined: usize, out: &mut Vec<u8>) -> Result<()
     // blocks, a single-component scan walks its own block grid one block at a
     // time (T.81 A.2.3).
     let (mcus_x, mcus_y) = if interleaved {
-        let mx = (j.width as usize + 8 * hmax as usize - 1) / (8 * hmax as usize);
-        let my = (j.height as usize + 8 * vmax as usize - 1) / (8 * vmax as usize);
+        let mx = (j.width as usize).div_ceil(8 * hmax as usize);
+        let my = (j.height as usize).div_ceil(8 * vmax as usize);
         (mx, my)
     } else {
         let c = component(j, s.components[0].id)?;

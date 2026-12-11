@@ -520,7 +520,7 @@ impl Vk {
             return Err("texture update outside the texture".into());
         }
         let pad = (4 - self.def.arena.len() % 4) % 4; 
-        self.def.arena.extend(std::iter::repeat(0u8).take(pad));
+        self.def.arena.extend(std::iter::repeat_n(0u8, pad));
         let offset = self.def.arena.len() as u64;
         self.def.arena.extend_from_slice(data);
         self.def.uploads.push(Upload { image: tex.image, x, y, w, h, offset });
@@ -988,10 +988,10 @@ pub mod fail {
     use std::cell::Cell;
 
     thread_local! {
-        static AT: Cell<Option<usize>> = Cell::new(None);
-        static SEEN: Cell<usize> = Cell::new(0);
-        static IMAGE_AT: Cell<Option<usize>> = Cell::new(None);
-        static IMAGE_SEEN: Cell<usize> = Cell::new(0);
+        static AT: Cell<Option<usize>> = const { Cell::new(None) };
+        static SEEN: Cell<usize> = const { Cell::new(0) };
+        static IMAGE_AT: Cell<Option<usize>> = const { Cell::new(None) };
+        static IMAGE_SEEN: Cell<usize> = const { Cell::new(0) };
     }
 
     /// Make the `at`th descriptor set allocation after this call fail, counting

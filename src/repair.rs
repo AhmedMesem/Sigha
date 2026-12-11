@@ -460,7 +460,7 @@ fn repair_text(path: &Path, dest: &Path) -> Result<Repaired, Miss> {
     }
     let (text, what, sentence) = decode_text(&bytes).needed()?;
     let target = write_into(dest, path, ".repaired", text.as_bytes()).map_err(|reason| Miss::NotWritten {
-        what: what.clone(),
+        what,
         folder: dest.to_path_buf(),
         reason,
     })?;
@@ -669,7 +669,7 @@ mod tests {
             .find(|b| ('\u{0621}'..='\u{064A}').contains(&CP1256[(b - 0x80) as usize]))
             .expect("the table must map some byte to an Arabic letter");
         let mut bytes = vec![b'a'; 960];
-        bytes.extend(std::iter::repeat(arabic).take(40));
+        bytes.extend(std::iter::repeat_n(arabic, 40));
         let (text, what, sentence) =
             decode_text(&bytes).expect("a mostly Arabic tail is read as that guess");
         assert_eq!(text.chars().count(), 1000, "one byte decodes to one character here");

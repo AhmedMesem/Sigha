@@ -202,7 +202,7 @@ impl<'a> Cabac<'a> {
     }
 
     fn bit(&mut self) -> Result<u32> {
-        Ok(self.rbsp.u(1)?)
+        self.rbsp.u(1)
     }
 
     fn renormalise(&mut self) -> Result<()> {
