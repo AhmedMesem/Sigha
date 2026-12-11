@@ -57,5 +57,5 @@ src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: 
 src/svg.rs	gap: no provenance recorded for this format's fixtures	on-path: src/svg_draw.rs:2
 src/tiff_read.rs	gap: our writer writes deflate only; the LZW branch has no fixture at all	on-path: src/imgconv.rs:32
 src/webp/lossless.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/lossy.rs:1510
-src/webp/lossy.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/mod.rs:56
+src/webp/lossy.rs	foreign: fixtures/webp/lossy-photo.webp	on-path: src/webp/mod.rs:56
 src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1721

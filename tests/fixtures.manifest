@@ -1,0 +1,20 @@
+# Fixtures this tree did not write, with the bytes they have and where they came
+# from. One row per file, tab separated:
+#
+#   path <TAB> sha256 <TAB> source
+#
+# `fixtures/SHA256SUMS` records the bytes of every fixture, written here or not,
+# and `tests/fixtures_are_what_was_committed.rs` checks that record. This one
+# records where the bytes came from, which a hash cannot say: a hash proves a
+# file is the one that was committed and says nothing about who made it or with
+# what. The two records are checked against each other, so a fixture cannot be
+# re-hashed in one and left stale in the other.
+#
+# Every file in `fixtures/webp/` has a row here except `SOURCES`, which is the
+# prose beside them, and `tests/webp_lossy_vp8.rs` checks both directions: a row
+# naming a file that is not there, and a file with no row.
+#
+# What does not fit a column - the publisher, the encoder and its version, the
+# command, or the sentence saying the file is ready-made and no command made it -
+# is in the directory's `SOURCES`, the way `fixtures/foreign/SOURCES` holds it.
+fixtures/webp/lossy-photo.webp	4a5afeaff8483923da964bc7896f02d0283e8bff99b5b8f82a31ae3214dab1d0	https://www.gstatic.com/webp/gallery/1.webp

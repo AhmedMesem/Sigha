@@ -1,0 +1,34 @@
+Fixtures in this directory: webp files this tree did not write.
+
+The lossy reader in `src/webp/lossy.rs` had no file from another encoder to read
+until this one. Everything else the tree decodes it also encoded:
+`fixtures/foreign/photo.webp` is VP8L, and the only webp `tests/decoder_sweep.rs`
+feeds the reader is `webp::encode_lossless`'s own output.
+
+lossy-photo.webp
+----------------
+One still picture, 550 by 368, a single `VP8 ` chunk and no `ALPH`, so the
+bitstream is one keyframe and nothing else. Published ready-made, not produced
+here and not produced by any command in this tree:
+
+    https://www.gstatic.com/webp/gallery/1.webp
+    fetched 2026-12-11
+    sha256 4a5afeaff8483923da964bc7896f02d0283e8bff99b5b8f82a31ae3214dab1d0
+
+The publisher ships it as a reference sample and the file names no encoder: it
+carries no `EXIF`, `XMP` or `ICCP` chunk, so there is nothing in the bytes that
+claims who wrote it. The honest record is therefore that it is ready-made - no
+command in this tree made it, and no encoder or version is claimed for it here.
+What it is, is checked in the file itself: `RIFF`/`WEBP`, one `VP8 ` chunk of
+30,300 bytes, a frame tag of `d2 be 01` (keyframe, version 1, shown, first
+partition 3,574 bytes), the keyframe start code `9d 01 2a`, 550 by 368, and no
+alpha chunk.
+
+What the pinned picture was checked against
+-------------------------------------------
+The sha256 in `tests/webp_lossy_vp8.rs` is the whole 809,600 byte RGBA picture,
+and it was not taken from this tree's own reading on trust: the same file decoded
+to RGBA by an independent decoder - libwebp 1.6.0 through Pillow 12.3.0, on
+2026-12-11 - gives the same sha256, e974d8951a49a7eee85d935181d6487298464b4bf573203dc241e66bb1c54cc4.
+The two readings agree byte for byte, so the constant is the producer's picture
+and not ours.
