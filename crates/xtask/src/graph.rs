@@ -1,28 +1,1595 @@
-//! `cargo xtask callers NAME`: who calls this, and what a change to it touches.
+//! `cargo xtask graph`: what depends on what, at two levels.
 //!
-//! `find` answers "where is it". This answers "who calls it", which needs the
-//! call sites resolved rather than the name matched: a `use` at the top of a
-//! file plus the local name at the call is enough to say which `render` this is.
-//! When it is not enough the answer says so and gives the number of candidates
-//! instead of picking one, because a silently short closure is worse than a slow
-//! one.
+//! An edge here is a dependency, not a mention of a name. The crate level comes
+//! from `cargo metadata`, which resolves it; the module level comes from the
+//! `mod` and `use` lines in the tree, resolved to a file that exists.
 //!
-//! One scan builds the whole index - every item, private ones included, every
-//! reference inside a function or item body, and the module each one lives in -
-//! and the query is then a walk over that graph in memory. The scan costs what
-//! the map costs; the query costs the size of the answer rather than the size of
-//! the tree, which is what makes the transitive question usable at a million
-//! lines. Nothing is cached on disk: a fresh scan is cheaper than invalidation.
-//!
-//! What it cannot follow is printed with every answer, because a green answer is
-//! not proof: a call a macro writes, a call through a generic parameter or a
-//! trait object, and anything outside a function or an item body.
+//! What this graph cannot see is written into the generated document, not into a
+//! README somewhere else: a module a macro generates, a `#[path]` that points
+//! outside the crate, code behind a `cfg` this run did not enable, a glob import,
+//! and dispatch through a trait object. Every one of them makes the graph
+//! smaller than the truth, and a reader who is not told will read it as complete.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::map::{self, out, Sources, Tree};
+
+pub fn graph_run(args: &[String]) -> i32 {
+    let root = crate::map::root_of(args);
+    let write = args.iter().any(|a| a == "--write");
+    let check = args.iter().any(|a| a == "--check");
+    let png = args.iter().any(|a| a == "--png");
+    let dependents = args
+        .iter()
+        .position(|a| a == "--dependents")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+
+    let graph = match build(&root) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("xtask graph: {e}");
+            return 2;
+        }
+    };
+
+    let ra = args.iter().any(|a| a == "--via-rust-analyzer");
+    let symbol = args
+        .iter()
+        .position(|a| a == "--symbol")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    if let Some(what) = dependents {
+        if ra {
+            let path = root.join(&what);
+            let path = if path.is_file() { path } else { graph.root_path(&what) };
+            return via_rust_analyzer(&root, &path, symbol.as_deref());
+        }
+        return print_dependents(&graph, &what);
+    }
+    if write {
+        return write_all(&root, &graph, png);
+    }
+    if check {
+        return check_all(&root, &graph);
+    }
+    println!("{}", summary(&graph));
+    0
+}
+
+// --------------------------------------------------------------------- model
+
+/// How sure the graph is of one edge.
+///
+/// `Extracted` is read off an explicit `use` or `mod` line. `Inferred` is a
+/// path the rule completed: a short path naming a sibling module, or a path
+/// that starts with another crate's name. `Ambiguous` is a short path that
+/// matched a module at more than one scope, where the choice was a guess.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Confidence {
+    Extracted,
+    Inferred,
+    Ambiguous,
+}
+
+impl Confidence {
+    fn as_str(self) -> &'static str {
+        match self {
+            Confidence::Extracted => "EXTRACTED",
+            Confidence::Inferred => "INFERRED",
+            Confidence::Ambiguous => "AMBIGUOUS",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Kind {
+    Normal,
+    Build,
+    Dev,
+}
+
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Kind::Normal => "normal",
+            Kind::Build => "build",
+            Kind::Dev => "dev",
+        }
+    }
+}
+
+pub struct Graph {
+    /// Workspace package names, sorted.
+    pub crates: Vec<String>,
+    /// (from, to, kind), sorted, workspace members only.
+    pub crate_edges: Vec<(String, String, Kind)>,
+    /// `crate::a::b` module paths per crate.
+    pub modules: BTreeMap<String, BTreeSet<String>>,
+    /// The file a module lives in, and the crate it belongs to, so
+    /// `--dependents` can be given a path. Keyed by file because module paths
+    /// repeat across crates: every crate has a `crate` module.
+    pub file_owner: BTreeMap<PathBuf, (String, String)>,
+    /// (from module path, to module path), within one crate: both the `mod`
+    /// declarations and the `use` paths.
+    pub module_edges: BTreeSet<(String, String)>,
+    /// Path expressions written in the code itself (`crate::a::f(..)`,
+    /// `super::b::g(..)`), which are dependencies with no `use` line behind
+    /// them. A separate kind: mixing them into `use` edges hides which line in
+    /// the file a reader should go and look at.
+    pub path_edges: BTreeSet<(String, String)>,
+    /// Modules whose file has a glob import. A glob brings names in with no edge
+    /// written, so every count that passes through one is a lower bound.
+    pub glob_modules: BTreeSet<String>,
+    /// How many glob imports each of those modules has.
+    pub glob_counts: BTreeMap<String, usize>,
+    /// How sure each module edge is, by (from, to).
+    pub confidence: BTreeMap<(String, String), Confidence>,
+    /// Path expressions that named a local module and did not resolve.
+    pub unresolved_paths: Vec<(String, String, String)>,
+    /// The `use` edges alone. A `mod` line makes a module hold another, which
+    /// makes every sibling of a child look like its dependent; a `use` line is
+    /// one module naming another, which is what "what breaks if I change this"
+    /// asks about.
+    pub use_edges: BTreeSet<(String, String)>,
+    /// `use` lines that named a local path and did not resolve to a module.
+    pub unresolved: Vec<(String, String, String)>,
+    /// Glob imports, counted because the graph cannot follow them.
+    pub globs: usize,
+    /// Items the module scan could not place, by reason.
+    pub blind: BTreeMap<&'static str, usize>,
+}
+
+/// One crate's modules: its name, every module path under it, and the
+/// (module path, file) pairs the walk found.
+type CrateModules = (String, BTreeSet<String>, Vec<(String, PathBuf)>);
+
+fn metadata(root: &Path) -> Result<crate::json::Json, String> {
+    let out = std::process::Command::new("cargo")
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("cargo metadata: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "cargo metadata exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("")
+        ));
+    }
+    crate::json::parse(&String::from_utf8_lossy(&out.stdout))
+}
+
+pub fn build(root: &Path) -> Result<Graph, String> {
+    let meta = metadata(root)?;
+    let packages = meta.get("packages").and_then(|p| p.as_arr()).unwrap_or(&[]);
+    let mut crates: Vec<String> = Vec::new();
+    let mut dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for p in packages {
+        let Some(name) = p.get("name").and_then(|n| n.as_str()) else { continue };
+        let Some(dir) = p.get("manifest_path").and_then(|m| m.as_str()) else { continue };
+        crates.push(name.to_string());
+        dirs.insert(name.to_string(), PathBuf::from(dir).parent().unwrap_or(Path::new(".")).to_path_buf());
+    }
+    crates.sort();
+    crates.dedup();
+
+    let mut crate_edges: Vec<(String, String, Kind)> = Vec::new();
+    for p in packages {
+        let Some(from) = p.get("name").and_then(|n| n.as_str()) else { continue };
+        for d in p.get("dependencies").and_then(|d| d.as_arr()).unwrap_or(&[]) {
+            let Some(to) = d.get("name").and_then(|n| n.as_str()) else { continue };
+            if !crates.iter().any(|c| c == to) {
+                continue;
+            }
+            let kind = match d.get("kind").and_then(|k| k.as_str()) {
+                Some("build") => Kind::Build,
+                Some("dev") => Kind::Dev,
+                _ => Kind::Normal,
+            };
+            crate_edges.push((from.to_string(), to.to_string(), kind));
+        }
+    }
+    crate_edges.sort();
+    crate_edges.dedup();
+
+    let mut modules: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut file_owner: BTreeMap<PathBuf, (String, String)> = BTreeMap::new();
+    let mut module_edges: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut use_edges: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut path_edges: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut glob_modules: BTreeSet<String> = BTreeSet::new();
+    let mut glob_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unresolved_paths: Vec<(String, String, String)> = Vec::new();
+    let mut confidence: BTreeMap<(String, String), Confidence> = BTreeMap::new();
+    let mut unresolved: Vec<(String, String, String)> = Vec::new();
+    let mut globs = 0usize;
+    let mut blind: BTreeMap<&'static str, usize> = BTreeMap::new();
+
+    // Pass one: the modules of every crate, so that a path naming another
+    // crate can be resolved into that crate's modules in pass two.
+    //
+    // One crate's name, its module paths, and the (module, file) pairs it was
+    // found in. A named tuple rather than three locals per crate, because the
+    // two passes are separated by the whole tree and the three travel together.
+    let mut per_crate: Vec<CrateModules> = Vec::new();
+    for krate in &crates {
+        let Some(dir) = dirs.get(krate) else { continue };
+        let mut found: BTreeSet<String> = BTreeSet::new();
+        let mut files: Vec<(String, PathBuf)> = Vec::new();
+        let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+        // A `mod` line is a real dependency: the module that declares another
+        // holds it, and the compiler will not build one without the other.
+        let mut declared: BTreeSet<(String, String)> = BTreeSet::new();
+        for root_file in crate_roots(dir) {
+            collect_modules(&root_file, "crate", &mut found, &mut files, &mut blind, &mut seen, &mut declared);
+        }
+        for (parent, child) in &declared {
+            let edge = (format!("{krate}::{parent}"), format!("{krate}::{child}"));
+            module_edges.insert(edge.clone());
+            confidence.insert(edge, Confidence::Extracted);
+        }
+        modules.insert(krate.clone(), found.clone());
+        for (m, f) in &files {
+            file_owner.insert(f.clone(), (krate.clone(), m.clone()));
+        }
+        per_crate.push((krate.clone(), found, files));
+    }
+    let all_modules = modules.clone();
+
+    // Pass two: the edges, now that every crate's modules are known.
+    for (krate, found, files) in &per_crate {
+        let crates_here = crates.clone();
+        // Every module path is written with its crate in front, because a path
+        // can name a module of another crate and one key space is easier to
+        // answer questions in than two.
+        let q = |m: &str| format!("{krate}::{m}");
+        for (module_path, file) in files {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            let masked_file = mask(&text);
+            for line in masked_file.lines() {
+                let line = line.trim();
+                let is_use = line.starts_with("use ") || line.starts_with("pub use ");
+                if !is_use {
+                    for path in path_expressions(line) {
+                        match resolve_path(module_path, &path, found, &crates_here, &all_modules, krate) {
+                            Resolution::Module(to, c) => {
+                                if &to != module_path {
+                                    module_edges.insert((q(module_path), to.clone()));
+                                    path_edges.insert((q(module_path), to.clone()));
+                                    confidence.entry((q(module_path), to)).or_insert(c);
+                                }
+                            }
+                            Resolution::External => {}
+                            Resolution::Unresolved => unresolved_paths.push((
+                                krate.clone(),
+                                module_path.clone(),
+                                path.clone(),
+                            )),
+                        }
+                    }
+                    continue;
+                }
+                for path in use_paths(line) {
+                    if path.contains('*') {
+                        globs += 1;
+                        glob_modules.insert(module_path.clone());
+                        *glob_counts.entry(module_path.clone()).or_default() += 1;
+                        continue;
+                    }
+                    match resolve_path(module_path, &path, found, &crates_here, &all_modules, krate) {
+                        Resolution::Module(to, c) => {
+                            if &to != module_path {
+                                module_edges.insert((q(module_path), to.clone()));
+                                use_edges.insert((q(module_path), to.clone()));
+                                confidence.entry((q(module_path), to)).or_insert(c);
+                            }
+                        }
+                        Resolution::External => {}
+                        Resolution::Unresolved => {
+                            unresolved.push((krate.clone(), module_path.clone(), path.clone()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    unresolved.sort();
+    unresolved.dedup();
+    unresolved_paths.sort();
+    unresolved_paths.dedup();
+
+    Ok(Graph {
+        crates,
+        crate_edges,
+        modules,
+        file_owner,
+        module_edges,
+        confidence,
+        use_edges,
+        path_edges,
+        glob_modules,
+        glob_counts,
+        unresolved_paths,
+        unresolved,
+        globs,
+        blind,
+    })
+}
+
+fn crate_roots(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for rel in ["src/lib.rs", "src/main.rs"] {
+        let p = dir.join(rel);
+        if p.is_file() {
+            out.push(p);
+        }
+    }
+    // Tests and examples are their own crate roots and they consume the crate:
+    // a reference from `tests/harness/src/bin/*.rs` is a dependency the graph
+    // did not see at all until it read them.
+    for top in ["tests", "examples"] {
+        let d = dir.join(top);
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let mut extra: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().map(|x| x == "rs").unwrap_or(false))
+            .collect();
+        extra.sort();
+        out.extend(extra);
+    }
+    let bins = dir.join("src/bin");
+    if let Ok(rd) = std::fs::read_dir(&bins) {
+        let mut extra: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().map(|x| x == "rs").unwrap_or(false))
+            .collect();
+        extra.sort();
+        out.extend(extra);
+    }
+    out
+}
+
+/// Follow `mod` declarations from one file, recording every module path and the
+/// file that holds it. An inline `mod x { .. }` is a module path with the same
+/// file; a `mod x;` resolves to `x.rs` or `x/mod.rs`, or to the target of a
+/// `#[path = "..."]` attribute on the line above it.
+fn collect_modules(
+    file: &Path,
+    prefix: &str,
+    found: &mut BTreeSet<String>,
+    files: &mut Vec<(String, PathBuf)>,
+    blind: &mut BTreeMap<&'static str, usize>,
+    seen: &mut BTreeSet<PathBuf>,
+    edges: &mut BTreeSet<(String, String)>,
+) {
+    // A `mod` line that points back at a file already read is a cycle in the
+    // declarations (two `#[path]` attributes onto one file, or a module that
+    // declares its own parent). Following it again is an infinite walk.
+    if !seen.insert(file.to_path_buf()) {
+        return;
+    }
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(_) => {
+            *blind.entry("a declared file that could not be read").or_default() += 1;
+            return;
+        }
+    };
+    found.insert(prefix.to_string());
+    // By file, not by module path: every bin, test and example of a crate is its
+    // own root and they all start at `crate`, so keying on the path kept one of
+    // them and dropped the rest from `file_owner`.
+    if !files.iter().any(|(_, f)| f == file) {
+        files.push((prefix.to_string(), file.to_path_buf()));
+    }
+    let masked = mask(&text);
+    let dir = file.parent().unwrap_or(Path::new("."));
+    let mut pending_path: Option<String> = None;
+    let mut depth_at_inline: Vec<(usize, String)> = Vec::new();
+    let mut depth = 0usize;
+    for raw in masked.lines() {
+        let line = raw.trim();
+        if line.starts_with("#[path")
+            && let Some(p) = line.split('"').nth(1)
+        {
+            pending_path = Some(p.to_string());
+        }
+        let mod_line = {
+            let mut l = line;
+            for vis in ["pub(crate) ", "pub(super) ", "pub(self) ", "pub ", "unsafe "] {
+                if let Some(rest) = l.strip_prefix(vis) {
+                    l = rest;
+                    break;
+                }
+            }
+            l.strip_prefix("mod ").map(|rest| rest.to_string())
+        };
+        if let Some(rest) = mod_line {
+            let rest = rest.as_str();
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if name.is_empty() {
+                continue;
+            }
+            let child = format!("{prefix}::{name}");
+            if rest.starts_with(&format!("{name};")) {
+                let target = match pending_path.take() {
+                    Some(p) => {
+                        *blind.entry("a `#[path]` module").or_default() += 1;
+                        dir.join(p)
+                    }
+                    None => {
+                        let a = dir.join(format!("{name}.rs"));
+                        if a.is_file() {
+                            a
+                        } else {
+                            dir.join(&name).join("mod.rs")
+                        }
+                    }
+                };
+                if target.is_file() {
+                    edges.insert((prefix.to_string(), child.clone()));
+                    collect_modules(&target, &child, found, files, blind, seen, edges);
+                } else {
+                    *blind.entry("a `mod` with no file behind it").or_default() += 1;
+                    found.insert(child);
+                }
+            } else {
+                edges.insert((prefix.to_string(), child.clone()));
+                found.insert(child.clone());
+                depth_at_inline.push((depth, child));
+            }
+        }
+        depth += raw.bytes().filter(|b| *b == b'{').count();
+        depth = depth.saturating_sub(raw.bytes().filter(|b| *b == b'}').count());
+        while let Some((d, _)) = depth_at_inline.last() {
+            if *d > depth {
+                depth_at_inline.pop();
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+/// A `mod`/`use` reader that keeps the line count stable and the braces honest,
+/// by blanking comments and string literals. Same rule as the rest of xtask: no
+/// Rust parser, and no claim to be one.
+fn mask(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    #[derive(PartialEq)]
+    enum S {
+        Code,
+        Line,
+        Block,
+        Str,
+    }
+    let mut state = S::Code;
+    while let Some(c) = chars.next() {
+        match state {
+            S::Code => {
+                if c == '/' && chars.peek() == Some(&'/') {
+                    state = S::Line;
+                    out.push(' ');
+                } else if c == '/' && chars.peek() == Some(&'*') {
+                    state = S::Block;
+                    out.push(' ');
+                } else if c == '"' {
+                    state = S::Str;
+                    out.push(' ');
+                } else {
+                    out.push(c);
+                }
+            }
+            S::Line => {
+                if c == '\n' {
+                    state = S::Code;
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+            }
+            S::Block => {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    state = S::Code;
+                    out.push_str("  ");
+                } else if c == '\n' {
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+            }
+            S::Str => {
+                if c == '\\' {
+                    chars.next();
+                    out.push_str("  ");
+                } else if c == '"' {
+                    state = S::Code;
+                    out.push(' ');
+                } else if c == '\n' {
+                    state = S::Code;
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The paths a `use` line names, one per item in a braced list.
+fn use_paths(line: &str) -> Vec<String> {
+    let mut body = line.trim();
+    for p in ["pub use ", "use "] {
+        if let Some(rest) = body.strip_prefix(p) {
+            body = rest;
+            break;
+        }
+    }
+    let body = body.trim().trim_end_matches(';').trim();
+    let mut out = Vec::new();
+    match (body.find('{'), body.rfind('}')) {
+        (Some(open), Some(close)) if close > open => {
+            let head = body[..open].trim_end_matches("::").trim();
+            for item in body[open + 1..close].split(',') {
+                let item = item.trim();
+                if item.is_empty() {
+                    continue;
+                }
+                if head.is_empty() {
+                    out.push(item.to_string());
+                } else {
+                    out.push(format!("{head}::{item}"));
+                }
+            }
+        }
+        _ => out.push(body.to_string()),
+    }
+    out.retain(|p| !p.is_empty());
+    out
+}
+
+pub enum Resolution {
+    Module(String, Confidence),
+    External,
+    Unresolved,
+}
+
+/// Resolve one `use` path from a module to a module path in the same crate.
+fn resolve_path(
+    from: &str,
+    path: &str,
+    modules: &BTreeSet<String>,
+    crates: &[String],
+    all: &BTreeMap<String, BTreeSet<String>>,
+    krate: &str,
+) -> Resolution {
+    let segs: Vec<&str> = path.split("::").map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    // An explicit prefix names its scope; anything the rule had to complete is
+    // a reading, not a transcription.
+    let mut confidence = Confidence::Extracted;
+    if segs.is_empty() {
+        return Resolution::External;
+    }
+    let mut base: Vec<String> = from.split("::").map(|s| s.to_string()).collect();
+    let mut rest: Vec<&str> = segs.clone();
+    match segs[0] {
+        "crate" => {
+            base = vec!["crate".to_string()];
+            rest = segs[1..].to_vec();
+        }
+        "self" => rest = segs[1..].to_vec(),
+        "super" => {
+            while rest.first() == Some(&"super") {
+                if base.len() > 1 {
+                    base.pop();
+                }
+                rest = rest[1..].to_vec();
+            }
+        }
+        first => {
+            let as_crate = first.replace('-', "_");
+            // A path that starts with another crate's name is a dependency on a
+            // module inside that crate: `sigha_formats::pdf::Obj` is the `pdf`
+            // module of sigha-formats. Stopping at the crate threw away the
+            // edge that says which module is used, which is the whole question.
+            if let Some(other) = crates.iter().find(|c| c.replace('-', "_") == as_crate) {
+                let Some(mods) = all.get(other) else { return Resolution::External };
+                let mut candidate: Vec<String> = vec!["crate".to_string()];
+                for seg in &segs[1..] {
+                    candidate.push((*seg).to_string());
+                }
+                while !candidate.is_empty() {
+                    let joined = candidate.join("::");
+                    if mods.contains(&joined) {
+                        return Resolution::Module(
+                            format!("{other}::{joined}"),
+                            Confidence::Inferred,
+                        );
+                    }
+                    candidate.pop();
+                }
+                // The crate is named but no module of it is: the crate edge is
+                // already in the crate graph, so this is not a lost edge.
+                return Resolution::External;
+            }
+            // A path whose first segment starts lowercase and is not a crate is
+            // a module named relative to this one. The language only allows
+            // that for a child of the current module, or from the crate root
+            // for a root module, but a call written `tables::x(..)` inside
+            // `crate::pdf` means `crate::pdf::tables`, and a call written
+            // `matrix::targets(..)` inside the crate root means `crate::matrix`.
+            // Try the current module, then each ancestor, then the crate root.
+            let starts_lower = first.chars().next().map(|c| c.is_ascii_lowercase()).unwrap_or(false);
+            if !starts_lower {
+                return Resolution::External;
+            }
+            // Every scope that could hold this name is a candidate. One is a
+            // rule; more than one is a guess and the edge says so.
+            let mut candidates: Vec<Vec<String>> = Vec::new();
+            let mut scope: Vec<String> = from.split("::").map(|s| s.to_string()).collect();
+            while !scope.is_empty() {
+                let mut candidate = scope.clone();
+                candidate.push(first.to_string());
+                if modules.contains(&candidate.join("::")) {
+                    candidates.push(scope.clone());
+                }
+                scope.pop();
+            }
+            match candidates.len() {
+                0 => return Resolution::External,
+                1 => {
+                    base = candidates.remove(0);
+                    confidence = Confidence::Inferred;
+                }
+                _ => {
+                    base = candidates.remove(0);
+                    confidence = Confidence::Ambiguous;
+                }
+            }
+        }
+    }
+    let mut candidate = base.clone();
+    for seg in &rest {
+        candidate.push((*seg).to_string());
+    }
+    // The longest prefix that is a module path wins: an item inside a module
+    // resolves to the module that holds it.
+    while candidate.len() >= base.len() {
+        let joined = candidate.join("::");
+        if modules.contains(&joined) {
+            return Resolution::Module(format!("{krate}::{joined}"), confidence);
+        }
+        if candidate.len() == 1 {
+            break;
+        }
+        candidate.pop();
+    }
+    if rest.is_empty() {
+        Resolution::Module(format!("{krate}::{}", base.join("::")), confidence)
+    } else {
+        Resolution::Unresolved
+    }
+}
+
+// ------------------------------------------------------------------ reports
+
+fn crate_cycle(g: &Graph) -> Option<Vec<String>> {
+    fn dfs(
+        node: &str,
+        edges: &BTreeMap<String, Vec<String>>,
+        state: &mut BTreeMap<String, u8>,
+        stack: &mut Vec<String>,
+    ) -> Option<Vec<String>> {
+        match state.get(node).copied().unwrap_or(0) {
+            1 => {
+                let mut cycle = stack.clone();
+                cycle.push(node.to_string());
+                return Some(cycle);
+            }
+            2 => return None,
+            _ => {}
+        }
+        state.insert(node.to_string(), 1);
+        stack.push(node.to_string());
+        if let Some(next) = edges.get(node) {
+            for n in next {
+                if let Some(c) = dfs(n, edges, state, stack) {
+                    return Some(c);
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node.to_string(), 2);
+        None
+    }
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (a, b, k) in &g.crate_edges {
+        if *k == Kind::Dev {
+            continue;
+        }
+        edges.entry(a.clone()).or_default().push(b.clone());
+    }
+    let mut state = BTreeMap::new();
+    for c in &g.crates {
+        if let Some(cycle) = dfs(c, &edges, &mut state, &mut Vec::new()) {
+            return Some(cycle);
+        }
+    }
+    None
+}
+
+fn summary(g: &Graph) -> String {
+    let mut s = String::new();
+    s.push_str(&format!("crates: {} nodes\n", g.crates.len()));
+    for k in [Kind::Normal, Kind::Build, Kind::Dev] {
+        let n = g.crate_edges.iter().filter(|(_, _, kk)| *kk == k).count();
+        s.push_str(&format!("crate edges ({}): {}\n", k.as_str(), n));
+    }
+    let modules: usize = g.modules.values().map(|m| m.len()).sum();
+    let declares = g.module_edges.len() - g.use_edges.len();
+    s.push_str(&format!(
+        "modules: {modules} nodes, {declares} `mod` edges, {} `use` edges\n",
+        g.use_edges.len()
+    ));
+    s.push_str(&format!("module edges (path expressions): {}\n", g.path_edges.len()));
+    for c in [Confidence::Extracted, Confidence::Inferred, Confidence::Ambiguous] {
+        let n = g.confidence.values().filter(|x| **x == c).count();
+        s.push_str(&format!("edges {}: {n}\n", c.as_str()));
+    }
+    s.push_str(&format!(
+        "glob imports (not followed): {} in {} modules\n",
+        g.globs,
+        g.glob_modules.len()
+    ));
+    s.push_str(&format!("unresolved path expressions: {}\n", g.unresolved_paths.len()));
+    s.push_str(&format!("unresolved `use` paths: {}\n", g.unresolved.len()));
+    for (what, n) in &g.blind {
+        s.push_str(&format!("invisible to this scan: {what}: {n}\n"));
+    }
+    if let Some(cycle) = crate_cycle(g) {
+        s.push_str(&format!("cycle in the crate graph: {}\n", cycle.join(" -> ")));
+    }
+    let mut ranked: Vec<(String, usize)> = g
+        .crates
+        .iter()
+        .map(|c| {
+            let (direct, indirect) = dependents_of(g, c, None);
+            (c.clone(), direct.len() + indirect.len())
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    s.push_str("crates by dependents (direct + indirect):\n");
+    for (c, n) in ranked.iter().take(5) {
+        s.push_str(&format!("  {c}: {n}\n"));
+    }
+    s
+}
+
+fn dependents_of(
+    g: &Graph,
+    target: &str,
+    within: Option<&BTreeSet<String>>,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut direct: BTreeSet<String> = BTreeSet::new();
+    let mut reverse: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (a, b, _) in &g.crate_edges {
+        reverse.entry(b.clone()).or_default().push(a.clone());
+    }
+    // Both kinds are real dependencies: a `use` line and a path expression
+    // written in the code. The `mod` star is left out on purpose.
+    // Module paths repeat across crates (every crate has a `crate` module), so
+    // a module query is answered inside the crate the file belongs to.
+    let inside = |m: &String| within.map(|w| w.contains(m)).unwrap_or(true);
+    for (a, b) in g.use_edges.iter().chain(g.path_edges.iter()) {
+        if !(inside(a) && inside(b)) {
+            continue;
+        }
+        reverse.entry(b.clone()).or_default().push(a.clone());
+    }
+    let name = target_module(g, target);
+    for (to, froms) in &reverse {
+        if *to == target || to.ends_with(&name) || to == &name {
+            for f in froms {
+                direct.insert(f.clone());
+            }
+        }
+    }
+    let mut indirect: BTreeSet<String> = BTreeSet::new();
+    let mut frontier: Vec<String> = direct.iter().cloned().collect();
+    while let Some(n) = frontier.pop() {
+        // The crate root holds every module, so walking on through it would
+        // make every sibling an indirect dependent of every other one.
+        if n == "crate" {
+            continue;
+        }
+        for from in reverse.get(&n).cloned().unwrap_or_default() {
+            if !direct.contains(&from) && indirect.insert(from.clone()) {
+                frontier.push(from);
+            }
+        }
+    }
+    (direct, indirect)
+}
+
+/// The module path a `--dependents` argument names: a module path as written,
+/// or a file path that resolves to the module held in that file.
+impl Graph {
+    /// The file a `--dependents` argument names, when it names one.
+    fn root_path(&self, target: &str) -> PathBuf {
+        self.file_owner
+            .keys()
+            .find(|f| f.to_string_lossy().ends_with(target))
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from(target))
+    }
+}
+
+fn target_module(g: &Graph, target: &str) -> String {
+    if target.ends_with(".rs")
+        && let Some((_, (k, m))) = g
+            .file_owner
+            .iter()
+            .find(|(f, _)| f.to_string_lossy().ends_with(target))
+    {
+        // Qualified, because a cross-crate edge names the crate too.
+        return format!("{k}::{m}");
+    }
+    target.replace('/', "::")
+}
+
+/// The crate a `--dependents` argument belongs to, when it names a file.
+fn target_crate(g: &Graph, target: &str) -> Option<String> {
+    if !target.ends_with(".rs") {
+        return None;
+    }
+    g.file_owner
+        .iter()
+        .find(|(f, _)| f.to_string_lossy().ends_with(target))
+        .map(|(_, (k, _))| k.clone())
+}
+
+fn print_dependents(g: &Graph, target: &str) -> i32 {
+    let resolved = target_module(g, target);
+    let owning: Vec<String> = target_crate(g, target).into_iter().collect();
+    let within: Option<BTreeSet<String>> = owning
+        .first()
+        .and_then(|k| g.modules.get(k).cloned())
+        .map(|set| set.into_iter().map(|m| format!("{}::{m}", owning[0])).collect());
+    let (mut direct, mut indirect) = dependents_of(g, target, within.as_ref());
+    // A module query is also a question about its crate: something that
+    // depends on the crate depends on everything in it. Without this,
+    // `--dependents crates/sigha-kinds/src/lib.rs` answered "nothing" while
+    // xtask depends on that crate.
+    for krate in &owning {
+        for (from, to, _) in &g.crate_edges {
+            if to == krate && !direct.contains(from) {
+                direct.insert(from.clone());
+            }
+        }
+    }
+    let declared_by: Vec<String> = g
+        .module_edges
+        .iter()
+        .filter(|(parent, child)| *child == resolved && within.as_ref().map(|w| w.contains(parent)).unwrap_or(true))
+        .map(|(parent, _)| parent.clone())
+        .collect();
+    for d in &declared_by {
+        indirect.remove(d);
+    }
+    if direct.is_empty() && indirect.is_empty() && declared_by.is_empty() {
+        println!("graph: nothing depends on `{target}`");
+        return 0;
+    }
+    // A chain that passes through a glob or an unresolved path is a lower
+    // bound, and saying so is the difference between a number and a claim.
+    let mut reasons: Vec<String> = Vec::new();
+    let touched = |m: &String| direct.contains(m) || indirect.contains(m) || *m == resolved;
+    let globs_in_chain = g.glob_modules.iter().filter(|m| touched(m)).count();
+    if globs_in_chain > 0 {
+        reasons.push(format!(
+            "{globs_in_chain} module(s) in this chain import a glob (`use a::*`), which brings names in with no edge written"
+        ));
+    }
+    let unresolved_in_chain = g
+        .unresolved_paths
+        .iter()
+        .filter(|(_, from, _)| touched(from))
+        .count();
+    if unresolved_in_chain > 0 {
+        reasons.push(format!(
+            "{unresolved_in_chain} path expression(s) in this chain did not resolve to a module"
+        ));
+    }
+    let unresolved_use = g.unresolved.iter().filter(|(_, from, _)| touched(from)).count();
+    if unresolved_use > 0 {
+        reasons.push(format!("{unresolved_use} `use` path(s) in this chain did not resolve"));
+    }
+    println!("graph: dependents of `{target}`");
+    if !declared_by.is_empty() {
+        println!("declared by ({}):", declared_by.len());
+        for d in &declared_by {
+            println!("  {d}");
+        }
+    }
+    let tag = |m: &String| {
+        g.confidence
+            .get(&(resolved.clone(), m.clone()))
+            .or_else(|| {
+                g.confidence
+                    .iter()
+                    .find(|((_, to), _)| to == m)
+                    .map(|(_, c)| c)
+            })
+            .map(|c| c.as_str())
+            .unwrap_or("INFERRED")
+    };
+    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for d in &direct {
+        *counts.entry(tag(d)).or_default() += 1;
+    }
+    let split: Vec<String> = ["EXTRACTED", "INFERRED", "AMBIGUOUS"]
+        .iter()
+        .filter_map(|k| counts.get(k).map(|n| format!("{n} {k}")))
+        .collect();
+    println!(
+        "direct ({}: {}):",
+        direct.len(),
+        if split.is_empty() { "none".to_string() } else { split.join(", ") }
+    );
+    for d in &direct {
+        println!("  {d}  [{}]", tag(d));
+    }
+    println!("indirect ({}):", indirect.len());
+    for d in &indirect {
+        println!("  {d}");
+    }
+    println!(
+        "level: modules and crates, not items. A crate-level dependent is named, not counted by \
+         its files, so a count of files is lower than the truth"
+    );
+    if reasons.is_empty() {
+        println!("complete: no glob and no unresolved path anywhere in this chain");
+    } else {
+        println!("NOT COMPLETE: this list is a lower bound.");
+        for r in &reasons {
+            println!("  - {r}");
+        }
+    }
+    0
+}
+
+const MAP: &str = "docs/code-map.md";
+const DOT: &str = "docs/code-map.dot";
+const PNG: &str = "docs/code-map.png";
+
+fn markdown(g: &Graph) -> String {
+    let mut md = String::new();
+    md.push_str("# The dependency graph\n\n");
+    md.push_str("Generated by `cargo xtask graph --write` from `cargo metadata` and from the `mod` and `use` lines in the tree. `cargo xtask graph --check` compares this file with the tree and fails when they differ.\n\n");
+    md.push_str("## What this graph does not see\n\n");
+    md.push_str("An edge is a dependency, not a mention: the crate level is resolved by cargo, and a module edge is a `mod` or `use` path resolved to a file that exists. These are the things it cannot see, and every one of them makes the graph smaller than the truth:\n\n");
+    md.push_str("- a module a macro generates, because the `mod` line is not in the file;\n");
+    md.push_str("- a `#[path]` target outside the crate, which is recorded as blind rather than followed;\n");
+    md.push_str("- code behind a `cfg` this run did not enable, which is read as if it were enabled;\n");
+    md.push_str("- a glob import (`use a::*`), which brings names in with no edge written;\n");
+    md.push_str("- dispatch through a trait object or a function pointer, which is an edge at run time and none in this text.\n\n");
+    md.push_str("Two more, measured against rust-analyzer's `textDocument/references` on nine modules (2026-12-11):\n\n");
+    md.push_str("- **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is \"the module that holds this, and every module that names that module\", which is coarser than the item's own references.\n");
+    md.push_str("- **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).\n\n");
+    let mut counts = String::new();
+    counts.push_str(&format!(
+        "Edges: {} `mod`, {} `use`, {} path expressions written in the code. ",
+        g.module_edges.len() - g.use_edges.len() - g.path_edges.len(),
+        g.use_edges.len(),
+        g.path_edges.len()
+    ));
+    counts.push_str(&format!(
+        "Glob imports in this tree: **{}**, in **{}** of the {} modules. ",
+        g.globs,
+        g.glob_modules.len(),
+        g.modules.values().map(|m| m.len()).sum::<usize>()
+    ));
+    counts.push_str(&format!("`use` paths that did not resolve: **{}**. ", g.unresolved.len()));
+    counts.push_str(&format!(
+        "Path expressions that did not resolve: **{}**. ",
+        g.unresolved_paths.len()
+    ));
+    let blind: Vec<String> = g.blind.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+    if !blind.is_empty() {
+        counts.push_str(&format!("Blind spots: {}. ", blind.join("; ")));
+    }
+    md.push_str(&counts);
+    md.push_str("Read every count below with those in mind.\n\n");
+
+    md.push_str("## Crates\n\n");
+    md.push_str("| from | to | kind |\n| --- | --- | --- |\n");
+    for (a, b, k) in &g.crate_edges {
+        md.push_str(&format!("| `{a}` | `{b}` | {} |\n", k.as_str()));
+    }
+    md.push('\n');
+
+    md.push_str("### normal and build\n\n");
+    md.push_str("```mermaid\ngraph LR\n");
+    for c in &g.crates {
+        md.push_str(&format!("  {}([\"{}\"])\n", node_id(c), c));
+    }
+    for (a, b, k) in &g.crate_edges {
+        if *k == Kind::Dev {
+            continue;
+        }
+        md.push_str(&format!("  {} --> {}\n", node_id(a), node_id(b)));
+    }
+    md.push_str("```\n\n");
+
+    md.push_str("### dev, a separate layer\n\n");
+    md.push_str("A dev edge does not make one crate depend on another at build time: changing the target breaks the tests of the crate that names it and nothing else.\n\n");
+    md.push_str("```mermaid\ngraph LR\n");
+    for (a, b, _) in g.crate_edges.iter().filter(|(_, _, k)| *k == Kind::Dev) {
+        md.push_str(&format!("  {} -.-> {}\n", node_id(a), node_id(b)));
+    }
+    md.push_str("```\n\n");
+
+    md.push_str("## Modules\n\n");
+    for (krate, mods) in &g.modules {
+        md.push_str(&format!("### `{krate}`\n\n"));
+        md.push_str(&format!("{} modules.\n\n", mods.len()));
+        md.push_str("```mermaid\ngraph LR\n");
+        for m in mods {
+            md.push_str(&format!("  {}([\"{}\"])\n", node_id(m), m.trim_start_matches("crate::")));
+        }
+        for (a, b) in &g.module_edges {
+            if a.starts_with("crate") && mods.contains(a) && mods.contains(b) {
+                md.push_str(&format!("  {} --> {}\n", node_id(a), node_id(b)));
+            }
+        }
+        md.push_str("```\n\n");
+    }
+
+    md.push_str("## How sure each edge is\n\n");
+    md.push_str("`EXTRACTED` is read off an explicit `use` or `mod` line. `INFERRED` is a path the rule completed: a short path naming a sibling module, or a path that starts with another crate's name. `AMBIGUOUS` is a short path that matched a module at more than one scope. Nothing inferred is written as extracted.\n\n");
+    md.push_str("| confidence | module edges |\n| --- | --- |\n");
+    for c in [Confidence::Extracted, Confidence::Inferred, Confidence::Ambiguous] {
+        let n = g.confidence.values().filter(|x| **x == c).count();
+        md.push_str(&format!("| {} | {n} |\n", c.as_str()));
+    }
+    md.push('\n');
+    let guessed: Vec<(&(String, String), &Confidence)> = g
+        .confidence
+        .iter()
+        .filter(|(_, c)| **c != Confidence::Extracted)
+        .collect();
+    if !guessed.is_empty() {
+        md.push_str("### The edges the rule completed\n\n");
+        md.push_str("These are the ones to check first: a wrong one here is a dependency that does not exist, or a missing one that does.\n\n");
+        md.push_str("| from | to | confidence |\n| --- | --- | --- |\n");
+        for ((from, to), c) in guessed.iter().take(200) {
+            md.push_str(&format!("| `{from}` | `{to}` | {} |\n", c.as_str()));
+        }
+        md.push('\n');
+    }
+
+    md.push_str("## Modules with a glob import\n\n");
+    md.push_str("A glob brings names into a module with no edge written, so a count that passes through one of these is a lower bound. The ten with the most glob lines come first.\n\n");
+    let mut glob_rows: Vec<(&String, &usize)> = g.glob_counts.iter().collect();
+    glob_rows.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    md.push_str("| module | glob imports |\n| --- | --- |\n");
+    for (m, n) in glob_rows.iter().take(10) {
+        md.push_str(&format!("| `{m}` | {n} |\n"));
+    }
+    md.push('\n');
+
+    if !g.unresolved_paths.is_empty() {
+        md.push_str("## Path expressions that did not resolve\n\n");
+        md.push_str("| crate | from module | path |\n| --- | --- | --- |\n");
+        for (krate, from, path) in &g.unresolved_paths {
+            md.push_str(&format!("| `{krate}` | `{from}` | `{path}` |\n"));
+        }
+        md.push('\n');
+    }
+
+    if !g.unresolved.is_empty() {
+        md.push_str("## `use` paths that did not resolve\n\n");
+        md.push_str("Each one names a path inside its crate that no module in the tree holds. They are listed rather than dropped: a dropped one is an edge missing from every count above.\n\n");
+        md.push_str("| crate | from module | path |\n| --- | --- | --- |\n");
+        for (krate, from, path) in &g.unresolved {
+            md.push_str(&format!("| `{krate}` | `{from}` | `{path}` |\n"));
+        }
+        md.push('\n');
+    }
+    md
+}
+
+fn node_id(name: &str) -> String {
+    let mut s: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if s.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
+        s.insert(0, 'n');
+    }
+    s
+}
+
+fn dot(g: &Graph) -> String {
+    let mut d = String::new();
+    d.push_str("// cargo xtask graph --write\n");
+    d.push_str("digraph dependencies {\n  rankdir=LR;\n  node [shape=box];\n");
+    for c in &g.crates {
+        d.push_str(&format!("  \"{c}\";\n"));
+    }
+    for (a, b, k) in &g.crate_edges {
+        let style = match k {
+            Kind::Normal => "solid",
+            Kind::Build => "dashed",
+            Kind::Dev => "dotted",
+        };
+        d.push_str(&format!(
+            "  \"{a}\" -> \"{b}\" [style={style}, label=\"{}\"];\n",
+            k.as_str()
+        ));
+    }
+    d.push_str("}\n");
+    d
+}
+
+fn write_all(root: &Path, g: &Graph, png: bool) -> i32 {
+    if let Some(cycle) = crate_cycle(g) {
+        eprintln!("xtask graph: cycle in the crate graph: {}", cycle.join(" -> "));
+        return 1;
+    }
+    let md_path = root.join(MAP);
+    let dot_path = root.join(DOT);
+    if let Some(parent) = md_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = std::fs::write(&md_path, markdown(g)) {
+        eprintln!("xtask graph: could not write {}: {e}", md_path.display());
+        return 2;
+    }
+    if let Err(e) = std::fs::write(&dot_path, dot(g)) {
+        eprintln!("xtask graph: could not write {}: {e}", dot_path.display());
+        return 2;
+    }
+    println!("xtask graph: wrote {MAP} and {DOT}");
+    if png {
+        let out = root.join(PNG);
+        let r = std::process::Command::new("dot")
+            .args(["-Tpng", "-o"])
+            .arg(&out)
+            .arg(&dot_path)
+            .output();
+        match r {
+            Ok(o) if o.status.success() => println!("xtask graph: wrote {PNG}"),
+            Ok(o) => {
+                eprintln!(
+                    "xtask graph: dot exited {}: {}",
+                    o.status,
+                    String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("")
+                );
+                return 2;
+            }
+            Err(e) => {
+                eprintln!("xtask graph: no `dot` to draw with ({e}); the Mermaid and the DOT file are written, the PNG is not");
+                return 2;
+            }
+        }
+    }
+    println!("{}", summary(g));
+    0
+}
+
+fn check_all(root: &Path, g: &Graph) -> i32 {
+    if let Some(cycle) = crate_cycle(g) {
+        eprintln!("xtask graph: cycle in the crate graph: {}", cycle.join(" -> "));
+        return 1;
+    }
+    let want = markdown(g);
+    let path = root.join(MAP);
+    let have = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("xtask graph: {MAP} is not in the tree ({e}); run cargo xtask graph --write");
+            return 1;
+        }
+    };
+    if have == want {
+        println!("xtask graph: {MAP} matches the tree");
+        return 0;
+    }
+    let mut a = have.lines();
+    let mut b = want.lines();
+    let mut n = 0usize;
+    loop {
+        n += 1;
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => continue,
+            (Some(x), Some(y)) => {
+                eprintln!("xtask graph: {MAP}:{n} differs");
+                eprintln!("  in the file: {x}");
+                eprintln!("  in the tree: {y}");
+                break;
+            }
+            (Some(x), None) => {
+                eprintln!("xtask graph: {MAP}:{n} has a line the tree does not: {x}");
+                break;
+            }
+            (None, Some(y)) => {
+                eprintln!("xtask graph: {MAP} ends at line {} and the tree does not: {y}", n - 1);
+                break;
+            }
+            (None, None) => break,
+        }
+    }
+    1
+}
+
+
+/// The `crate::`, `super::` and `self::` path expressions on a line of code, as
+/// opposed to a `use` line. `super::` is taken from the `use`-less form only:
+/// the same text in a `use` line is a `use` edge, and counting it twice would
+/// double the dependency.
+fn path_expressions(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        // The source is UTF-8 and a path expression only ever starts on an
+        // ASCII byte; a mid-character index would panic on the slice below.
+        if !line.is_char_boundary(i) {
+            i += 1;
+            continue;
+        }
+        let at_word_start = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        if !at_word_start {
+            i += 1;
+            continue;
+        }
+        let rest = &line[i..];
+        // Any identifier that opens a `::` path: `crate::a::f`, `super::b::g`,
+        // and the bare `matrix::targets(..)` a crate-root module is named with.
+        // Which of them is local is `resolve`'s question, not this one's.
+        let head_len = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .count();
+        let head = &rest[..head_len];
+        if head.is_empty() || !rest[head_len..].starts_with("::") {
+            i += 1;
+            continue;
+        }
+        let head = head.to_string();
+        let mut path = String::new();
+        let mut j = i;
+        let mut segment_start = true;
+        while j < bytes.len() {
+            let c = bytes[j] as char;
+            if c.is_ascii_alphanumeric() || c == '_' {
+                path.push(c);
+                segment_start = false;
+                j += 1;
+            } else if c == ':' && j + 1 < bytes.len() && bytes[j + 1] == b':' {
+                path.push_str("::");
+                segment_start = true;
+                j += 2;
+            } else {
+                break;
+            }
+        }
+        if !segment_start && path.contains("::") {
+            out.push(path);
+        }
+        i = j.max(i + head.len());
+    }
+    out
+}
+
+// ------------------------------------------------- rust-analyzer, when present
+
+/// Drive rust-analyzer's LSP to answer one question the text graph cannot:
+/// which files reference this item. It is a reference, not a foundation: the
+/// binary is not in the toolchain by default, the workspace takes about half a
+/// minute to load, and it answers at item level where the graph answers at
+/// module level.
+fn via_rust_analyzer(root: &Path, file: &Path, symbol: Option<&str>) -> i32 {
+    let source = match std::fs::read_to_string(file) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("xtask graph: cannot read {}: {e}", file.display());
+            return 2;
+        }
+    };
+    let (name, line, col) = match symbol {
+        Some(want) => {
+            // The definition line first: the name is also written on every use
+            // line in the file, and asking about a use line asks about the
+            // wrong thing.
+            let mut found = None;
+            for (i, l) in source.lines().enumerate() {
+                let t = l.trim_start();
+                for head in ["pub fn ", "pub struct ", "pub enum ", "fn ", "struct ", "enum "] {
+                    if let Some(rest) = t.strip_prefix(head) {
+                        if rest.starts_with(want) {
+                            let col = l.find(want).unwrap_or(0);
+                            found = Some((want.to_string(), i + 1, col));
+                        }
+                        break;
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
+            if found.is_none() {
+                for (i, l) in source.lines().enumerate() {
+                    if let Some(at) = l.find(want) {
+                        found = Some((want.to_string(), i + 1, at));
+                        break;
+                    }
+                }
+            }
+            match found {
+                Some(f) => f,
+                None => {
+                    eprintln!("xtask graph: `{want}` is not written in {}", file.display());
+                    return 2;
+                }
+            }
+        }
+        None => {
+            let mut found = None;
+            for (i, l) in source.lines().enumerate() {
+                let t = l.trim_start();
+                for head in ["pub fn ", "pub struct ", "pub enum "] {
+                    if let Some(rest) = t.strip_prefix(head) {
+                        let n: String = rest
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '_')
+                            .collect();
+                        if !n.is_empty() {
+                            let col = l.find(n.as_str()).unwrap_or(0);
+                            found = Some((n.clone(), i + 1, col));
+                        }
+                        break;
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
+            match found {
+                Some(f) => f,
+                None => {
+                    eprintln!(
+                        "xtask graph: no public item to ask about in {}; pass --symbol NAME",
+                        file.display()
+                    );
+                    return 2;
+                }
+            }
+        }
+    };
+
+    let mut child = match std::process::Command::new("rust-analyzer")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .current_dir(root)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("xtask graph: no rust-analyzer to ask ({e}); the text graph is the answer here");
+            return 2;
+        }
+    };
+    use std::io::Write as _;
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut stdout = child.stdout.take().expect("piped");
+    let mut next_id = 1u64;
+
+    let mut send = |method: &str, params: crate::json::Json, id: Option<u64>| {
+        let mut msg = format!("{{\"jsonrpc\":\"2.0\",\"method\":{method:?},\"params\":");
+        msg.push_str(&render(&params));
+        if let Some(id) = id {
+            msg.push_str(&format!(",\"id\":{id}"));
+        }
+        msg.push('}');
+        let _ = stdin.write_all(format!("Content-Length: {}\r\n\r\n", msg.len()).as_bytes());
+        let _ = stdin.write_all(msg.as_bytes());
+        let _ = stdin.flush();
+    };
+
+    let root_uri = format!("file://{}", root.display());
+    send(
+        "initialize",
+        obj(vec![
+            ("processId", crate::json::Json::Num(std::process::id() as f64)),
+            ("rootUri", crate::json::Json::Str(root_uri.clone())),
+            ("capabilities", obj(vec![])),
+        ]),
+        Some(next_id),
+    );
+    next_id += 1;
+    send("initialized", obj(vec![]), None);
+
+    // The initialize reply arrives before the workspace is loaded, and a
+    // reference request answered then returns nothing at all. A symbol query
+    // that comes back with results is the readiness probe; on this tree the
+    // load takes about 36 seconds.
+    let mut ready = false;
+    for _ in 0..40 {
+        let pid = next_id;
+        next_id += 1;
+        send(
+            "workspace/symbol",
+            obj(vec![("query", crate::json::Json::Str("targets".to_string()))]),
+            Some(pid),
+        );
+        match wait_response(&mut stdout, pid) {
+            Some(m) => {
+                let got = m.get("result").and_then(|r| r.as_arr()).map(|a| !a.is_empty()).unwrap_or(false);
+                if got {
+                    ready = true;
+                    break;
+                }
+            }
+            None => break,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+    if !ready {
+        eprintln!("xtask graph: rust-analyzer did not finish loading the workspace; nothing was asked");
+        let _ = child.kill();
+        return 2;
+    }
+
+    let uri = format!("file://{}", file.display());
+    let id = next_id;
+    send(
+        "textDocument/references",
+        obj(vec![
+            (
+                "textDocument",
+                obj(vec![("uri", crate::json::Json::Str(uri.clone()))]),
+            ),
+            (
+                "position",
+                obj(vec![
+                    ("line", crate::json::Json::Num((line - 1) as f64)),
+                    ("character", crate::json::Json::Num(col as f64)),
+                ]),
+            ),
+            ("context", obj(vec![("includeDeclaration", crate::json::Json::Bool(false))])),
+        ]),
+        Some(id),
+    );
+
+    // The index can still be filling after the first symbol replies, and an
+    // empty reference list then means "not yet", not "nothing". Ask again.
+    let mut reply = None;
+    for _ in 0..10 {
+        let rid = next_id;
+        next_id += 1;
+        send(
+            "textDocument/references",
+            obj(vec![
+                ("textDocument", obj(vec![("uri", crate::json::Json::Str(uri.clone()))])),
+                (
+                    "position",
+                    obj(vec![
+                        ("line", crate::json::Json::Num((line - 1) as f64)),
+                        ("character", crate::json::Json::Num(col as f64)),
+                    ]),
+                ),
+                ("context", obj(vec![("includeDeclaration", crate::json::Json::Bool(false))])),
+            ]),
+            Some(rid),
+        );
+        let got = wait_response(&mut stdout, rid);
+        let empty = got
+            .as_ref()
+            .and_then(|m| m.get("result"))
+            .and_then(|r| r.as_arr())
+            .map(|a| a.is_empty())
+            .unwrap_or(true);
+        reply = got;
+        if !empty {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3000));
+    }
+    let _ = child.kill();
+    let Some(reply) = reply else {
+        eprintln!("xtask graph: rust-analyzer did not answer the reference request");
+        return 2;
+    };
+    let mut files: BTreeSet<String> = BTreeSet::new();
+    let mut sites = 0usize;
+    for loc in reply.get("result").and_then(|r| r.as_arr()).unwrap_or(&[]) {
+        sites += 1;
+        if let Some(u) = loc.get("uri").and_then(|u| u.as_str()) {
+            let path = u.trim_start_matches("file://");
+            files.insert(
+                path.strip_prefix(&format!("{}/", root.display()))
+                    .unwrap_or(path)
+                    .to_string(),
+            );
+        }
+    }
+    println!("rust-analyzer: {sites} reference(s) to `{name}` in {} file(s)", files.len());
+    for f in &files {
+        println!("  {f}");
+    }
+    0
+}
+
+fn render(j: &crate::json::Json) -> String {
+    use crate::json::Json;
+    match j {
+        Json::Null => "null".to_string(),
+        Json::Bool(b) => b.to_string(),
+        Json::Num(n) => format!("{n}"),
+        Json::Str(s) => format!("{s:?}"),
+        Json::Arr(a) => format!("[{}]", a.iter().map(render).collect::<Vec<_>>().join(",")),
+        Json::Obj(m) => format!(
+            "{{{}}}",
+            m.iter()
+                .map(|(k, v)| format!("{k:?}:{}", render(v)))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+    }
+}
+
+fn obj(pairs: Vec<(&str, crate::json::Json)>) -> crate::json::Json {
+    crate::json::Json::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+fn read_message(stdout: &mut std::process::ChildStdout) -> Option<crate::json::Json> {
+    use std::io::Read;
+    let mut header = Vec::new();
+    let mut byte = [0u8; 1];
+    while !header.ends_with(b"\r\n\r\n") {
+        if stdout.read_exact(&mut byte).is_err() {
+            return None;
+        }
+        header.push(byte[0]);
+        if header.len() > 4096 {
+            return None;
+        }
+    }
+    let text = String::from_utf8_lossy(&header);
+    let len: usize = text
+        .lines()
+        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_string()))
+        .and_then(|v| v.parse().ok())?;
+    let mut body = vec![0u8; len];
+    stdout.read_exact(&mut body).ok()?;
+    crate::json::parse(&String::from_utf8_lossy(&body)).ok()
+}
+
+fn wait_response(stdout: &mut std::process::ChildStdout, id: u64) -> Option<crate::json::Json> {
+    for _ in 0..2000 {
+        let m = read_message(stdout)?;
+        if m.get("id").and_then(|i| i.as_f64()) == Some(id as f64) {
+            return Some(m);
+        }
+    }
+    None
+}
+
+// ------------------------------------------------------- callers, over the graph
 
 /// Words that are never a call target, so they never reach the index.
 const KEYWORDS: &[&str] = &[
@@ -82,7 +1649,7 @@ struct Index {
     build_ms: u128,
 }
 
-pub(crate) fn run(args: &[String]) -> i32 {
+pub(crate) fn callers(args: &[String]) -> i32 {
     let Some(name) = args.iter().find(|a| !a.starts_with("--")).cloned() else {
         eprintln!("usage: cargo xtask callers NAME [--depth N] [--root DIR]");
         return 2;
@@ -225,7 +1792,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
                 if tok.text != name {
                     continue;
                 }
-                match resolve(&index, &tok, &module, &uses, impl_ty.as_deref(), &pkgs) {
+                match resolve_item(&index, &tok, &module, &uses, impl_ty.as_deref(), &pkgs) {
                     Res::One(d, _) if targets.contains(&d) => resolved_mentions += 1,
                     Res::One(d, _) => unresolved.push((
                         map::rel(&root, file),
@@ -371,7 +1938,7 @@ impl Index {
                         if tok.qual.is_none() && declared.as_deref() == Some(tok.text) {
                             continue; // a declaration names an item, it does not call it
                         }
-                        match resolve(&index, &tok, &module, &uses, impl_ty.as_deref(), pkgs) {
+                        match resolve_item(&index, &tok, &module, &uses, impl_ty.as_deref(), pkgs) {
                             Res::One(to, by_name) => {
                                 if to == i {
                                     continue;
@@ -879,7 +2446,7 @@ fn tokens(line: &str, _ln: usize) -> Vec<Tok<'_>> {
 
 // --------------------------------------------------------------- resolving
 
-fn resolve(
+fn resolve_item(
     index: &Index,
     tok: &Tok<'_>,
     module: &str,
