@@ -98,12 +98,39 @@ pub fn record_originals(root: &Path, orig_dir: &Path, files: &[String]) -> Resul
     std::fs::write(&index_path, index).map_err(|e| format!("cannot write {}: {e}", index_path.display()))
 }
 
+/// What `HEAD` holds for a file, or `None` when git cannot say (a root that is
+/// not a repository, a file nobody has committed).
+///
+/// This is the check a saved copy needs before it is written over the tree. The
+/// slot was filled by a run that has since died, and the tree may have moved
+/// under it: on 11 December a slot holding the old `gates/laws/lzw.txt` was put
+/// back over a commit that had rewritten the file, the tree turned dirty by an
+/// act nobody had just done, and `mutate` refused to run. A saved copy that
+/// disagrees with `HEAD` is not an original - it is a leftover.
+fn committed_bytes(root: &Path, rel: &str) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(["-C"])
+        .arg(root)
+        .args(["show", &format!("HEAD:{rel}")])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
 /// Put back what a run that was killed left changed.
 ///
 /// Only files that differ are written, each one is verified byte for byte, and
 /// the directory is emptied once they are back, so a repair cannot be read as an
 /// edit someone else made. A run that cannot repair refuses to continue rather
 /// than call the tree clean.
+///
+/// A slot is used only when git agrees it holds what `HEAD` holds. When it does
+/// not, the slot is dropped: the bytes in it are older than a commit, so writing
+/// them back would make the tree dirty with an edit no one made, which is the
+/// state that made `mutate` refuse a tree that was fine.
 pub fn recover_originals(root: &Path, orig_dir: &Path) -> Result<Vec<String>, String> {
     let index_path = orig_dir.join(INDEX);
     let Ok(text) = std::fs::read_to_string(&index_path) else { return Ok(Vec::new()) };
@@ -111,6 +138,17 @@ pub fn recover_originals(root: &Path, orig_dir: &Path) -> Result<Vec<String>, St
     for rel in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let from = slot(orig_dir, rel);
         let Ok(original) = std::fs::read_to_string(&from) else { continue };
+        if let Some(head) = committed_bytes(root, rel)
+            && head != original
+        {
+            // The saved copy is older than the commit that holds the file. It is
+            // a leftover, not an original: drop it and leave the tree alone.
+            eprintln!(
+                "xtask: dropped a saved copy of {rel}: HEAD holds different bytes, so the copy is older than a commit and not an original"
+            );
+            std::fs::remove_file(&from).map_err(|e| format!("cannot empty {}: {e}", from.display()))?;
+            continue;
+        }
         if std::fs::read_to_string(root.join(rel)).unwrap_or_default() != original {
             write_back(root, rel, &original)?;
             repaired.push(rel.to_string());
@@ -185,6 +223,45 @@ mod tests {
         assert_eq!(repaired, vec!["a.rs".to_string()]);
         assert_eq!(std::fs::read_to_string(&file).expect("read"), "fn a() {}\n");
         assert!(!orig_dir.join(INDEX).exists());
+    }
+
+
+    /// The defect this pins: a saved copy outlived the commit that rewrote the
+    /// file, and the next run put it back, so the tree was dirty with an edit
+    /// nobody had just made and `mutate` refused to run over it. The copy is a
+    /// leftover, and a leftover is dropped, not restored.
+    #[test]
+    fn a_saved_copy_older_than_the_commit_is_dropped_not_put_back() {
+        let root = scratch("stale-slot");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .expect("git")
+        };
+        git(&["init", "-q"]);
+        std::fs::write(root.join("a.rs"), "fn now() {}\n").expect("write");
+        git(&["add", "a.rs"]);
+        git(&["commit", "-q", "-m", "the file as committed"]);
+        let orig_dir = originals_dir(&root);
+        std::fs::create_dir_all(&orig_dir).expect("dir");
+        std::fs::write(orig_dir.join("a.rs"), "fn old() {}\n").expect("stale slot");
+        std::fs::write(orig_dir.join(INDEX), "a.rs\n").expect("index");
+        let repaired = recover_originals(&root, &orig_dir).expect("recover");
+        assert!(repaired.is_empty(), "a leftover was put back: {repaired:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.rs")).expect("read"),
+            "fn now() {}\n",
+            "the file was overwritten by a leftover"
+        );
+        assert!(!orig_dir.join(INDEX).exists());
+        assert!(!orig_dir.join("a.rs").exists(), "the leftover is still on disk");
     }
 
     #[test]
