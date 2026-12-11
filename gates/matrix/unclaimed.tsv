@@ -14,11 +14,14 @@
 #               a proof about a constant.
 #   pending     a theorem that should have a cell and does not. This is the work list.
 #
+# A branch that is behind origin/main fails `cargo xtask matrix --check` with
+# "proved on origin/main and unwritten here": that is the branch being old, not a claim
+# moving backwards. Rebase and re-measure; do not edit the row to silence it.
 # Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
 # fails, and a row here whose theorem now has a cell fails too.
 #
-# tree: 0f5758f58fe1536a
-# measured at: 66664b6 (2026-12-11), which is not a condition
+# tree: 74bd9bab56804f57
+# measured at: 63e255e (2026-12-11), which is not a condition
 add4_at	instance	peano.rs
 add_assoc_at	instance	peano.rs
 add_cancel_at	instance	peano.rs

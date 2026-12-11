@@ -18,7 +18,7 @@ Read the unwritten column before the proved one. A matrix with 13 of its 66 cell
 empty is a work list, not a certificate. And 74 of the crate's theorems are not cells
 at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.
 
-The tests are the third file. 143 tests are in `crates/burhan/tests`, 124 of them are not
+The tests are the third file. 144 tests are in `crates/burhan/tests`, 125 of them are not
 evidence for a cell, and each of those carries a reason in
 `gates/matrix/unbound-tests.tsv`. A test that is neither bound nor accounted for is
 refused.
@@ -159,7 +159,7 @@ gives:
 - **applied** (11): `add_succ`, `ceil_costs_one`, `le_add_right`, `le_of_eq`, `lit_le`, `luma_fits_budget`, `mul_succ`, `picture_fits_budget`, `prove_field_is_exact_from`, `remainder_le_one`, `z_add_congr`
 - **pending** (5): `le_of_not_succ_le`, `no_self_successor`, `pow_add_all`, `zero_or_succ_all`, `zero_sum_all`
 
-## The 124 tests that are not evidence for a cell
+## The 125 tests that are not evidence for a cell
 
 A cell's evidence can name a test, and 14 cells do, over 19 tests.
 The rest of the suite covers
@@ -170,7 +170,7 @@ rules, the kernel's own machinery, or the certificate about a program constant, 
 | --- | --- | --- |
 | rule | 74 | the test exercises a trusted rule or pins the trusted base, and a rule is not a cell |
 | structural | 2 | the test exercises the definition of negation, which is a rule about shape |
-| kernel | 20 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
+| kernel | 21 | the test exercises the kernel's own machinery: definitions, chains, the evaluator, the parser |
 | applied | 17 | the test exercises a certificate about a number the program uses |
 | incidental | 3 | the test calls a cell's theorem as a step in something else, so binding it would claim it is evidence for a property it is not about |
 | report | 4 | a test that should be evidence for a cell and is not |
@@ -203,7 +203,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `0f5758f58fe1536a`: 16 of the 37
+- It does not say a proved cell is checked. Measured on `74bd9bab56804f57`: 16 of the 37
   theorem names this page lists are called by no test in `crates/burhan/tests/`, and 5 of
   them are theorems no `report()` rebuilds (a kernel rule is left out of that count:
   a rule is not a theorem a report can rebuild). Both counts are read from the tree on
