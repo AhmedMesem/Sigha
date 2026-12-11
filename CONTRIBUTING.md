@@ -18,6 +18,7 @@ check names the command and the tree it ran on.
 | --- | --- |
 | the source-shape laws against `gates/laws/` | `cargo xtask laws --check` |
 | the claims matrix: a cell whose theorem is gone, and a theorem that is neither a cell nor a reason | `cargo xtask matrix --check` |
+| a declared format with no real fixture in the tree | `cargo xtask fixtures --check` |
 | the mutation run: five deliberate changes, and the mutants the suite missed | `cargo xtask mutate --check` |
 | every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
 | the root crate's slow corpus targets | `cargo xtask sweeps` |
@@ -40,16 +41,28 @@ nobody wrote down, and a baseline entry the tree no longer has is a list that
 stopped being true, so deleting a file cannot shrink the law. `cargo xtask laws
 --list castwrite` prints the current list.
 
+### The fixtures
+
+`cargo xtask fixtures --check` fails when a format this build reads or writes
+has no real fixture in the tree. A real fixture is a file git has, whose bytes
+are the bytes `fixtures/SHA256SUMS` records, that is long enough to be a sample,
+and whose bytes name the format when the tree's own table can name it from
+bytes. `docs/fixtures.md` is the argument. The formats with none are in
+`gates/fixtures/no-real-fixture.tsv`, checked both ways and under a ceiling, and
+the command prints the declared count, the covered count and the count decided
+by extension alone on every run.
+
 ### Pushing: the gates run in the command, not in a hook
 
 `cargo xtask push [git push arguments]` runs `laws --check`, `matrix --check`,
-`checks-wired --check` and `warnings`, refuses on any failure, and pushes only
-when they pass. On success it prints the line a `Gates:` trailer cites:
+`fixtures --check`, `checks-wired --check` and `warnings`, refuses on any
+failure, and pushes only when they pass. On success it prints the line a
+`Gates:` trailer cites:
 
-    Gates: laws,matrix,checks-wired,warnings @ <sha>
+    Gates: laws,matrix,fixtures,checks-wired,warnings @ <sha>
 
 **A hook in this repository does not run for an agent.** `tools/hooks/pre-push`
-holds the same four gates and `cargo xtask hooks install` puts it in
+holds the same five gates and `cargo xtask hooks install` puts it in
 `.git/hooks`, but the environment the agents run in sets `GIT_CONFIG_PARAMETERS`
 with `core.hookspath=/dev/null`, so git never calls it. Measured on 11 December:
 a push that should have been gated went through in 1.8 seconds with no hook

@@ -1,0 +1,41 @@
+# A declared format with no real fixture: one line each.
+#
+# format<TAB>reason
+#
+# A declared format is one this build says it reads or writes (`INPUT_EXTS` in
+# src/matrix.rs, `TARGET_EXTS` in src/lib.rs), under the spelling the tree's own
+# alias map gives it. A real fixture is a file under fixtures/ that git has,
+# whose bytes are the bytes fixtures/SHA256SUMS records, that is long enough to
+# be a sample, and whose bytes name the format when the tree's table can name it
+# from bytes. docs/fixtures.md is the argument; `cargo xtask fixtures --explain`
+# is the per-format verdict.
+#
+# reason:
+#   absent       no file of this format is in the tree at all
+#   untracked    a file with the extension is on disk and git does not have it
+#   unrecorded   a file with the extension is not in fixtures/SHA256SUMS
+#   changed      the file's digest is not the one the record holds
+#   short        the file is shorter than 16 bytes, so it is a placeholder
+#   wrong-bytes  the file's bytes name another format
+#
+# Checked both ways: a declared format with no real fixture and no row here
+# fails, a row here whose format gained one fails, and the number of rows cannot
+# grow past the ceiling. A row leaves this file when the format gains a sample,
+# and the ceiling goes down with it.
+#
+# ceiling: 15. tree: 4bc57ba2 (11 December 2026).
+3g2	absent
+3gp	absent
+csv	absent
+epub	absent
+glb	absent
+gltf	absent
+m2ts	absent
+m4a	absent
+m4b	absent
+m4v	absent
+mka	absent
+mov	absent
+pptx	absent
+rtf	absent
+stl	absent
