@@ -1,10 +1,13 @@
 //! What Peano arithmetic gives burhan, and what is still taken on trust.
 //!
-//! The kernel's rules are three lists, described at the top of `kernel.rs`: 17
-//! arithmetic axioms, 11 logic rules and 1 numeral computation, 29 in all.
-//! `TRUSTED` below names 19 of the 29 - the arithmetic axioms and the arrow's
-//! two directions - so it is not the whole list: the nine structural logic
-//! rules and `eval_lit` are trusted as well and live only in the kernel.
+//! The kernel's rules are three lists, described at the top of `kernel.rs`: 19
+//! arithmetic axioms, 20 logic rules and 1 numeral computation, 40 in all.
+//! `TRUSTED` below names 30 of the 40: the nineteen arithmetic axioms, the
+//! arrow's two directions, the disjunction's three, the conjunction's three,
+//! `false_elim` and the existential's two - which is eleven of the twenty logic
+//! rules. So it is not the whole list: the nine structural rules (`assume`,
+//! `refl`, `sym`, `trans`, `add_congr`, `mul_congr`, `all_elim`, `all_intro`,
+//! `induction`) and `eval_lit` are trusted as well and live only in the kernel.
 //! `report()` rebuilds every theorem below through the kernel on each call, so
 //! printing it is also checking it.
 //!
@@ -14,8 +17,8 @@
 
 use crate::kernel::*;
 
-/// The arithmetic axioms, and the arrow's two directions, as strings: 19 of the
-/// kernel's 29 rules, the ones a caller asks for by name. Not one of them says
+/// The arithmetic axioms and the eleven logic rules a caller asks for by name,
+/// as strings: 30 of the kernel's 40 rules. Not one of them says
 /// what `+`, `*` or `<=` *is*: the four equations define `+` and `*`,
 /// `succ_congr`/`succ_lit` say what a successor is, and `le_intro`/`le_elim`
 /// define `<=` as `a + k = b` with the witness written down. Everything else
