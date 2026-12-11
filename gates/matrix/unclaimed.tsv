@@ -1,0 +1,86 @@
+# The theorems of crates/burhan that no cell names, one line each, with the reason.
+#
+# name<TAB>reason<TAB>file
+#
+# reasons:
+#   rule        a trusted rule, or the function behind one. Pinned by tests/trusted_lists.rs;
+#               a rule is not a property of an operation, so it is not a cell.
+#   structural  a rule about the shape of a proof (assume, refl, sym, trans, induction, the
+#               quantifier rules, the definition of negation), not about an operation.
+#   instance    a numeral instance of a theorem that does have a cell (add_comm_at is add_comm
+#               at three numerals). The general claim is the cell; the instance is not a second one.
+#   applied     a claim about a number the program uses. It belongs in the applied matrix, which
+#               does not exist yet; putting it in this one would mix a proof about arithmetic with
+#               a proof about a constant.
+#   pending     a theorem that should have a cell and does not. This is the work list.
+#
+# Checked both ways: a theorem in no cell and not here fails, a row here whose theorem is gone
+# fails, and a row here whose theorem now has a cell fails too.
+#
+# tree: 2f6071c, 11 December 2026.
+add4_at	instance	peano.rs
+add_assoc_at	instance	peano.rs
+add_cancel_at	instance	peano.rs
+add_comm_at	instance	peano.rs
+add_succ	applied	peano.rs
+add_succ_at	instance	peano.rs
+add_zero_at	instance	peano.rs
+all_elim	structural	kernel.rs
+all_intro	structural	kernel.rs
+and_elim_left	rule	kernel.rs
+and_elim_right	rule	kernel.rs
+and_intro	rule	kernel.rs
+assume	structural	kernel.rs
+ceil_costs_one	applied	divmod.rs
+ceil_down	rule	kernel.rs
+ceil_intro	rule	kernel.rs
+ceil_up	rule	kernel.rs
+distrib_at	instance	peano.rs
+divmod_eq	rule	kernel.rs
+divmod_intro	rule	kernel.rs
+divmod_lt	rule	kernel.rs
+eval_lit	rule	kernel.rs
+exists_elim	rule	kernel.rs
+exists_intro	rule	kernel.rs
+false_elim	rule	kernel.rs
+imp_elim	rule	kernel.rs
+imp_intro	rule	kernel.rs
+induction	structural	kernel.rs
+le_add_right	applied	divmod.rs
+le_elim	rule	kernel.rs
+le_intro	rule	kernel.rs
+le_of_eq	applied	order.rs
+lit_le	applied	order.rs
+lit_ne	rule	kernel.rs
+luma_fits_budget	applied	divmod.rs
+mul_assoc_at	instance	peano.rs
+mul_comm_at	instance	peano.rs
+mul_succ	applied	peano.rs
+mul_succ_at	instance	peano.rs
+mul_zero_at	instance	peano.rs
+not_elim	structural	neg.rs
+not_intro	structural	neg.rs
+or_elim	rule	kernel.rs
+or_intro_left	rule	kernel.rs
+or_intro_right	rule	kernel.rs
+picture_fits_budget	applied	divmod.rs
+pow_at	instance	pow.rs
+pow_succ	rule	kernel.rs
+pow_succ_inv	rule	kernel.rs
+pow_zero	rule	kernel.rs
+pow_zero_inv	rule	kernel.rs
+refl	structural	kernel.rs
+remainder_le_one	applied	divmod.rs
+succ_add_ax	rule	kernel.rs
+succ_congr	rule	kernel.rs
+succ_inj	rule	kernel.rs
+succ_lit	rule	kernel.rs
+succ_mul_ax	rule	kernel.rs
+succ_ne_zero	rule	kernel.rs
+sym	structural	kernel.rs
+trans	structural	kernel.rs
+z_add_congr	applied	z.rs
+z_elim	rule	kernel.rs
+z_intro	rule	kernel.rs
+zero_add_ax	rule	kernel.rs
+zero_mul_ax	rule	kernel.rs
