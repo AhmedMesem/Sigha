@@ -162,6 +162,16 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
         );
         return 1;
     }
+    // A `Gates:` trailer names the tree the push was checked on. It does not prove
+    // the gates ran - nothing on the machine can prove that - but a commit without
+    // one is a push nobody said was checked, and on 11 December thirty-one lines
+    // went into main behind a red gate because a push was silent about it.
+    //
+    // The rule starts from the commit that adds it. Every commit that was already
+    // open when the rule landed is listed in `gates/gates-trailer-legacy.txt`, and
+    // that list only shrinks: a commit that is rebased gets a new sha, and the new
+    // one is not in the file.
+    let legacy = legacy_shas(root);
     let mut missing = Vec::new();
     let mut unexpected: Vec<String> = Vec::new();
     for sha in &commits {
@@ -176,10 +186,13 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
                 return 1;
             }
         };
-        let lacks: Vec<&str> = KEYS
+        let mut lacks: Vec<&str> = KEYS
             .into_iter()
             .filter(|key| !body.lines().any(|line| line.starts_with(key)))
             .collect();
+        if !body.lines().any(|line| line.starts_with("Gates:")) && !legacy.iter().any(|s| s == sha) {
+            lacks.push("Gates:");
+        }
         if lacks.is_empty() {
             println!("git-identity: {} names its checker and its lane", short(sha));
             for path in unexpected_paths(root, sha, &body) {
@@ -217,7 +230,9 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     );
     eprintln!(
         "git-identity: rule 3 wants `Checked-by: <lane> (<command>)` and rule 5 wants \
-         `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over"
+         `Lane: <lane>` in CONTRIBUTING.md, on every commit a lane hands over, and \
+         `Gates: laws,matrix,checks-wired,warnings @ <sha>` names the tree the push was \
+         checked on - `cargo xtask push` writes that line"
     );
     1
 }
@@ -329,6 +344,19 @@ fn unexpected_paths(root: &Path, sha: &str, body: &str) -> Vec<String> {
         out.push(path);
     }
     out
+}
+
+/// The commits that predate the `Gates:` trailer, one full sha per line.
+fn legacy_shas(root: &Path) -> Vec<String> {
+    let path = root.join("gates/gates-trailer-legacy.txt");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
 }
 
 fn short(sha: &str) -> &str {
