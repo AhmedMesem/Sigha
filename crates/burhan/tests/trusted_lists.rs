@@ -84,9 +84,9 @@ fn trusted_names() -> Vec<&'static str> {
 fn the_rules_are_three_lists_and_the_total_is_pinned() {
     let rules = public_fns().len() - HELPERS;
     assert_eq!(
-        rules, 44,
-        "the kernel holds {} rules; the three lists say 23 arithmetic + 20 logic + 1 numeral = \
-         44. Add the new rule to the list it belongs to and raise these numbers in the same \
+        rules, 45,
+        "the kernel holds {} rules; the three lists say 24 arithmetic + 20 logic + 1 numeral = \
+         45. Add the new rule to the list it belongs to and raise these numbers in the same \
          commit, or take it back out.",
         rules
     );
@@ -99,14 +99,14 @@ fn the_rules_are_three_lists_and_the_total_is_pinned() {
         logic_in_trusted
     );
     let arithmetic = peano::TRUSTED.len() - logic_in_trusted;
-    assert_eq!(arithmetic, 23, "the arithmetic axioms are the entries of TRUSTED that are not logic");
+    assert_eq!(arithmetic, 24, "the arithmetic axioms are the entries of TRUSTED that are not logic");
     assert_eq!(LOGIC.len(), 20, "the logic rules are the nine structural ones, the arrow's two, the disjunction's three, the conjunction's three, `false_elim` and the existential's two");
     assert_eq!(NUMERAL.len(), 1, "numeral computation is eval_lit alone");
 
     assert_eq!(
         arithmetic + LOGIC.len() + NUMERAL.len(),
         rules,
-        "19 + 20 + 1 is the kernel's rule count, and the three lists have to add up to it"
+        "24 + 20 + 1 is the kernel's rule count, and the three lists have to add up to it"
     );
 }
 
