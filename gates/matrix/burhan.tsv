@@ -36,7 +36,7 @@
 # wording-review pow/total: prose: every base and exponent has a value needs `Exists` around `Pow`
 # wording-review z/associative: the statement is implied by the note and never written
 # wording-review z/cancellation: the statement is implied by the note and never written
-# tree: 907f1d9 (11 December 2026).
+# tree: 9c42350 (11 December 2026), the base this was re-measured on after the five `?` fixes.
 add	commutative	proved	theorem add_comm peano.rs:248	-	-	-
 add	associative	proved	theorem add_assoc peano.rs:268	-	-	-
 add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`	second-operation
