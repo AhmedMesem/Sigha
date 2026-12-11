@@ -40,7 +40,7 @@ crates/sigha-squashfs/src/appimage.rs		on-path: crates/sigha-appimage/src/launch
 crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1117
 crates/sigha-text/src/cff.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/pdf_cff.rs:3
 crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/draw_export.rs:20
-crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:554
+crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:562
 src/bmp_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:48
 src/ccitt.rs	gap: no provenance recorded for this format's fixtures	on-path: src/jbig2.rs:237
 src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:833
