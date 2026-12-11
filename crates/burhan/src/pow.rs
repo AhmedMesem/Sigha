@@ -127,7 +127,10 @@ pub fn pow_at(a: u128, b: u128) -> Result<Thm, Error> {
 /// `pow_unique` takes the base as an argument, so it has no statement with no
 /// arguments and no report rebuilt it until the coverage gate found the gap.
 pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
-    Ok(vec![("pow_unique", pow_unique(&Expr::var("a"))?)])
+    Ok(vec![
+        ("pow_unique", pow_unique(&Expr::var("a"))?),
+        ("pow_add_all", pow_add_all()?),
+    ])
 }
 
 /// `forall a p x. forall q y. Pow(a, p, x) -> Pow(a, q, y) -> Pow(a, p + q, x*y)`.

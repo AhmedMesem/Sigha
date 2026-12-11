@@ -36,6 +36,15 @@ const DECLARED: &[(&str, Shape)] = &[
     ("mul_assoc", Shape::Closed),
     ("distrib", Shape::Scheme),
     ("add_cancel", Shape::Closed),
+    // Landed with the pow batch and its two lemmas. Declared closed and held against
+    // the tree by this test: it prints both shapes when a declaration is wrong.
+    ("zero_sum_all", Shape::Closed),
+    ("no_self_successor", Shape::Closed),
+    ("pow_total", Shape::Closed),
+    ("pow_add", Shape::Closed),
+    ("pow_add_all", Shape::Closed),
+    ("pow_associative", Shape::Closed),
+    ("pow_monotone", Shape::Closed),
     // Landed in main after this gate was written: three cells from the `mul_cancel`
     // lane, each with its own binders and no free variable.
     ("mul_cancel", Shape::Closed),
@@ -154,7 +163,7 @@ fn the_tree_is_mostly_schemes_and_that_is_written_down() {
     let closed = DECLARED.len() - schemes;
     assert_eq!(
         (closed, schemes),
-        (12, 34),
+        (19, 34),
         "the tree has {} closed theorems and {} schemes; this line says what it is so a change is visible",
         closed,
         schemes
