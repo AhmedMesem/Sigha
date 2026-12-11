@@ -5694,9 +5694,9 @@ impl Demo {
             }
             self.pane_b = Some(path.to_string());
         } else if self.split && self.pane_b.as_deref() == Some(path) {
-        } else {
-            self.open_tab(path);
+            return;
         }
+        self.open_tab(path);
     }
 
             /// Ask for the terminal timings to print. Only `--frames` sets this.
