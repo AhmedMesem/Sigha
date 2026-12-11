@@ -211,6 +211,9 @@ pub fn extract_pages(bytes: &[u8]) -> Result<(Vec<PageOutcome>, Stats), Error> {
         let refused_before = stats.forms_refused;
         let mut extractor = Extractor::new(&pdf, &mut stats);
         extractor.run(page);
+        if let Some(e) = extractor.limit.take() {
+            return Err(e);
+        }
         let number = page.index as u32 + 1;
         if let Some(cause) = extractor.refusal.take() {
             out.push(PageOutcome { page: number, outcome: PageBody::Failed(cause) });
@@ -262,6 +265,9 @@ pub fn pages(bytes: &[u8]) -> Result<(Vec<crate::pdf_runs::Page>, Stats), Error>
     for page in pdf.pages()? {
         let mut extractor = Extractor::new(&pdf, &mut stats);
         extractor.run(&page);
+        if let Some(e) = extractor.limit.take() {
+            return Err(e);
+        }
         let (lines, rotated) = layout_lines(&extractor.runs);
         let runs = lines
             .into_iter()
@@ -416,12 +422,29 @@ fn cid_widths(pdf: &Pdf<'_>, dict: &Dict) -> (HashMap<u32, f64>, f64) {
         (widths, default)
     }
 
-fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
+/// A stream's bytes, or `None` when it cannot be read.
+///
+/// A stream past a ceiling is not one that could not be read: its bytes are
+/// the content, and answering `None` would put a document back together without
+/// them and call the result the document. The refusal is left in `limit` for
+/// the caller to return.
+fn decoded(pdf: &Pdf<'_>, s: &crate::pdf::Stream, limit: &mut Option<Error>) -> Option<Vec<u8>> {
+    match pdf.decode_stream(s) {
+        Ok(bytes) => Some(bytes),
+        Err(e @ Error::Limit { .. }) => {
+            *limit = Some(e);
+            None
+        }
+        Err(_) => None,
+    }
+}
+
+fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats, limit: &mut Option<Error>) -> Font {
         let to_unicode = dict
             .get("ToUnicode")
             .and_then(|o| pdf.resolve(o).ok())
             .and_then(|o| match o {
-                Obj::Stream(s) => pdf.decode_stream(&s).ok(),
+                Obj::Stream(s) => decoded(pdf, &s, limit),
                 _ => None,
             })
             .map(|bytes| parse_cmap(&bytes));
@@ -435,7 +458,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
         let mut codespace: Vec<(usize, u32, u32)> = Vec::new();
         if two_byte
             && let Some(Obj::Stream(s)) = dict.get("Encoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
-            && let Ok(bytes) = pdf.decode_stream(&s)
+            && let Some(bytes) = decoded(pdf, &s, limit)
         {
             codespace = parse_codespace(&bytes);
         }
@@ -445,7 +468,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
         let mut gid_to_unicode: Option<HashMap<u32, u32>> = None;
         if two_byte {
             if let Some(Obj::Stream(s)) = dict.get("Encoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
-                && let Ok(bytes) = pdf.decode_stream(&s)
+                && let Some(bytes) = decoded(pdf, &s, limit)
             {
                 let map = parse_cid_ranges(&bytes);
                 if !map.is_empty() {
@@ -454,7 +477,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
             }
             if let Some(descendant) = descendant_font(pdf, dict) {
                 if let Some(Obj::Stream(s)) = descendant.get("CIDToGIDMap").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
-                    && let Ok(bytes) = pdf.decode_stream(&s)
+                    && let Some(bytes) = decoded(pdf, &s, limit)
                 {
                     let mut gids: Vec<u16> = Vec::with_capacity(bytes.len() / 2);
                     for chunk in bytes.as_chunks::<2>().0 {
@@ -464,7 +487,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
                 }
                 if let Some(descriptor) = font_descriptor(pdf, &descendant)
                     && let Some(Obj::Stream(s)) = descriptor.get("FontFile2").map(|o| pdf.resolve(o).unwrap_or(Obj::Null))
-                    && let Ok(bytes) = pdf.decode_stream(&s)
+                    && let Some(bytes) = decoded(pdf, &s, limit)
                 {
                     gid_to_unicode = crate::pdf_truetype::gid_to_unicode(&bytes);
                 }
@@ -510,7 +533,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
         
         if !two_byte
             && matches!(encoding, Encoding::Simple)
-            && let Some(names) = type1_builtin_encoding(pdf, dict)
+            && let Some(names) = type1_builtin_encoding(pdf, dict, limit)
         {
             let mut differences: HashMap<u8, String> = HashMap::new();
             for (code, name) in names {
@@ -521,7 +544,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
         
         let mut type1c_program: Option<Vec<u8>> = None;
         if !two_byte && (base.is_none() || widths.is_empty()) {
-            type1c_program = cff_program_data(pdf, dict);
+            type1c_program = cff_program_data(pdf, dict, limit);
         }
         if !two_byte
             && base.is_none()
@@ -571,12 +594,12 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats) -> Font {
 
 
 
-fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<(u8, String)>> {
+fn type1_builtin_encoding(pdf: &Pdf<'_>, dict: &Dict, limit: &mut Option<Error>) -> Option<Vec<(u8, String)>> {
     let descriptor = dict.get("FontDescriptor").and_then(|o| pdf.resolve(o).ok())?;
     let Obj::Dict(descriptor) = descriptor else { return None };
     let file = descriptor.get("FontFile").and_then(|o| pdf.resolve(o).ok())?;
     let Obj::Stream(stream) = file else { return None };
-    let data = pdf.decode_stream(&stream).ok()?;
+    let data = decoded(pdf, &stream, limit)?;
     let head_len = data.windows(5).position(|w| w == b"eexec").unwrap_or(data.len().min(65536));
     let head = String::from_utf8_lossy(data.get(..head_len).unwrap_or(&data)).to_string();
     let at = head.find("/Encoding")?;
@@ -1400,6 +1423,9 @@ struct Extractor<'a, 'b> {
     font: Option<String>,
     
     refusal: Option<PageCause>,
+    /// A stream past a ceiling, kept until the extraction can say so: a font
+    /// stream that is too large is not a font that could not be read.
+    limit: Option<Error>,
     size: f64,
     
     gs: GState,
@@ -1422,6 +1448,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
             fonts: HashMap::new(),
             font: None,
             refusal: None,
+            limit: None,
             size: 12.0,
             gs: GState::new([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
             gstack: Vec::new(),
@@ -1503,7 +1530,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
         };
         for (name, value) in fonts.entries() {
             if let Obj::Dict(d) = self.pdf.resolve(value).unwrap_or(Obj::Null) {
-                self.fonts.insert(name.to_string(), font_from_dict(self.pdf, &d, self.stats));
+                self.fonts.insert(name.to_string(), font_from_dict(self.pdf, &d, self.stats, &mut self.limit));
             }
         }
     }
@@ -2360,12 +2387,12 @@ fn last_string(operands: &[Tok]) -> Option<&[u8]> {
     }
 }
 
-pub(crate) fn cff_program_data(pdf: &Pdf<'_>, dict: &Dict) -> Option<Vec<u8>> {
+pub(crate) fn cff_program_data(pdf: &Pdf<'_>, dict: &Dict, limit: &mut Option<Error>) -> Option<Vec<u8>> {
     let descriptor = dict.get("FontDescriptor").and_then(|o| pdf.resolve(o).ok())?;
     let Obj::Dict(descriptor) = descriptor else { return None };
     let file = descriptor.get("FontFile3").and_then(|o| pdf.resolve(o).ok())?;
     let Obj::Stream(stream) = file else { return None };
-    pdf.decode_stream(&stream).ok()
+    decoded(pdf, &stream, limit)
 }
 
 pub(crate) fn type1c_encoding_of(data: &[u8]) -> Option<HashMap<u8, String>> {
@@ -2469,5 +2496,123 @@ fn expand_ligature(c: char) -> String {
         '\u{FB04}' => "ffl".to_string(),
         '\u{FB05}' | '\u{FB06}' => "st".to_string(),
         c => c.to_string(),
+    }
+}
+#[cfg(test)]
+mod font_stream_limit_tests {
+    use super::*;
+
+    /// A one-page document whose font `F1` carries a `/ToUnicode` stream of
+    /// `body`, deflated, and a page that draws a glyph with that font.
+    fn document(body: &[u8]) -> Vec<u8> {
+        let mut out: Vec<u8> = b"%PDF-1.7\n".to_vec();
+        let mut offsets: Vec<usize> = Vec::new();
+        let obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, n: usize, head: &str, tail: &[u8]| {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{n} 0 obj\n{head}\n").as_bytes());
+            out.extend_from_slice(tail);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+        obj(&mut out, &mut offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>", b"");
+        obj(&mut out, &mut offsets, 2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", b"");
+        obj(
+            &mut out,
+            &mut offsets,
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            b"",
+        );
+        obj(
+            &mut out,
+            &mut offsets,
+            4,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+            b"",
+        );
+        let content = b"BT /F1 12 Tf (A) Tj ET";
+        obj(
+            &mut out,
+            &mut offsets,
+            5,
+            &format!("<< /Length {} >>\nstream\n", content.len()),
+            content,
+        );
+        obj(
+            &mut out,
+            &mut offsets,
+            6,
+            &format!("<< /Length {} /Filter /FlateDecode >>\nstream\n", body.len()),
+            body,
+        );
+        let xref_at = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
+        for off in &offsets {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n", offsets.len() + 1).as_bytes(),
+        );
+        out
+    }
+
+    /// One literal and then copies of it, each 258 bytes: a few hundred
+    /// kilobytes of input that ask for more than `MAX_STREAM` bytes.
+    fn bomb() -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut bit: u8 = 0;
+        let mut at: u32 = 0;
+        let push = |out: &mut Vec<u8>, bit: &mut u8, at: &mut u32, one: bool| {
+            if one {
+                *bit |= 1 << *at;
+            }
+            *at += 1;
+            if *at == 8 {
+                out.push(*bit);
+                *bit = 0;
+                *at = 0;
+            }
+        };
+        push(&mut out, &mut bit, &mut at, true);
+        push(&mut out, &mut bit, &mut at, true);
+        push(&mut out, &mut bit, &mut at, false);
+        for i in (0..8).rev() {
+            push(&mut out, &mut bit, &mut at, (0x71u32 >> i) & 1 == 1);
+        }
+        for _ in 0..(crate::pdf::MAX_STREAM / 258 + 1) {
+            for i in (0..8).rev() {
+                push(&mut out, &mut bit, &mut at, (0xC5u32 >> i) & 1 == 1);
+            }
+            for _ in 0..5 {
+                push(&mut out, &mut bit, &mut at, false);
+            }
+        }
+        for _ in 0..7 {
+            push(&mut out, &mut bit, &mut at, false);
+        }
+        if at > 0 {
+            out.push(bit);
+        }
+        out
+    }
+
+    #[test]
+    fn a_font_stream_past_the_ceiling_leaves_the_extraction_as_a_limit() {
+        let bytes = document(&bomb());
+        let got = extract(&bytes);
+        assert!(
+            matches!(got, Err(Error::Limit { what: "bytes in a decoded stream", .. })),
+            "a font stream past the ceiling was not refused: {:?}",
+            got.map(|t| t.len())
+        );
+    }
+
+    #[test]
+    fn a_font_stream_that_is_damaged_is_still_skipped() {
+        let bytes = document(b"this is not a deflate stream at all");
+        let got = extract(&bytes);
+        assert!(
+            matches!(got, Ok(_)),
+            "a damaged font stream stopped the extraction: {got:?}"
+        );
     }
 }
