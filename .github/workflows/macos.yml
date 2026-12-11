@@ -33,6 +33,30 @@ on:
   # landing.yml's job, which calls this workflow on a push to main.
   pull_request:
     branches: [main]
+    # The full macOS build costs the most of anything here and the queue is what
+    # the day is spent on, so a pull request pays for it only when it can change
+    # what a macOS build does: the window and platform layer, the app, the
+    # manifests that decide what is compiled, a build script, or either workflow.
+    # A change to a list under gates/, a fixture or a document cannot. A crate that
+    # is not in this list can still break the build by moving a target condition
+    # (`cfg(target_os)`, `cfg(target_arch)`, `cfg(target_pointer_width)`,
+    # `cfg(unix)`, `cfg(not(windows))`), and that is a change of a line rather than
+    # a directory, so `verify.yml`'s `changes` job reads it from the diff; this
+    # workflow is the full build and keeps the directory list. The label `macos`
+    # asks for it on any pull request (macos-on-label.yml), and a push to main
+    # still gets it through landing.yml's call.
+    paths:
+      - '.github/workflows/macos.yml'
+      - '.github/workflows/verify.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'crates/**/build.rs'
+      - 'crates/lawha/**'
+      - 'crates/sigha-cli/**'
+      - 'crates/sigha-codecs/**'
+      - 'crates/sigha-appimage/**'
+      - 'src/**'
   # landing.yml calls this on a push to main: the dmg it publishes has to be built from the
   # commit the landing is publishing, and the only way to guarantee that is to build it
   # inside that run. A tagged run does not call it - release.yml has its own macos job.

@@ -1,0 +1,18 @@
+name: macos on label
+
+# A pull request runs the macOS build only when it touches something a macOS build
+# can break (the paths list in macos.yml). This is the way to ask for it anyway:
+# add the `macos` label to the pull request and this calls the same workflow, so
+# the check that runs is the one macos.yml defines, not a copy of it.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    if: github.event.label.name == 'macos'
+    uses: ./.github/workflows/macos.yml
