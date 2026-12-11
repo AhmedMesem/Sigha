@@ -214,8 +214,10 @@ fn sniff_head(b: &[u8], total: Option<usize>) -> Option<Sniff> {
         if lower.contains("<svg") {
             return s("image", "SVG", "svg");
         }
-        if lower.trim_start().starts_with("<?xml") {
-            return s("html", "XML", "html");
+        if starts_xml_declaration(b) {
+            // XML is not HTML: sending it to the HTML reader can silently
+            // discard element structure. Let the caller refuse it by name.
+            return None;
         }
         // A drawing states its structure in pairs, one group code and one
         // value, and the first pair is always the code 0 and SECTION. That pair
@@ -359,6 +361,9 @@ fn iso_bmff(b: &[u8]) -> Sniff {
 /// Recognition is not reading: nothing here decodes a byte of any of them.
 pub fn unreadable_format(b: &[u8]) -> Option<&'static str> {
     let starts = |p: &[u8]| b.len() >= p.len() && b.get(..p.len()) == Some(p);
+    if starts_xml_declaration(b) {
+        return Some("XML");
+    }
     if starts(b"8BPS") {
         return Some("Photoshop document");
     }
@@ -387,6 +392,12 @@ pub fn unreadable_format(b: &[u8]) -> Option<&'static str> {
         return Some("SQLite database");
     }
     None
+}
+
+fn starts_xml_declaration(b: &[u8]) -> bool {
+    let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
+    let b = b.iter().position(|c| !c.is_ascii_whitespace()).map_or(&b[b.len()..], |at| &b[at..]);
+    b.starts_with(b"<?xml") && b.get(5).is_some_and(u8::is_ascii_whitespace)
 }
 
 fn looks_like_text(b: &[u8]) -> bool {
