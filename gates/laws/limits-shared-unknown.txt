@@ -1,19 +1,5 @@
 # The consts written in more than one file, with one value, that no group
 # covers. The number is a ratchet: the gate fails when it grows, and it is
 # lowered when a group is cut. The rows below are the record, read on demand.
-# unknown: 15
-ATLAS_ID	1	2 files
-CONST_BITS	13	2 files
-HASH_BITS	15	3 files
-HEAD	4096	2 files
-MAX_SF_DELTA	60	2 files
+# unknown: 1
 MAX_STYLE_CHAIN	16	2 files
-MOD	65521	2 files
-NONCE	12	2 files
-NO_FRAGMENT	65535	2 files
-OP_QUERY_EXTENSION	98	2 files
-PARSE	0	2 files
-POLLIN	1	2 files
-RTLD_NOW	2	2 files
-SS	4	2 files
-SYNC	71	2 files
