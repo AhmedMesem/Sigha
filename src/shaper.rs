@@ -38,6 +38,23 @@ pub const fn action_mask(a: u8) -> u32 {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn glyph_for_test(gid: u16) -> GlyphInfo {
+    GlyphInfo {
+        cp: 0,
+        gid,
+        mapped: true,
+        cluster: 0,
+        mask: MASK_GLOBAL,
+        action: action::NONE,
+        gc: 0,
+        ccc: 0,
+        x_advance: 0,
+        x_offset: 0,
+        y_offset: 0,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GlyphInfo {
     pub cp: u32,

@@ -527,6 +527,13 @@ pub struct MarkIndex {
 
 impl MarkIndex {
     fn build(ma: &crate::font_layout::MarkAttach) -> MarkIndex {
+        // Counted here, at the work. The counter used to sit in
+        // face_mark_indexes, which only sees the builds the cache does, so a
+        // path that built its own index was invisible to it. Always compiled,
+        // not behind devtools, so the test that holds this invariant runs in
+        // the ordinary suite. A build happens once per subtable per face plus
+        // one per bypass, so the cost is a handful of atomic adds per parse.
+        GPOS_IDX_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         MarkIndex {
             marks: ma.marks.iter().map(|(g, c, a)| (*g, (*c, *a))).collect(),
             attaches: ma
@@ -565,7 +572,6 @@ pub fn face_mark_indexes(data: &[u8], gpos: &Layout) -> FaceMarkIndexes {
                 Ok(ma) => Ok(std::sync::Arc::new(MarkIndex::build(&ma))),
                 Err(e) => Err(e),
             };
-            dev_inc!(GPOS_IDX_BUILDS, 1);
             out.insert((sub, kind), built);
         }
     }
@@ -577,7 +583,6 @@ pub fn face_mark_indexes(data: &[u8], gpos: &Layout) -> FaceMarkIndexes {
 /// With the feature off these statics do not exist and every call site compiles
 /// to nothing, so no release number can be affected by an instrument. With it
 /// on, the counters are read by tests/harness/src/bin/shape_page.rs.
-#[cfg(feature = "devtools")]
 pub static GPOS_IDX_BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(feature = "devtools")]
 pub static GPOS_AO_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -914,4 +919,112 @@ pub fn apply_kern_fallback(data: &[u8], buf: &mut [GlyphInfo]) -> usize {
         applied += 1;
     }
     applied
+}
+
+#[cfg(test)]
+mod no_builds_while_shaping {
+    use super::*;
+
+    fn be16(v: u16) -> [u8; 2] {
+        v.to_be_bytes()
+    }
+
+    /// Two lookups: 0 is a chain context (format 2) whose single rule fires on
+    /// the first glyph and records lookup 1, and 1 is a mark to base lookup.
+    /// The chain subtable is at 0, the mark subtable at 36.
+    fn blob() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend(be16(2));
+        d.extend(be16(14));
+        d.extend(be16(0));
+        d.extend(be16(0));
+        d.extend(be16(0));
+        d.extend(be16(1));
+        d.extend(be16(20));
+        d.extend(be16(1));
+        d.extend(be16(1));
+        d.extend(be16(11));
+        d.extend(be16(1));
+        d.extend(be16(4));
+        d.extend(be16(0));
+        d.extend(be16(1));
+        d.extend(be16(0));
+        d.extend(be16(1));
+        d.extend(be16(0));
+        d.extend(be16(1));
+        assert_eq!(d.len(), 36, "the mark subtable starts here");
+        d.extend(be16(1));
+        d.extend(be16(12));
+        d.extend(be16(18));
+        d.extend(be16(1));
+        d.extend(be16(24));
+        d.extend(be16(36));
+        d.extend(be16(1));
+        d.extend(be16(1));
+        d.extend(be16(10));
+        d.extend(be16(1));
+        d.extend(be16(1));
+        d.extend(be16(11));
+        d.extend(be16(1));
+        d.extend(be16(0));
+        d.extend(be16(6));
+        d.extend(be16(1));
+        d.extend(be16(0));
+        d.extend(be16(0));
+        d.extend(be16(1));
+        d.extend(be16(4));
+        d.extend(be16(1));
+        d.extend(be16(0));
+        d.extend(be16(0));
+        assert_eq!(d.len(), 82);
+        d
+    }
+
+    fn layout() -> crate::font_layout::Layout {
+        use crate::font_layout::{Feature, LangSys, Lookup, Script};
+        crate::font_layout::Layout {
+            major: 1,
+            minor: 0,
+            scripts: vec![Script {
+                tag: *b"DFLT",
+                default: Some(LangSys { required: None, features: vec![0] }),
+                langs: Vec::new(),
+            }],
+            features: vec![Feature { tag: *b"mark", lookups: vec![0] }],
+            lookups: vec![
+                Lookup { kind: 8, flag: 0, mark_filtering_set: None, subtables: 1, subtable_offsets: vec![0] },
+                Lookup { kind: 4, flag: 0, mark_filtering_set: None, subtables: 1, subtable_offsets: vec![36] },
+            ],
+        }
+    }
+
+    /// A mark lookup reached through a chain must use the face's index. The
+    /// invariant is that shaping builds no index at all: everything a face
+    /// needs is built when its layout is parsed.
+    ///
+    /// No face in this tree reaches this path today (Noto Naskh Arabic has no
+    /// chained GPOS lookups at all, and the Latin faces' chains never match the
+    /// text we shape), so this fixture is constructed. It holds the path open
+    /// rather than reporting a defect that shows up in a document today.
+    #[test]
+    fn a_mark_lookup_reached_through_a_chain_builds_no_index() {
+        let data = blob();
+        let gpos = layout();
+        let indexes = face_mark_indexes(&data, &gpos);
+        GPOS_IDX_BUILDS.store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let mut buf = vec![
+            crate::shaper::glyph_for_test(11),
+            crate::shaper::glyph_for_test(10),
+        ];
+        apply_marks(&data, &gpos, None, b"DFLT", &mut buf, &indexes)
+            .expect("the chain fires and the mark lookup applies");
+
+        let built = GPOS_IDX_BUILDS.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            built, 0,
+            "shaping built {built} mark index(es) instead of using the {n} the face's layout already holds",
+            n = indexes.len()
+        );
+    }
 }
