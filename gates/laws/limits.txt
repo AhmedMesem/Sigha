@@ -488,7 +488,7 @@ src/font_subset.rs|cmp|while entry_selector < 15 && (2u16 << entry_selector) <= 
 src/gif_write.rs|cmp|if hist.len() > palette.len() && separate(&mut palette, &stats) >= SETTLE_MIN_MERGED {	none: unrecorded
 src/gif_write.rs|cmp|if n as usize > MAX_CANDIDATES {	none: unrecorded
 src/gif_write.rs|cmp|if next < MAX_CODE {	none: unrecorded
-src/gif_write.rs|cmp|if w > 65_535 || h > 65_535 {	none: unrecorded
+src/gif_write.rs|cmp|if w > MAX_SIDE || h > MAX_SIDE {	format: a gif side is a 16-bit field, and burhan::machine::prove_gif_side_is_exact proves the field carries the side under this bound
 src/imgconv.rs|cmp|if img.width() > 65_535 || img.height() > 65_535 {	none: unrecorded
 src/imgconv.rs|cmp|} else if block.len() > crate::meta::EXIF_MAX && matches!(ext, | ) {	none: unrecorded
 src/jbig2.rs|checked|let data = d.get(dp..dp.checked_add(len)?)?;	none: unrecorded

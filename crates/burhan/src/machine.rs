@@ -167,3 +167,118 @@ pub fn prove_rgba_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
 pub fn prove_render_rgb_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
     prove_raster_bytes(3, sigha_limits::MAX_RENDER_BYTES as u128)
 }
+
+/// The largest side a gif can carry, as `gif_write::MAX_SIDE` states it: the
+/// logical screen width and height and an image descriptor's frame size are
+/// 16-bit fields, so the writer refuses a picture with a larger side before it
+/// writes either number.
+pub const GIF_MAX_SIDE: u64 = 65_535;
+
+/// The value a field of `bits` bits carries for `w`: the low `bits` bits, which
+/// is what a narrowing cast to that width keeps.
+///
+/// This is the function the proofs below are about, and it is the cast the
+/// writers perform, not a copy of its shape: `w as u16` is `w % 2^16`, and for
+/// a value wider than the field the file then states a number the code did not
+/// mean, with nothing failing.
+pub fn field_value(w: u64, bits: u32) -> u64 {
+    w % (1u64 << bits)
+}
+
+/// The value a 16-bit gif field carries for a side of `w` pixels.
+pub fn gif_side_field(w: u64) -> u64 { field_value(w, 16) }
+
+/// The value a 16-bit mp4 field carries for a side of `w` pixels.
+pub fn mp4_side_field(w: u64) -> u64 { field_value(w, 16) }
+
+/// Proof that a value the code admits (`w <= 2^bits - 1`) is carried by a field
+/// of `bits` bits whole: dividing `w` by `2^bits` has quotient zero and
+/// remainder `w`.
+///
+/// The bound is the whole content of the claim, and it is the field's own
+/// width, which is what `bridge::U16_MAX` and its siblings say about the type.
+/// The proof is the same at every width: nothing about it mentions 16.
+pub fn prove_field_is_exact(bits: u32) -> Result<(Prop, Thm), Error> {
+    prove_field_is_exact_at(bits, (1u128 << bits) - 1)
+}
+
+/// The same proof with the bound written out, so a test can hand it a bound one
+/// larger and watch the kernel refuse: at `2^bits` the remainder no longer fits
+/// under the divisor, and the value is lost.
+pub fn prove_field_is_exact_at(bits: u32, max: u128) -> Result<(Prop, Thm), Error> {
+    let hyp = Prop::Le(Expr::var("w"), Expr::lit(max), Expr::var("k"));
+    let h = assume(hyp.clone());
+    Ok((hyp, prove_field_is_exact_from(bits, max, &h)?))
+}
+
+/// The same argument, from a bound that is already a theorem rather than an
+/// assumption. A length whose stated bound sits below the field's maximum needs
+/// this: the bound it arrives with is `w <= stated`, and the field's own maximum
+/// is reached by `order::le_trans`.
+pub fn prove_field_is_exact_from(bits: u32, max: u128, h: &Thm) -> Result<Thm, Error> {
+    let (w, k) = match h.concl() {
+        Prop::Le(w, _, k) => (w.clone(), k.clone()),
+        _ => return Err(Error::Shape("prove_field_is_exact_from needs a bound on w")),
+    };
+    let divisor = Expr::lit(1u128 << bits);
+    // w = 0 * 2^bits + w: the quotient is zero because the remainder is all of w.
+    let zero_times = zero_mul_ax(&divisor); // 0 * 2^bits = 0
+    let to_w = trans(&add_congr(&zero_times, &refl(&w))?, &zero_add_ax(&w))?; // 0*2^bits + w = w
+    let eq = sym(&to_w)?; // w = 0*2^bits + w
+    // S(w) + k = 2^bits: the remainder leaves no room for another divisor.
+    let up = trans(&succ_add_ax(&w, &k), &succ_congr(&le_elim(h)?)?)?; // S(w) + k = S(max)
+    let lt = trans(&up, &succ_lit(max)?)?; // S(w) + k = max + 1
+    divmod_intro(&w, &divisor, &Expr::lit(0), &w, &k, &eq, &lt)
+}
+
+/// The length rule at a field: a length with a stated bound below the field's
+/// maximum is written whole. `sigha-net`'s `tls.rs` states both bounds in its own
+/// guards, one per shape: `out.len() > u16::MAX as usize` for the HKDF label's
+/// length, and `payload.len() > MAX_PLAIN` for a record's, where `MAX_PLAIN` is
+/// 16_384 and the field is a u16. A stated bound past the field is refused, not
+/// assumed, so the rule cannot be pointed at a site whose bound does not fit.
+pub fn prove_len_is_exact(bits: u32, stated: u128) -> Result<(Prop, Thm), Error> {
+    let max = (1u128 << bits) - 1;
+    if stated > max {
+        return Err(Error::Numeral("prove_len_is_exact: the stated bound is past the field"));
+    }
+    let hyp = Prop::Le(Expr::var("w"), Expr::lit(stated), Expr::var("k"));
+    let h = assume(hyp.clone());
+    let to_max = if stated == max { h } else { order::le_trans(&h, &order::lit_le(stated, max)?)? };
+    Ok((hyp, prove_field_is_exact_from(bits, max, &to_max)?))
+}
+
+/// Proof that a side the gif writer accepts (`w <= GIF_MAX_SIDE`) is carried by
+/// its 16-bit field whole.
+///
+/// `gif_write::MAX_SIDE` is why the guard refuses a wider picture; this is the
+/// step that turns "the guard exists" into "the write states the side it was
+/// given".
+pub fn prove_gif_side_is_exact() -> Result<(Prop, Thm), Error> {
+    prove_field_is_exact_at(16, GIF_MAX_SIDE as u128)
+}
+
+/// The gif proof at a bound written out, for the test that hands it one too
+/// large.
+pub fn prove_gif_side_is_exact_at(max: u128) -> Result<(Prop, Thm), Error> {
+    prove_field_is_exact_at(16, max)
+}
+
+/// Proof that a value a writer admits up to `u32::MAX` is carried by its 32-bit
+/// field whole. Two shapes of guard state this bound in `mp4_write`: five
+/// durations clamp (`total.min(u32::MAX as u64) as u32`), and the movie header
+/// widens instead (`if duration > u32::MAX as u64` takes the 64-bit version, and
+/// the narrow path writes `duration as u32`). Either way the precondition the
+/// lemma asks for is the one the guard supplies. Nothing here mentions 32 except
+/// this line: the lemma is the same one the 16-bit fields use.
+pub fn prove_u32_field_is_exact() -> Result<(Prop, Thm), Error> {
+    prove_field_is_exact_at(32, crate::bridge::U32_MAX as u128)
+}
+
+/// Proof that a value a writer admits up to `u16::MAX` is carried by its 16-bit
+/// field whole. Two writers state that bound in their own guard and this is the
+/// claim their cast relies on: `mp4_write`'s `spec.width > u16::MAX as u32`, and
+/// `mpegts_mux`'s `total > u16::MAX as usize`.
+pub fn prove_u16_field_is_exact() -> Result<(Prop, Thm), Error> {
+    prove_field_is_exact_at(16, crate::bridge::U16_MAX as u128)
+}

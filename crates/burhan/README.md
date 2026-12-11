@@ -6,6 +6,19 @@ First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64:
 
 Second property, on code the tree really calls: if `w` and `h` are `u32` and `(w*h)*4 <= 320_000_000` (the budget `util::check_pixels` enforces), then every node of `sigha_limits::rgba_bytes` stays inside u64, so the byte count of an RGBA8 raster is the true one and `None` happens exactly when it does not fit.
 
+Third property, on code that writes a file, and it is one proof at every field
+width: a narrowing write is exact under the field's own width. Given
+`w <= 2^bits - 1`, dividing `w` by `2^bits` has quotient zero and remainder `w`
+(`machine::prove_field_is_exact`), and one past the bound the field carries
+zero. Six writers are bound to it, each through its own guard and its own
+constant, in the three shapes a guard takes: `gif_write::encode_with` (`MAX_SIDE`),
+`mp4_write`'s `avc1_entry` (`u16::MAX`) and `mpegts_mux`'s packet length
+(`u16::MAX`) refuse a value over the bound; `mp4_write`'s five durations
+(`u32::MAX`) clamp to it with a `min` before the cast; and `mp4_write`'s movie
+header widens the field to 64 bits one past it. The guard is the whole difference
+between a correct file and a number the file states and the picture does not
+have.
+
 ## Run
     cargo test --offline
     cargo run --offline --example prove_double
