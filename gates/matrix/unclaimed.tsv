@@ -94,3 +94,4 @@ zero_sum_at	instance	peano.rs
 mul_fits_from	applied	bounds.rs
 shift_fits_from	applied	bounds.rs
 sum_fits_from	applied	bounds.rs
+ceil_by_eight_exists	applied	crates/burhan/src/tiff.rs
