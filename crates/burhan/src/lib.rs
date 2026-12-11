@@ -20,5 +20,6 @@ pub mod kernel;
 pub mod machine;
 pub mod order;
 pub mod peano;
+pub mod z;
 
 pub use kernel::{Error, Expr, Prop, Thm};
