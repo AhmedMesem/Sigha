@@ -24,9 +24,16 @@ pub fn luma_plane(width: usize, height: usize) -> (usize, usize) {
 /// What `Frame::new` allocates for a picture of this size: 384 bytes a
 /// macroblock, being 256 for luma and 128 for the two chroma planes. A ceiling
 /// on the memory held at once has to count this, not the visible samples.
+///
+/// The number is `sigha_limits::padded_picture_bytes`', not a second copy of it:
+/// that function is the rule the burhan certificate in `crates/burhan` proves a
+/// ceiling over, and this is one of its readers. `usize::MAX` stands for "no
+/// allocation this large", which is what `None` says.
 pub fn allocation_bytes(width: usize, height: usize) -> usize {
-    let (stride_y, rows_y) = luma_plane(width, height);
-    stride_y.saturating_mul(rows_y).saturating_mul(3) / 2
+    match sigha_limits::padded_picture_bytes(width as u64, height as u64) {
+        Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
+        None => usize::MAX,
+    }
 }
 
 impl Frame {
@@ -34,7 +41,7 @@ impl Frame {
         let (stride_y, rows_y) = luma_plane(width, height);
         let stride_c = stride_y / 2;
         let rows_c = rows_y / 2;
-        Frame {
+        let frame = Frame {
             width,
             height,
             stride_y,
@@ -42,7 +49,18 @@ impl Frame {
             y: vec![0; stride_y * rows_y],
             u: vec![0; stride_c * rows_c],
             v: vec![0; stride_c * rows_c],
-        }
+        };
+        // The planes are allocated from the geometry, because the strides are
+        // what the decoder indexes with. The total is the rule's, and this is
+        // the check that the geometry still makes that number: a picture that
+        // allocates something else is a different picture, and a ceiling proved
+        // over the rule would not be about it.
+        debug_assert_eq!(
+            allocation_bytes(width, height),
+            frame.y.len() + frame.u.len() + frame.v.len(),
+            "Frame::new({width}, {height}) allocates a number the ceiling is not about"
+        );
+        frame
     }
 
     pub fn sample(&self, plane: usize, x: usize, y: usize) -> u8 {
