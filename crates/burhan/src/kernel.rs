@@ -96,6 +96,12 @@ pub enum Prop {
     /// either half back. `and_intro` carries both, `and_elim_left` and
     /// `and_elim_right` name the half they return; none of them guesses.
     And(Box<Prop>, Box<Prop>),
+    /// `False`: the proposition with no proof.
+    ///
+    /// Nothing constructs one except a hypothesis and the rules that refute
+    /// something (`succ_ne_zero`). `false_elim` is the way out: from `False`,
+    /// any proposition at all, which is the only thing `False` is for.
+    False,
     /// `All(x, p)` binds `x` in `p`. A binder that shadows a name being
     /// substituted is refused, never renamed.
     All(String, Box<Prop>),
@@ -145,6 +151,7 @@ fn names_definition_in(p: &Prop) -> bool {
         Prop::Imp(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::Or(p, q) => names_definition_in(p) || names_definition_in(q),
         Prop::And(p, q) => names_definition_in(p) || names_definition_in(q),
+        Prop::False => false,
         Prop::All(_, body) => names_definition_in(body),
     }
 }
@@ -433,6 +440,30 @@ pub fn and_elim_right(t: &Thm) -> Result<Thm, Error> {
     }
 }
 
+/// `False`  |-  `p`: ex falso, for any `p` at all.
+///
+/// This is the only way out of `False`, and it invents nothing: the theorem it
+/// returns carries every hypothesis the proof of `False` carried, so a caller
+/// gets a conditional fact, not a free one.
+pub fn false_elim(t: &Thm, p: &Prop) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::False => mk(t.hyps.clone(), p.clone()),
+        _ => Err(Error::Shape("false_elim needs a proof of False")),
+    }
+}
+
+/// `S(a) = 0`  |-  `False`: zero is not a successor.
+///
+/// This is a Peano axiom, and it is the one the arithmetic list was missing. The
+/// seventeen rules could add, multiply, cancel, divide and take ceilings, and not
+/// one of them could refute `S(a) = 0`, so `False` was unreachable and a negation
+/// was statable and unprovable.
+pub fn succ_ne_zero(t: &Thm) -> Result<Thm, Error> {
+    match &t.concl {
+        Prop::Eq(Expr::Succ(_), Expr::Lit(0)) => mk(t.hyps.clone(), Prop::False),
+        _ => Err(Error::Shape("succ_ne_zero needs S(a) = 0")),    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Op { Add, Mul }
 /// Numeral computation: Lit(a) op Lit(c) = Lit(r), r computed here with checked arithmetic.
@@ -515,6 +546,7 @@ pub fn mentions(p: &Prop, name: &str) -> bool {
         Prop::Imp(p, q) => mentions(p, name) || mentions(q, name),
         Prop::Or(p, q) => mentions(p, name) || mentions(q, name),
         Prop::And(p, q) => mentions(p, name) || mentions(q, name),
+        Prop::False => false,
         Prop::All(x, body) => x != name && mentions(body, name),
     }
 }
@@ -590,6 +622,7 @@ pub fn subst(p: &Prop, name: &str, with: &Expr) -> Result<Prop, Error> {
             Box::new(subst(p, name, with)?),
             Box::new(subst(q, name, with)?),
         )),
+        Prop::False => Ok(Prop::False),
         Prop::All(x, body) => {
             if x == name {
                 return Err(Error::Shape("subst: the binder shadows the variable being replaced"));

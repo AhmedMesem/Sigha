@@ -29,6 +29,7 @@ pub const TRUSTED: &[&str] = &[
     "succ_congr:  a = c  |-  S(a) = S(c)",
     "succ_lit:    S(Lit n) = Lit (n + 1)",
     "succ_inj:    S(a) = S(c)  |-  a = c   (a property of the constructor, not a fact about +, *, <=; becomes a theorem when structural induction lands)",
+    "succ_ne_zero: S(a) = 0  |-  False   (zero is not a successor: the Peano axiom the arithmetic list was missing)",
     "le_intro:    a + k = b  |-  a <= b   (k is the witness)",
     "le_elim:     a <= b  |-  a + k = b",
     "divmod_intro: a = q*k + r, r + w = k  |-  a = q*k + r with remainder r",
@@ -46,8 +47,9 @@ pub const TRUSTED: &[&str] = &[
     "or_elim:      p or q, p -> r, q -> r  |-  r   (the case split: both branches start from a disjunct and end at the same proposition)",
     "and_intro:    p and q  |-  p and q   (both halves carried)",
     "and_elim_left:  p and q  |-  p",
-    "and_elim_right: p and q  |-  q",];
-
+    "and_elim_right: p and q  |-  q",
+    "false_elim:   False  |-  p   (ex falso, for any p)",
+];
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
 pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
     let mut it = steps.iter();
@@ -427,6 +429,7 @@ pub fn show(p: &Prop) -> String {
         Prop::Imp(p, q) => format!("({} -> {})", show(p), show(q)),
         Prop::Or(p, q) => format!("({} or {})", show(p), show(q)),
         Prop::And(p, q) => format!("({} and {})", show(p), show(q)),
+        Prop::False => "false".to_string(),
         Prop::All(x, body) => format!("forall {}. {}", x, show(body)),
         Prop::ZEq(a, b, c, d) => format!("({} - {}) = ({} - {})", se(a), se(b), se(c), se(d)),
     }
