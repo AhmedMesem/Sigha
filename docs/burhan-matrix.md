@@ -199,7 +199,7 @@ one, because it looks like a plan.
 
 ## What this page does not say
 
-- It does not say a proved cell is checked. Measured on `9c42350 (11 December 2026), the base this was re-measured on after the five `?` fixes`: 16 of the 29
+- It does not say a proved cell is checked. Measured on `9c42350 (2026-12-11)`: 16 of the 29
   theorem names above are called by no test in `crates/burhan/tests/`, and 9 of
   them are rebuilt by no `report()`. Both counts are read from the tree on every run,
   so they cannot go stale in this file.

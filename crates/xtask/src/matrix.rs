@@ -312,6 +312,120 @@ fn kernel_statements(root: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(map)
 }
 
+/// A git answer, or `None` when git could not give one.
+fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The commit the numbers are measured on: the base the branch sits on, not the
+/// branch's own head, because the matrix measures the crate and the branch adds
+/// the matrix. A stamp written by hand said `907f1d9` while the crate had moved,
+/// and the red it produced was about a tree nobody was on.
+fn base_sha(root: &Path) -> Option<String> {
+    git(root, &["merge-base", "HEAD", "origin/main"])
+        .or_else(|| git(root, &["rev-parse", "HEAD"]))
+        .map(|s| s.chars().take(7).collect())
+}
+
+/// Whether the crate the matrix measures is the crate the stamp names. Compared
+/// against the working tree and not against `HEAD`, so a change that has not
+/// been committed yet is still a change the numbers do not cover. The
+/// matrix's own bin lives under `crates/burhan/src/bin` and is not a theorem,
+/// so it is not part of what has to be unchanged.
+fn crate_matches(root: &Path, stamp: &str) -> bool {
+    std::process::Command::new("git")
+        .args([
+            "diff",
+            "--quiet",
+            stamp,
+            "--",
+            "crates/burhan/src",
+            "crates/burhan/tests",
+            ":(exclude)crates/burhan/src/bin",
+        ])
+        .current_dir(root)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// The first word of a data file's `# tree:` line.
+fn stamp_of(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("# tree:") {
+            return rest.split_whitespace().next().map(|s| s.to_string());
+        }
+    }
+    None
+}
+
+/// Write the stamp the base gives, into each data file's own header. Returns the
+/// stamp, so `--write` reports the tree it measured.
+fn write_stamps(root: &Path) -> Result<String, String> {
+    let sha = base_sha(root).ok_or("git did not name the base")?;
+    let date = git(root, &["show", "-s", "--format=%ad", "--date=short", &sha])
+        .unwrap_or_else(|| "unknown date".to_string());
+    let line = format!("# tree: {sha} ({date})");
+    for rel in [CELLS, UNCLAIMED, UNBOUND] {
+        let path = root.join(rel);
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut out: Vec<String> = Vec::new();
+        let mut replaced = false;
+        for l in text.lines() {
+            if l.starts_with("# tree:") {
+                out.push(line.clone());
+                replaced = true;
+            } else {
+                out.push(l.to_string());
+            }
+        }
+        if !replaced {
+            return Err(format!("{rel}: no `# tree:` line to write"));
+        }
+        let mut body = out.join("\n");
+        body.push('\n');
+        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(sha)
+}
+
+/// The stamp has to be the base and the crate has to be the crate it names.
+fn stamp_failures(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let base = match base_sha(root) {
+        Some(b) => b,
+        None => {
+            out.push("git did not name the base, so no stamp can be trusted".to_string());
+            return out;
+        }
+    };
+    for rel in [CELLS, UNCLAIMED, UNBOUND] {
+        match stamp_of(&root.join(rel)) {
+            Some(stamp) if stamp == base => {
+                if !crate_matches(root, &stamp) {
+                    out.push(format!(
+                        "{rel}: the stamp is `{stamp}` and `crates/burhan` has changed since it; re-measure with `cargo xtask matrix --write`"
+                    ));
+                }
+            }
+            Some(stamp) => out.push(format!(
+                "{rel}: the stamp is `{stamp}` and the base is `{base}`; run `cargo xtask matrix --write`"
+            )),
+            None => out.push(format!("{rel}: no `# tree:` line")),
+        }
+    }
+    out
+}
+
 /// The statements the proofs corrected, from the data file's own header.
 fn wrong_statements(path: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -580,6 +694,13 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("matrix: {}: {e}", spath.display());
             return 2;
         }
+        let stamp = match write_stamps(&root) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("matrix: {e}");
+                return 2;
+            }
+        };
         let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
         let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements);
         let path = root.join(PAGE);
@@ -594,7 +715,7 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
         println!(
-            "matrix: wrote {STATEMENTS} ({} statements) and {PAGE} ({} lines) from {} cells and {} unclaimed theorems",
+            "matrix: wrote {STATEMENTS} ({} statements) and {PAGE} ({} lines) from {} cells and {} unclaimed theorems, measured on {stamp}",
             statements.len(),
             page.lines().count(),
             cells.len(),
@@ -636,6 +757,8 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut failures: Vec<String> = Vec::new();
     let mut rebounds: Vec<String> = Vec::new();
+
+    failures.extend(stamp_failures(&root));
 
     // Rule zero: the crate builds. Everything below says a theorem is in the
     // tree, and a theorem in a crate that does not compile is a name.
