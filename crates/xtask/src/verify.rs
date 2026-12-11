@@ -322,7 +322,7 @@ fn closure(seeds: &[String], used_by: &HashMap<String, Vec<String>>) -> HashMap<
 
 /// The numbers off cargo's `test result:` lines, summed over every binary a
 /// package has.
-fn counts(text: &str) -> (usize, usize, usize) {
+pub(crate) fn counts(text: &str) -> (usize, usize, usize) {
     let (mut p, mut f, mut i) = (0usize, 0usize, 0usize);
     for line in text.lines() {
         let Some(rest) = line.split("test result:").nth(1) else { continue };
