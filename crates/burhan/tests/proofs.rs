@@ -643,3 +643,54 @@ fn a_nonzero_left_factor_cancels() {
         "S(m)*a = S(m)*b -> a = b"
     );
 }
+
+/// Dividing by one keeps the number: `DivMod(a, S(0), a, 0, 0)`.
+#[test]
+fn dividing_by_one_keeps_the_number() {
+    use burhan::kernel::*;
+    let t = burhan::divmod::divmod_identity().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "no hypotheses: both equations are the kernel's own");
+    let a = Expr::var("a");
+    let want = Prop::All(
+        "a".into(),
+        Box::new(Prop::DivMod(
+            a.clone(),
+            Expr::Succ(Box::new(Expr::lit(0))),
+            a,
+            Expr::lit(0),
+            Expr::lit(0),
+        )),
+    );
+    assert_eq!(*t.concl(), want, "quotient a, remainder 0, no room left");
+    // and the whole report rebuilds it, which is the check that matters
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("divmod_identity:"), "report names divmod_identity");
+}
+
+/// Division is total: every dividend, every nonzero divisor, a quotient, a
+/// remainder and the room it leaves.
+#[test]
+fn division_is_total() {
+    use burhan::kernel::*;
+    let t = burhan::divmod::divmod_total().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "no hypotheses: nothing about division is assumed");
+    let a = Expr::var("a");
+    let dm = Prop::DivMod(
+        a.clone(),
+        Expr::Succ(Box::new(Expr::var("m"))),
+        Expr::var("q"),
+        Expr::var("r"),
+        Expr::var("w"),
+    );
+    let body = Prop::Exists(
+        "w".into(),
+        Box::new(Prop::Exists(
+            "r".into(),
+            Box::new(Prop::Exists("q".into(), Box::new(dm))),
+        )),
+    );
+    let want = Prop::All("m".into(), Box::new(Prop::All("a".into(), Box::new(body))));
+    assert_eq!(*t.concl(), want, "forall m. forall a. exists q r w. DivMod(a, S(m), q, r, w)");
+    let report = burhan::peano::report().expect("report");
+    assert!(report.contains("divmod_total:"), "report names divmod_total");
+}
