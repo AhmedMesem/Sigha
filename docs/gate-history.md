@@ -118,3 +118,24 @@ more unwired checks than the one that caused this: `perf --check` and
 The rule: a gate is a command a workflow runs, and a command nothing runs is a
 document that reads like a gate. The test of a new check is not that it fails on
 the old state - it is that it fails on the old state *in CI*.
+
+### The stamp was a commit, and it measured the wrong thing
+
+The first repair stamped each data file with the commit it was measured on and
+required the stamp to be the base. On a branch that is right. On `main` it is
+impossible: `HEAD` is `origin/main`, the merge commit is written after the files
+it merges, so the stamp can never equal it. Every merge turned the gate red for a
+reason that had nothing to do with the crate, and a red that is not about the thing
+it measures is the one people learn to skip.
+
+The stamp is now a fingerprint of the crate the matrix measures - every file under
+`crates/burhan/src` and `crates/burhan/tests`, by name and content, hashed - and
+the check asks one question: was the data measured on this content? A merge that
+touches nothing in the crate leaves it green; a comment added to `z.rs` turns it
+red with both fingerprints printed. The commit is kept beside it as
+`# measured at: <sha> (date)`, marked as not a condition.
+
+Measured on 2026-12-11: with the fingerprint stamp, `README.md` edited gives 0
+failures, a line added to `crates/burhan/src/z.rs` gives
+`the data was measured on 9d845542bf703e41 and crates/burhan is 06ba48bf93e146f6`,
+and reverting it returns to 0.
