@@ -53,7 +53,7 @@ fn encode_with(frames: &[Pix], delay_cs: u16, dither: i32) -> Res<Vec<u8>> {
     if w == 0 || h == 0 {
         return Err(format!("gif: empty picture, {}x{}", w, h));
     }
-    if w > 65_535 || h > 65_535 {
+    if w > MAX_SIDE || h > MAX_SIDE {
         return Err(format!(
             "gif: {}x{} does not fit a gif, whose sides are 16 bits",
             w, h
@@ -886,5 +886,44 @@ impl BitWriter {
             self.out.push((self.cur & 0xFF) as u8);
         }
         self.out
+    }
+}
+
+/// The widest or tallest side a gif can carry. The logical screen width and
+/// height in the header, and an image descriptor's frame size, are 16-bit
+/// fields, so a larger picture cannot be written at all.
+///
+/// The number is named because two `as u16` writes above are exact only under
+/// it: a side over the bound would be truncated and the file would state a
+/// width the picture does not have, without failing. `burhan::machine::
+/// prove_gif_side_is_exact` proves the write carries the side whenever the
+/// guard lets it through, and `crates/burhan/tests/proofs.rs` holds this
+/// constant and that proof's bound together.
+pub const MAX_SIDE: u32 = 65_535;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The guard is the only thing standing between a picture and the two
+    /// `as u16` writes, so it is driven here rather than assumed: a side one
+    /// past the field is refused, and nothing is written.
+    #[test]
+    fn a_side_too_wide_for_the_field_is_refused_before_the_cast() {
+        let wide = Rgb8::from_fn(MAX_SIDE + 1, 1, |_, _| [0, 0, 0]);
+        let e = encode(&Pix::Rgb8(wide)).expect_err("a gif side is a 16-bit field");
+        assert!(e.contains("16 bits"), "{}", e);
+    }
+
+    /// And the widest side the field does hold is written and reads back as
+    /// itself: at the bound the cast is exact, which is the half of the claim
+    /// `burhan::machine::prove_gif_side_is_exact` proves in the kernel.
+    #[test]
+    fn the_widest_side_the_field_holds_is_written_and_reads_back_as_itself() {
+        let edge = Rgb8::from_fn(MAX_SIDE, 1, |x, _| [(x & 0xFF) as u8, 0, 0]);
+        let out = encode(&Pix::Rgb8(edge)).expect("the widest side a gif carries");
+        assert_eq!(&out[6..8], &(MAX_SIDE as u16).to_le_bytes());
+        let back = crate::gif_read::decode(&out).expect("a file this build wrote reads back");
+        assert_eq!(back.pix.width(), MAX_SIDE);
     }
 }

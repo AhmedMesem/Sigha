@@ -850,4 +850,26 @@ mod tests {
         assert_eq!(be32(elst, 4), 1, "one edit");
         assert_eq!(be32(elst, 12), 1024, "the edit must skip the priming");
     }
+
+    /// The third shape a guard takes here: the field itself widens. A duration
+    /// that fits the 32-bit version is written as one; one past `u32::MAX` moves
+    /// the whole box to version 1 and a 64-bit field. Move the comparison one
+    /// past the bound and a duration of exactly 2^32 would be written narrow,
+    /// as zero.
+    #[test]
+    fn the_movie_duration_widens_before_it_can_truncate() {
+        let fits = mvhd_box(1000, u64::from(u32::MAX), 2);
+        assert_eq!(fits[8], 0, "a duration that fits keeps the 32-bit version");
+        assert_eq!(be32(&fits, 24), u32::MAX, "the 32-bit field carries it whole");
+
+        let over = mvhd_box(1000, u64::from(u32::MAX) + 1, 2);
+        assert_eq!(over[8], 1, "one past u32::MAX moves to the 64-bit version");
+        let mut d = [0u8; 8];
+        d.copy_from_slice(&over[32..40]);
+        assert_eq!(
+            u64::from_be_bytes(d),
+            u64::from(u32::MAX) + 1,
+            "the 64-bit field carries the duration the 32-bit one could not"
+        );
+    }
 }

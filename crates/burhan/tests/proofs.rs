@@ -229,3 +229,343 @@ fn the_axiom_count_is_pinned_at_thirty() {
          axiom cannot be derived, or derive it and lower the pin"
     );
 }
+
+/// The gif writer refuses a side over `MAX_SIDE` and then writes both sides
+/// with `w as u16`. The proof says that under the guard the field carries the
+/// side whole: quotient zero, remainder the side itself.
+#[test]
+fn the_gif_side_the_kernel_proves_is_the_one_the_writer_writes() {
+    let (pre, t) = prove_gif_side_is_exact().expect("kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::DivMod(
+            Expr::var("w"),
+            Expr::lit(65_536),
+            Expr::lit(0),
+            Expr::var("w"),
+            Expr::var("k")
+        ),
+        "the claim is: dividing the side by 2^16 leaves quotient zero and the side as remainder"
+    );
+    assert_eq!(t.hyps(), &[pre.clone()][..], "the theorem rests on the bound and nothing else");
+    // Read it back the way a consumer would.
+    let eq = divmod_eq(&t).expect("the quotient and the remainder are written down");
+    assert_eq!(
+        *eq.concl(),
+        Prop::Eq(Expr::var("w"), Expr::lit(0) * Expr::lit(65_536) + Expr::var("w"))
+    );
+    let lt = divmod_lt(&t).expect("the remainder fits under the divisor");
+    assert_eq!(
+        *lt.concl(),
+        Prop::Eq(Expr::Succ(Box::new(Expr::var("w"))) + Expr::var("k"), Expr::lit(65_536))
+    );
+
+    // The bound the proof names is the one the writer refuses above. The
+    // constant is read out of `src/gif_write.rs`, so moving either number
+    // without the other turns this red instead of leaving the proof about a
+    // number the code no longer compares against.
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/gif_write.rs"),
+    )
+    .expect("the gif writer's source");
+    assert!(
+        src.contains("if w > MAX_SIDE || h > MAX_SIDE {"),
+        "the guard no longer compares the sides against MAX_SIDE"
+    );
+    let declared: u64 = src
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("pub const MAX_SIDE: u32 = "))
+        .map(|n| n.trim_end_matches(';').replace('_', ""))
+        .and_then(|n| n.parse().ok())
+        .expect("a `pub const MAX_SIDE: u32 = <number>;` in the writer");
+    assert_eq!(declared, GIF_MAX_SIDE, "the writer's bound and the proof's bound are two numbers");
+
+    // The mirror is the cast, not a copy of its shape: for every side the
+    // writer accepts, what the machine writes and reads back is the side.
+    for w in 0..=GIF_MAX_SIDE {
+        assert_eq!(u64::from(w as u16), gif_side_field(w), "w = {w}");
+        assert_eq!(gif_side_field(w), w, "w = {w}");
+    }
+    // And the bound is tight: one past it the field carries zero, so a guard
+    // that admitted 2^16 would write a file stating a width the picture does
+    // not have, and nothing would fail.
+    assert_eq!(gif_side_field(GIF_MAX_SIDE + 1), 0);
+    assert_eq!(u64::from(65_536u64 as u16), 0);
+    assert!(
+        prove_gif_side_is_exact_at(GIF_MAX_SIDE as u128 + 1).is_err(),
+        "at 2^16 the remainder no longer fits under the divisor, and the kernel must refuse"
+    );
+}
+
+/// The field-width lemma is one proof and the widths are instances of it: the
+/// claim at 8, 16 and 32 bits is the same claim with the field's own width as
+/// the bound, and the mirror is the machine's own cast at each of them.
+#[test]
+fn a_field_carries_the_value_whole_at_every_width_the_code_writes() {
+    for bits in [8u32, 16, 32] {
+        let max = (1u128 << bits) - 1;
+        let (pre, t) = prove_field_is_exact(bits).expect("kernel accepts every step");
+        assert_eq!(
+            *t.concl(),
+            Prop::DivMod(
+                Expr::var("w"),
+                Expr::lit(1u128 << bits),
+                Expr::lit(0),
+                Expr::var("w"),
+                Expr::var("k")
+            ),
+            "bits = {bits}"
+        );
+        assert_eq!(
+            pre,
+            Prop::Le(Expr::var("w"), Expr::lit(max), Expr::var("k")),
+            "the bound at {bits} bits is the field's own width"
+        );
+        assert_eq!(t.hyps(), &[pre.clone()][..], "bits = {bits}");
+        // The bound is the type's, so the bridge is where it comes from.
+        let bridged = match bits {
+            8 => u128::from(u8::MAX),
+            16 => u128::from(u16::MAX),
+            32 => u128::from(u32::MAX),
+            _ => unreachable!(),
+        };
+        assert_eq!(max, bridged, "bits = {bits}");
+
+        // The mirror is the machine's cast, and the whole range is cheap at the
+        // two widths a loop can cover.
+        let machine = |w: u64| match bits {
+            8 => u64::from(w as u8),
+            16 => u64::from(w as u16),
+            _ => u64::from(w as u32),
+        };
+        if bits <= 16 {
+            for w in 0..=max as u64 {
+                assert_eq!(machine(w), field_value(w, bits), "bits = {bits}, w = {w}");
+                assert_eq!(field_value(w, bits), w, "bits = {bits}, w = {w}");
+            }
+        }
+        for w in [0u64, 1, max as u64 - 1, max as u64, max as u64 + 1, u64::MAX] {
+            assert_eq!(machine(w), field_value(w, bits), "bits = {bits}, w = {w}");
+        }
+        // The bound is tight: one past it the field carries zero, and the kernel
+        // refuses the same proof at that bound.
+        assert_eq!(field_value(max as u64 + 1, bits), 0, "bits = {bits}");
+        assert!(
+            prove_field_is_exact_at(bits, max + 1).is_err(),
+            "at 2^{bits} the remainder no longer fits under the divisor, and the kernel must refuse"
+        );
+    }
+}
+
+/// The second writer, bound the same way and independently: `avc1_entry` writes
+/// both sides with `spec.width as u16` after `Track::new` refuses a side over
+/// `u16::MAX`. Nothing in the gif proof is reused by name; the lemma is the
+/// same and the constant is the type's.
+#[test]
+fn the_mp4_side_the_kernel_proves_is_the_one_the_writer_writes() {
+    let (pre, t) = prove_u16_field_is_exact().expect("kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::DivMod(
+            Expr::var("w"),
+            Expr::lit(65_536),
+            Expr::lit(0),
+            Expr::var("w"),
+            Expr::var("k")
+        )
+    );
+    assert_eq!(pre, Prop::Le(Expr::var("w"), Expr::lit(65_535), Expr::var("k")));
+    assert_eq!(
+        burhan::bridge::U16_MAX as u128,
+        65_535,
+        "the proof's bound is the bridge's u16, not a number chosen for the proof"
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/enc/mp4_write.rs"),
+    )
+    .expect("the mp4 writer's source");
+    assert!(
+        src.contains("if spec.width > u16::MAX as u32 || spec.height > u16::MAX as u32 {"),
+        "the guard no longer refuses a side over u16::MAX"
+    );
+    assert!(
+        src.contains("&(spec.width as u16).to_be_bytes()"),
+        "the width is no longer written as a u16"
+    );
+    assert!(
+        src.contains("&(spec.height as u16).to_be_bytes()"),
+        "the height is no longer written as a u16"
+    );
+
+    for w in 0..=65_535u64 {
+        assert_eq!(u64::from(w as u16), mp4_side_field(w), "w = {w}");
+        assert_eq!(mp4_side_field(w), w, "w = {w}");
+    }
+    assert_eq!(mp4_side_field(65_536), 0);
+}
+
+/// The third writer, same bound, its own guard: `mpegts_mux` refuses an audio
+/// access unit over `u16::MAX` and then writes `total as u16` into the header's
+/// length field. The lemma is the same one; what is new is that nothing here
+/// was written for mp4.
+#[test]
+fn the_mpegts_length_the_kernel_proves_is_the_one_the_writer_writes() {
+    let (pre, t) = prove_u16_field_is_exact().expect("kernel accepts every step");
+    assert_eq!(pre, Prop::Le(Expr::var("w"), Expr::lit(65_535), Expr::var("k")));
+    assert_eq!(
+        *t.concl(),
+        Prop::DivMod(
+            Expr::var("w"),
+            Expr::lit(65_536),
+            Expr::lit(0),
+            Expr::var("w"),
+            Expr::var("k")
+        )
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/media/container/mpegts_mux.rs"),
+    )
+    .expect("the mpegts writer's source");
+    assert!(
+        src.contains("if total > u16::MAX as usize {"),
+        "the guard no longer refuses a length over u16::MAX"
+    );
+    assert!(src.contains("total as u16"), "the length is no longer written as a u16");
+
+    for w in 0..=65_535u64 {
+        assert_eq!(u64::from(w as u16), field_value(w, 16), "w = {w}");
+        assert_eq!(field_value(w, 16), w, "w = {w}");
+    }
+    assert_eq!(field_value(65_536, 16), 0);
+}
+
+/// The other guard shape: `mp4_write` does not refuse a duration over `u32::MAX`,
+/// it clamps it, and then casts. The clamp is what supplies the precondition, so
+/// the field carries the clamped value whole and never truncates. No test can
+/// drive four gigabytes through the writer, so the guard is bound by the source
+/// text and the boundary behaviour of the `min`, not by a run of the writer.
+#[test]
+fn the_mp4_durations_the_kernel_proves_are_the_ones_the_writer_clamps() {
+    let (pre, t) = prove_u32_field_is_exact().expect("kernel accepts every step");
+    assert_eq!(
+        pre,
+        Prop::Le(Expr::var("w"), Expr::lit(4_294_967_295), Expr::var("k"))
+    );
+    assert_eq!(
+        *t.concl(),
+        Prop::DivMod(
+            Expr::var("w"),
+            Expr::lit(4_294_967_296),
+            Expr::lit(0),
+            Expr::var("w"),
+            Expr::var("k")
+        )
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/enc/mp4_write.rs"),
+    )
+    .expect("the mp4 writer's source");
+    let clamped = src.matches(".min(u32::MAX as u64) as u32").count();
+    assert_eq!(clamped, 5, "the writer clamps five fields, found {clamped}");
+
+    let bound = u64::from(u32::MAX);
+    assert_eq!(field_value(bound, 32), bound);
+    assert_eq!((bound + 5).min(bound) as u32, u32::MAX);
+}
+
+/// The third guard shape: `mvhd_box` does not clamp and does not refuse, it moves
+/// the box to version 1 and a 64-bit field. On the narrow path the guard's own
+/// condition is the precondition, so the 32-bit field carries the duration whole.
+/// Unlike the clamped fields this one has a runtime witness: the writer takes a
+/// number, not a buffer, so a duration of 2^32 can be driven through it.
+#[test]
+fn the_movie_duration_the_kernel_proves_is_the_one_the_writer_widens() {
+    let (_pre, t) = prove_u32_field_is_exact().expect("kernel accepts every step");
+    assert_eq!(
+        *t.concl(),
+        Prop::DivMod(
+            Expr::var("w"),
+            Expr::lit(4_294_967_296),
+            Expr::lit(0),
+            Expr::var("w"),
+            Expr::var("k")
+        )
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-codecs/src/enc/mp4_write.rs"),
+    )
+    .expect("the mp4 writer's source");
+    assert!(
+        src.contains("if duration > u32::MAX as u64 {"),
+        "the movie header no longer widens at u32::MAX"
+    );
+    assert!(
+        src.contains("&(duration as u32).to_be_bytes()"),
+        "the narrow path no longer writes the duration as a u32"
+    );
+}
+
+/// The length rule at a field, at the two places `tls.rs` states a bound on a
+/// length and then writes that length: the HKDF label's against `u16::MAX`, and
+/// a record payload's against `MAX_PLAIN`. The second bound is not the field's
+/// own maximum, so the rule has to carry the stated bound up to it with
+/// `order::le_trans`, and that step is what this test exists for. The numerals
+/// come from the source, which the assertions at the end pin.
+#[test]
+fn a_length_with_a_stated_bound_is_written_whole() {
+    for stated in [65_535u128, 16_384] {
+        let (pre, t) = prove_len_is_exact(16, stated).expect("kernel accepts every step");
+        assert_eq!(
+            pre,
+            Prop::Le(Expr::var("w"), Expr::lit(stated), Expr::var("k"))
+        );
+        match t.concl() {
+            Prop::DivMod(a, d, q, r, _) => {
+                assert_eq!(*a, Expr::var("w"));
+                assert_eq!(*d, Expr::lit(65_536), "the field is sixteen bits wide");
+                assert_eq!(*q, Expr::lit(0), "a length under the field divides to zero");
+                assert_eq!(*r, Expr::var("w"), "the remainder is the whole length");
+            }
+            other => panic!("expected the field claim, got {other:?}"),
+        }
+    }
+
+    assert!(
+        prove_len_is_exact(16, 65_536).is_err(),
+        "a stated bound past the field must be refused, not proved"
+    );
+
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/sigha-net/src/crypto/tls.rs"),
+    )
+    .expect("the tls source");
+    assert!(
+        src.contains("if out.len() > u16::MAX as usize"),
+        "the label's guard moved"
+    );
+    assert!(
+        src.contains("&(out.len() as u16).to_be_bytes()"),
+        "the label's length is no longer written as a u16"
+    );
+    assert!(
+        src.contains("const MAX_PLAIN: usize = 16384;"),
+        "MAX_PLAIN moved, and the numeral this proof carries is the old one"
+    );
+    assert!(
+        src.contains("if payload.len() > MAX_PLAIN"),
+        "the record's guard moved"
+    );
+    assert!(
+        src.contains("&(payload.len() as u16).to_be_bytes()"),
+        "the record's length is no longer written as a u16"
+    );
+}
