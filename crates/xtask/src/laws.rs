@@ -1187,7 +1187,13 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     names.dedup();
     let mut out = Vec::new();
     for (rel, src) in files {
-        if rel.starts_with("examples/") || rel == "crates/lawha/src/audit.rs" || is_test_only_file(rel, src) {
+        if rel.starts_with("examples/")
+            || rel.starts_with("benches/")
+            || rel.contains("/examples/")
+            || rel.contains("/benches/")
+            || rel == "crates/lawha/src/audit.rs"
+            || is_test_only_file(rel, src)
+        {
             continue;
         }
         let b = blank(src);
@@ -1362,7 +1368,11 @@ pub fn readers(files: &[(String, String)]) -> Vec<String> {
     let mut out: Vec<String> = files
         .iter()
         .filter(|(rel, src)| {
-            if rel.starts_with("examples/") || rel.ends_with("_write.rs") || rel.ends_with("_enc.rs") {
+            if rel.starts_with("examples/")
+                || rel.contains("/examples/")
+                || rel.ends_with("_write.rs")
+                || rel.ends_with("_enc.rs")
+            {
                 return false;
             }
             // A file that takes bytes apart: the format's own reader file, or a
@@ -1435,9 +1445,19 @@ fn call_site(files: &[(String, String)], reader: &str) -> Option<String> {
         .trim_end_matches(".rs");
     let needle = format!("{stem}::");
     for (rel, src) in files {
+        // An example or a benchmark is not a caller in production: it is a
+        // program somebody ran once to measure something. Counting it made a
+        // new file in `crates/sigha-base/examples/` turn `laws` red without
+        // touching production code, and the fix a person reaches for then is to
+        // delete the example - a gate that stops a measurement is worse than no
+        // gate, because it teaches people to hide the work.
         if rel == reader
             || rel.starts_with("tests/")
             || rel.starts_with("examples/")
+            || rel.starts_with("benches/")
+            || rel.contains("/tests/")
+            || rel.contains("/examples/")
+            || rel.contains("/benches/")
             || rel.starts_with("crates/xtask/")
             || rel.ends_with("_tests.rs")
             || rel.ends_with("_test.rs")
@@ -3823,5 +3843,30 @@ impl Thing {
         .expect("the list");
         // The commented row is a note, not a row, and does not count.
         assert_eq!(line_refs_in_columns(&path), 1);
+    }
+}
+
+#[cfg(test)]
+mod caller_scope_tests {
+    use super::call_site;
+
+    fn tree(caller: &str) -> Vec<(String, String)> {
+        vec![
+            ("crates/x/src/read.rs".to_string(), "pub fn decode(d: &[u8]) -> u8 { d[0] }".to_string()),
+            (caller.to_string(), "fn main() { let _ = x::read::decode(&[1]); }".to_string()),
+        ]
+    }
+
+    #[test]
+    fn an_example_is_not_a_caller() {
+        // A benchmark in `crates/x/examples/` used to make `laws` red without a
+        // line of production code changing, and the fix a person reaches for
+        // then is to delete the benchmark.
+        assert_eq!(call_site(&tree("crates/x/examples/bench.rs"), "crates/x/src/read.rs"), None);
+        assert_eq!(call_site(&tree("crates/x/benches/bench.rs"), "crates/x/src/read.rs"), None);
+        assert_eq!(
+            call_site(&tree("crates/y/src/use_it.rs"), "crates/x/src/read.rs").as_deref(),
+            Some("crates/y/src/use_it.rs:1")
+        );
     }
 }
