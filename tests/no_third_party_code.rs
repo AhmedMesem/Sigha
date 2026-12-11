@@ -195,6 +195,13 @@ const FILES_THAT_START_A_PROCESS: &[&str] = &[
     // kills the child and the run keeps going with the bytes that did it. It is a
     // development tool, not code that ships.
     "crates/sigha-fuzz/src/main.rs",
+    // The AppImage runtime starts one program and it is the payload's own copy
+    // of this program: `usr/bin/sigha`, extracted from the image the file is
+    // running out of, with the arguments it was given. It is `CommandExt::exec`,
+    // which replaces this process rather than spawning a child, so no child
+    // process ships - the question a reader will ask first, and the reason this
+    // is an entry rather than a violation of the rule above.
+    "crates/sigha-appimage/src/launcher.rs",
 ];
 
 #[test]
