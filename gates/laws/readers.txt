@@ -50,7 +50,7 @@ src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it neve
 src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
 src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:769
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
-src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1739
+src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1738
 src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481
 src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:746
 src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:42
@@ -58,4 +58,4 @@ src/svg.rs	gap: no provenance recorded for this format's fixtures	on-path: src/s
 src/tiff_read.rs	gap: our writer writes deflate only; the LZW branch has no fixture at all	on-path: src/imgconv.rs:32
 src/webp/lossless.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/lossy.rs:1510
 src/webp/lossy.rs	gap: no provenance recorded for this format's fixtures	on-path: src/webp/mod.rs:56
-src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1721
+src/xlsx_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1720
