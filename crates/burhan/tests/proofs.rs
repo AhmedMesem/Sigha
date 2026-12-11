@@ -960,3 +960,22 @@ fn the_first_power_of_a_base_is_the_base() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
 }
+
+/// Adding one is not adding nothing: `a + 1 = a + 0` is false. The proof
+/// commutes both sides, cancels the `a`, and hands `1 = 0` to `succ_ne_zero`.
+#[test]
+fn adding_one_is_not_adding_nothing() {
+    use burhan::kernel::*;
+    let a = Expr::var("a");
+    let t = burhan::peano::add_distinct(&a).expect("the kernel accepts every step");
+    let hyp = Prop::Eq(
+        a.clone() + Expr::Succ(Box::new(Expr::lit(0))),
+        a.clone() + Expr::lit(0),
+    );
+    assert_eq!(
+        *t.concl(),
+        Prop::Imp(Box::new(hyp), Box::new(Prop::False)),
+        "the claim is: (a + 1 = a + 0) -> False"
+    );
+    assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+}
