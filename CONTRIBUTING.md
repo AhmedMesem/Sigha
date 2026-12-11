@@ -56,6 +56,14 @@ a push that should have been gated went through in 1.8 seconds with no hook
 output. The hook is worth installing on a machine that runs it; it is not the
 protection. The protection is the command.
 
+**A direct `git push` with the token skips every gate above.** Nothing refuses it and
+nothing records it, so the gates are only as good as the path taken. It is not
+forbidden - a sandbox that cannot run the gates is a reason to push past them - but
+it is declared: if you pushed without `cargo xtask push`, say so in the pull request
+and say why. Measured on 11 December: a `git push` with the token in the URL landed
+on a lane branch while `cargo xtask push` refused the same tree, and nothing in the
+repository shows which of the two happened.
+
 Every commit needs a `Gates:` trailer unless it is listed in
 `gates/gates-trailer-legacy.txt`, which holds the commits that were already open
 in a pull request when the rule landed. The list only shrinks: a commit that is
