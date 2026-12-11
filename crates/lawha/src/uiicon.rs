@@ -275,7 +275,9 @@ pub fn search_dev(dev: u32, w: f32) -> Vec<Poly> {
     let c = s * 0.5 - 0.5;
     let r_mid = (s * 0.25).round();
     let mut out = ring(c, c, r_mid, w, 64);
-    let d = r_mid * 0.7071;
+    // The diagonal of a square of side `r_mid`: `1/sqrt(2)` and not a decimal
+    // that stops five digits short of it.
+    let d = r_mid * std::f32::consts::FRAC_1_SQRT_2;
     let h0 = ((c + d) * 2.0).round() / 2.0;
     let h1 = (s - 1.5).max(h0 + 1.0);
     out.extend(stroke(&[(h0, h0), (h1, h1)], w));
