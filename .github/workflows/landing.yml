@@ -56,10 +56,22 @@ name: landing
 # its own beside the preview.
 
 on:
+  # A landing publishes, and publishing is the one thing here that reaches people, so it
+  # waits for the gate: this workflow starts when `verify` finishes on main, and the build
+  # job below refuses to run unless that run passed. It used to start on the push itself,
+  # which meant the artifacts were on the page before the checks that judge them had run:
+  # on 2026-12-11 the preview release was republished from a commit whose verify had failed
+  # on the audio matrix, and the page carried that build for eleven minutes.
+  #
+  # A push to a lane branch still builds without publishing - the publish job refuses
+  # anything whose ref is not main - and a pull request builds the same artifacts so the
+  # packaging is judged before it lands.
+  workflow_run:
+    workflows: [verify]
+    types: [completed]
+    branches: [main]
   push:
-    branches: [main, "lane/**"]
-  # a pull request builds and checks the same artifacts; the publish job refuses anything
-  # that is not a push to main, so a PR can never publish
+    branches: ["lane/**"]
   pull_request:
     branches: [main]
   workflow_call:
@@ -102,6 +114,10 @@ env:
 jobs:
   build:
     name: linux x86_64 and the windows exe
+    # The gate's verdict is the only thing that lets a landing start: a `workflow_run` event
+    # fires for a failed verify too, and this is where that is refused. A push or a pull
+    # request is not a landing and is not gated on anything.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     outputs:
       version: ${{ steps.meta.outputs.version }}
       short: ${{ steps.meta.outputs.short }}
@@ -113,6 +129,10 @@ jobs:
         with:
           # the notes list the commits since the preview tag, which needs the history
           fetch-depth: 0
+          # The commit the gate passed, not whatever main points at now: a `workflow_run`
+          # event carries the head of the default branch as `github.sha`, and a commit that
+          # landed while this run was starting is a commit nothing verified.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: the version these artifacts are built under, and the commit they come from
         id: meta
@@ -663,6 +683,7 @@ jobs:
           # every tag, because the notes diff against the preview tag: it is the previous
           # landing, and this job is the only thing that moves it
           fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/download-artifact@v8
         with:
