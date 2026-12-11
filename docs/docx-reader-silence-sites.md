@@ -96,7 +96,8 @@ Not a log. One source, two visible places, both already built:
 
 - the window draws one row per distinct warning kind under the file's own card,
   in the reader's language, in the warning colour, wrapped so a long sentence is
-  not cut (`src/wui/demo.rs:7422`, `crate::wui::strings::warning_words`);
+  not cut (`crates/lawha/src/demo.rs`, the warning row it builds from
+  `crate::strings::warning_words` in `crates/lawha/src/strings.rs`);
 - the report line carries the same text in brackets, deduplicated against what
   the sentence already said (`src/lib.rs:778-795`).
 
