@@ -258,10 +258,19 @@ Measured on 11 December: 47 of the 59 open pull requests conflicted on it, and
 every merge made the next conflict worse, so the queue spent its time on an
 administrative file rather than on code.
 
-The page is now generated. `cargo xtask lanes --write` writes one row per commit
-from its `Lane:` trailer and the paths that commit touched, and
-`cargo xtask lanes --check` says whether the page still matches the history. A
-pull request does not touch the page, so it cannot conflict on it.
+The page is generated, and it is not in git. `cargo xtask lanes --write` writes
+one row per commit from its `Lane:` trailer and the paths that commit touched, into
+`target/lanes/LANES.md`; the hand-written rows are in `docs/lanes.md`. The workflow
+that runs `cargo xtask lanes --check` publishes the page with the run that made it,
+and no pull request touches it, so none can conflict on it. It stayed committed for
+a night after that paragraph was written and the conflicts did not stop: measured on
+12 December, 47 of the 50 open pull requests conflicted on it, and taking it and the
+two generated matrix files out of git took the clean rebases from 1 to 14.
+
+The three data files the matrix is read from - `gates/matrix/burhan.tsv`,
+`unclaimed.tsv` and `unbound-tests.tsv` - stay in git, because a claim is written by
+a person. The page and the statements file `cargo xtask matrix` derives from them
+and from the crate are written to `target/matrix/` and published the same way.
 
 The trailer is what a person needs, and it is checked: every commit a lane hands
 over carries `Lane:` and `Checked-by:`. What the checker no longer does is compare
