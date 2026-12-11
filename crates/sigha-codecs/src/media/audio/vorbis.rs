@@ -540,7 +540,7 @@ impl Floor0 {
 fn low_neighbor(v: &[i32], x: usize) -> usize {
     let mut best: Option<usize> = None;
     for n in 0..x {
-        if v[n] < v[x] && best.map_or(true, |b| v[n] > v[b]) {
+        if v[n] < v[x] && best.is_none_or(|b| v[n] > v[b]) {
             best = Some(n);
         }
     }
@@ -551,7 +551,7 @@ fn high_neighbor(v: &[i32], x: usize) -> usize {
     
     let mut best: Option<usize> = None;
     for n in 0..x {
-        if v[n] > v[x] && best.map_or(true, |b| v[n] < v[b]) {
+        if v[n] > v[x] && best.is_none_or(|b| v[n] < v[b]) {
             best = Some(n);
         }
     }

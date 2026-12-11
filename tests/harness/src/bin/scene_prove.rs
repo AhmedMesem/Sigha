@@ -1611,7 +1611,7 @@ fn nearest_face(faces: &[Face], o: V3, d: V3) -> Option<(f64, usize)> {
     let mut best: Option<(f64, usize)> = None;
     for (k, f) in faces.iter().enumerate() {
         if let Some(t) = f.hit(o, d)
-            && best.map_or(true, |(bt, _)| t < bt) {
+            && best.is_none_or(|(bt, _)| t < bt) {
                 best = Some((t, k));
             }
     }
@@ -1797,7 +1797,7 @@ fn painted_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]], eye: V3, 
             // seen here, so its depth is the depth this ground is painted at.
             let mut nearest: Option<(f64, bool)> = None;
             for (t, dist) in &tris {
-                if point_in_triangle_2d(p, t[0], t[1], t[2]) && nearest.map_or(true, |(nd, _)| *dist < nd) {
+                if point_in_triangle_2d(p, t[0], t[1], t[2]) && nearest.is_none_or(|(nd, _)| *dist < nd) {
                     nearest = Some((*dist, true));
                 }
             }

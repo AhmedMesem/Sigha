@@ -317,7 +317,7 @@ impl Tokenizer {
             let mut best: Option<(u32, u32, u32)> = None; 
             for w in syms.windows(2) {
                 if let Some(&(rank, _)) = self.merges.get(&pair_key(w[0], w[1]))
-                    && best.map_or(true, |(br, _, _)| rank < br) {
+                    && best.is_none_or(|(br, _, _)| rank < br) {
                         best = Some((rank, w[0], w[1]));
                     }
             }

@@ -1261,7 +1261,7 @@ fn macroblock_edge(pixels: &mut [u8], q0: usize, stride: usize, hev: i32, interi
 
 fn has_coefficients(coefficients: &Coefficients, index: usize) -> bool {
     let non_zero = |block: &[i32; 16]| block.iter().any(|&value| value != 0);
-    coefficients.y2[index].map_or(false, |block| non_zero(&block))
+    coefficients.y2[index].is_some_and(|block| non_zero(&block))
         || coefficients.y[index].iter().any(non_zero)
         || coefficients.u[index].iter().any(non_zero)
         || coefficients.v[index].iter().any(non_zero)

@@ -1752,7 +1752,7 @@ fn split_blocks<'a>(runs: Vec<&'a Run>, depth: u32) -> Vec<Vec<&'a Run>> {
         let mut best: Option<(f32, f32)> = None;
         let mut reach = iv[0].1;
         for &(a, b) in &iv[1..] {
-            if a - reach >= med * 1.2 && best.map_or(true, |(s, e)| a - reach > e - s) {
+            if a - reach >= med * 1.2 && best.is_none_or(|(s, e)| a - reach > e - s) {
                 best = Some((reach, a));
             }
             reach = reach.max(b);
@@ -1774,7 +1774,7 @@ fn split_blocks<'a>(runs: Vec<&'a Run>, depth: u32) -> Vec<Vec<&'a Run>> {
         let mut best: Option<(f32, f32)> = None; 
         let mut low = iv[0].0;
         for &(bot, top) in &iv[1..] {
-            if low - top >= med * 1.5 && best.map_or(true, |(u, l)| low - top > u - l) {
+            if low - top >= med * 1.5 && best.is_none_or(|(u, l)| low - top > u - l) {
                 best = Some((low, top));
             }
             low = low.min(bot);

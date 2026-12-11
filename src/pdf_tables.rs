@@ -798,7 +798,7 @@ fn build_sheet(
             if overlap <= 0.0 {
                 continue;
             }
-            if best.map_or(true, |(_, s)| overlap > s) {
+            if best.is_none_or(|(_, s)| overlap > s) {
                 best = Some((k, overlap));
             }
         }
