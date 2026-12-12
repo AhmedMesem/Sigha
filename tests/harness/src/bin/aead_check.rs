@@ -163,6 +163,8 @@ fn flip_last(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn main() {
+    assert!(false, "DIAGNOSTIC: if this binary was built from this commit, harness-checks must fail");
+
     let mut t = Tally::new();
     chacha_checks(&mut t);
     poly_checks(&mut t);
