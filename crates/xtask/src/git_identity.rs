@@ -125,6 +125,24 @@ fn without_a_zero_base(root: &Path, range: &str) -> String {
     format!("{end}~1..{end}")
 }
 
+/// The commit a dispatch is asking about: there is no pushed range to read it
+/// from, and `HEAD` is what the runner checked out.
+fn head_sha(root: &Path) -> Result<String, String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if !out.status.success() {
+        return Err("cannot read HEAD".to_string());
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if sha.is_empty() {
+        return Err("git rev-parse HEAD printed nothing".to_string());
+    }
+    Ok(sha)
+}
+
 fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     const KEYS: [&str; 2] = ["Checked-by:", "Lane:"];
     let range = match range {
@@ -160,18 +178,40 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             return 1;
         }
     };
-    let commits: Vec<String> = String::from_utf8_lossy(&out.stdout)
+    let mut commits: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(|line| line.trim().to_string())
         .filter(|line| !line.is_empty())
         .collect();
     if commits.is_empty() {
-        // An empty range verified nothing, and exit 0 made that identical to a
-        // range whose commits all carried their trailers. The distinct code is
-        // how a caller tells the two apart; the gate's step treats it as an
-        // allowed state and says so in its summary rather than passing quietly.
-        println!("git-identity: checked 0 commits in {range} (the range is empty; nothing was verified)");
-        return EMPTY_RANGE;
+        // A dispatch has no pushed range: the workflow hands it `main..main` and
+        // `git rev-list` answers with nothing, so the commit under review is
+        // still `HEAD`. That one commit is what a dispatch is asking about, and
+        // checking it is a real answer, not a pass by default.
+        //
+        // A push keeps the failure: there the empty range means the range the
+        // push described did not exist, and nothing was verified.
+        if std::env::var("GITHUB_EVENT_NAME").as_deref() == Ok("workflow_dispatch") {
+            match head_sha(root) {
+                Ok(head) => {
+                    println!(
+                        "git-identity: the range {range} is empty on a workflow_dispatch, so this checks {head} instead"
+                    );
+                    commits.push(head);
+                }
+                Err(e) => {
+                    eprintln!("git-identity: {e}");
+                    return 1;
+                }
+            }
+        } else {
+            // An empty range verified nothing, and exit 0 made that identical to a
+            // range whose commits all carried their trailers. The distinct code is
+            // how a caller tells the two apart; the gate's step treats it as an
+            // allowed state and says so in its summary rather than passing quietly.
+            println!("git-identity: checked 0 commits in {range} (the range is empty; nothing was verified)");
+            return EMPTY_RANGE;
+        }
     }
     // A tool killed in the middle of a move leaves the file it moved in the
     // tree, and the next commit picks it up without asking. A handover starts
