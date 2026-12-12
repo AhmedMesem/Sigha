@@ -147,19 +147,12 @@ jobs:
       - name: nextest
         uses: taiki-e/install-action@nextest
 
-      # What the audio matrix test reads, printed where the test runs. The test
-      # reports m4a as `unidentified` on this runner and not on a developer
-      # machine, with the same commit and the same bytes in git; the hash and the
-      # directory listing are what tell the two cases apart, and neither is
-      # visible from a local run.
-      - name: the audio fixtures the matrix test reads
-        run: |
-          set -euo pipefail
-          d=crates/sigha-matrix-check/fixtures/audio
-          sha256sum "$d/m4a.m4a"
-          ls -la "$d" | head -40
-          echo "files: $(ls -1 "$d" | wc -l)"
-          cargo test --offline -p sigha-matrix-check --test audio_rows 2>&1 | tail -40 || true
+      # The step that stood here printed the hash and the listing of
+      # `crates/sigha-matrix-check/fixtures/audio` for the audio matrix test. The
+      # directory and the test both went with the tests no slice names, and under
+      # `set -euo pipefail` the `sha256sum` of a file that is not there fails the
+      # job before any check runs - the same class as a `--test` naming a target
+      # the tree does not have, which `checks-wired` now refuses.
 
       - name: build (host)
         run: cargo build -p sigha-cli
