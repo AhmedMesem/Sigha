@@ -762,6 +762,28 @@ pub(crate) fn harness_checks() -> i32 {
         );
         return 1;
     }
+    // Every binary the list names is built from this tree before any of them
+    // runs. The sibling path below is a `target/` that a CI run restores from a
+    // cache whose key is the lockfile, the toolchain and the cargo config - not
+    // the commit - so a sibling can be a binary an older commit linked, and
+    // running it reports on a tree that is not this one. One `cargo build` over
+    // the package relinks what moved; on a warm tree cargo's fingerprint says
+    // nothing moved and the build is a no-op.
+    {
+        let args = ["build", "--offline", "-p", "harness", "--bins"];
+        let what = format!("cargo {}", args.join(" "));
+        match std::process::Command::new("cargo").args(args).status() {
+            Ok(s) if s.success() => {}
+            Ok(s) => {
+                eprintln!("xtask harness-checks: build failed: {what}");
+                return s.code().unwrap_or(1);
+            }
+            Err(e) => {
+                eprintln!("xtask harness-checks: build could not run: {what}: {e}");
+                return 1;
+            }
+        }
+    }
     // The checks are siblings of this executable when the workspace has been
     // built into the same directory, and re-entering cargo seventeen times to
     // find them costs more on one core than the checks themselves. A cold tree
