@@ -742,6 +742,14 @@ pub fn report() -> Result<String, Error> {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
     }
+    let total = crate::total::derived()?;
+    out.push_str(&format!("derived about totality ({}):\n", total.len()));
+    for (name, t) in &total {
+        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
+        if !t.hyps().is_empty() {
+            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
+        }
+    }
     Ok(out)
 }
 

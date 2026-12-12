@@ -1040,3 +1040,44 @@ fn two_different_integers_are_different() {
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
 }
+use burhan::peano;
+
+/// A guard bounds a narrowing cast: `if w > stated { return }` is the hypothesis,
+/// and the conclusion is the value carried whole by a field of `bits`.
+///
+/// This is the shape the tree has at the sites whose bound is a guard rather
+/// than a `min` - `if t > 255 { return } t as u16`, `if length > 32 { return }
+/// length as u8` - and the composition is `total::le_of_not_succ_le` then
+/// `prove_field_is_exact_from`.
+#[test]
+fn a_guard_bounds_a_narrowing_cast() {
+    for bits in [8u32, 16, 32] {
+        let max = (1u128 << bits) - 1;
+        let (pre, t) = prove_field_is_exact_under_guard(bits, max).expect("the kernel accepts every step");
+        assert!(t.hyps().is_empty(), "a theorem, not a conditional");
+        let shown = peano::show(t.concl());
+        assert!(
+            shown.contains("-> false"),
+            "the guard is in the statement at {bits} bits: {shown}"
+        );
+        assert!(
+            shown.contains("= 0 * ") && shown.contains("and w + k ="),
+            "the conclusion is the division that says the value was carried whole, quotient zero and the remainder all of w, at {bits} bits: {shown}"
+        );
+        assert!(
+            shown.starts_with(&format!("({}", peano::show(&pre))),
+            "the returned hypothesis is the antecedent of the returned theorem: {shown}"
+        );
+    }
+
+    // A stated bound below the field's maximum is the length shape: `MAX_PLAIN`
+    // is 16384 in a u16 field.
+    let (_pre, t) = prove_field_is_exact_under_guard(16, 16_384).expect("the kernel accepts every step");
+    assert!(peano::show(t.concl()).contains("-> false"));
+
+    // A stated bound past the field is refused, not assumed.
+    assert!(
+        prove_field_is_exact_under_guard(8, 256).is_err(),
+        "256 is past a u8 field and the lemma refuses it"
+    );
+}

@@ -159,3 +159,13 @@ crates/burhan/tests/shaper_flags_site.rs::two_positions_are_two_bits_and_the_tab
 crates/burhan/tests/tiff_strip.rs::the_row_the_reader_measures_is_a_ceiling_by_eight	applied
 crates/burhan/tests/tiff_strip.rs::a_row_bounded_by_the_files_own_bytes_fits_its_field	applied
 crates/burhan/tests/tiff_strip.rs::the_sample_count_is_bounded_where_it_is_read	applied
+crates/burhan/tests/total.rs::a_value_refused_as_above_the_bound_is_at_most_the_bound	kernel
+crates/burhan/tests/total.rs::the_bound_is_what_the_conclusion_rests_on	kernel
+crates/burhan/tests/proofs.rs::a_guard_bounds_a_narrowing_cast	kernel
+crates/burhan/tests/comment_numbers.rs::the_kernel_comment_counts_the_rules	rule
+crates/burhan/tests/comment_numbers.rs::the_pin_comment_counts_the_kernel	rule
+crates/burhan/tests/comment_numbers.rs::the_trusted_comment_counts_the_list	rule
+crates/burhan/tests/pow_add.rs::a_wrong_premise_comes_back_as_a_hypothesis	pending
+crates/burhan/tests/pow_add.rs::products_regroup_with_nothing_assumed	incidental
+crates/burhan/tests/pow_add.rs::the_exponent_law_is_proved_with_nothing_assumed	pending
+crates/burhan/tests/pow_add.rs::two_powers_of_two_multiply_to_the_seventh	pending
