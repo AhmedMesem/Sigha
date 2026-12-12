@@ -152,7 +152,7 @@ jobs:
       # Every target the tree holds, the harness instruments and the examples included:
       # CI can only run what is committed, so nothing is pulled in from outside.
       - name: build every target in the tree
-        run: cargo build --release --offline --locked --workspace --all-targets
+        run: cargo build --release --offline --locked --workspace --all-targets --features harness/checks
 
       # Nothing under tests/ needs a device. Checked on 837b1d8 with
       # `rg -n 'SIGHA_BACKEND|vulkan' tests/`, which finds nothing; tests/vk_free_list.rs

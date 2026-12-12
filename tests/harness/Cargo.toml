@@ -9,10 +9,20 @@ rust-version = "1.100"
 description = "Development harnesses: encoders, decoders and measurement instruments, not part of the app"
 license = "MIT"
 publish = false
+# The binaries are listed one by one below, each behind `checks`: a binary that
+# cargo discovers by itself cannot carry a `required-features`, and an ungated
+# one is a program rebuilt by every `cargo test --workspace` and run by nothing.
+autobins = false
 
 [features]
 # Turns on the library's development counters so a harness can read them.
 devtools = ["sigha/devtools"]
+# Every harness binary is behind this, and off by default. A harness binary is a
+# program, not a `#[test]` case, so `cargo test` never ran one - it only built
+# all fifty-one of them, and that build was three seconds of every touch in the
+# tree. `cargo xtask harness-checks` turns the feature on, builds every one and
+# runs the ones its list names, which is the only thing that ever ran them.
+checks = []
 
 [dependencies]
 sigha-base64 = { path = "../../crates/sigha-base64" }
@@ -26,3 +36,262 @@ sigha-codecs = { path = "../../crates/sigha-codecs" }
 sigha-formats = { path = "../../crates/sigha-formats" }
 sigha-net = { path = "../../crates/sigha-net" }
 sigha-squashfs = { path = "../../crates/sigha-squashfs" }
+
+# One entry per harness, so the manifest is the list: a file in `src/bin` with no
+# entry here is a harness that never builds, and `cargo xtask harness-checks`
+# refuses that by name before it runs anything.
+[[bin]]
+name = "aead_check"
+path = "src/bin/aead_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "aes_check"
+path = "src/bin/aes_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "annex_b_dispatch"
+path = "src/bin/annex_b_dispatch.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "audio_diff"
+path = "src/bin/audio_diff.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "avi_remux"
+path = "src/bin/avi_remux.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "avi_streams"
+path = "src/bin/avi_streams.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "axml_manifest"
+path = "src/bin/axml_manifest.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "bn_check"
+path = "src/bin/bn_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "cabac_alignment"
+path = "src/bin/cabac_alignment.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "cabac_i_slice"
+path = "src/bin/cabac_i_slice.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "check_cabac_init"
+path = "src/bin/check_cabac_init.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "cli_check"
+path = "src/bin/cli_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "color_planes"
+path = "src/bin/color_planes.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "color_probe"
+path = "src/bin/color_probe.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "crypto_check"
+path = "src/bin/crypto_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "curve_check"
+path = "src/bin/curve_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "dec_dump"
+path = "src/bin/dec_dump.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "dec_nofilter"
+path = "src/bin/dec_nofilter.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "dec_prefilter"
+path = "src/bin/dec_prefilter.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "decoded_size_alloc"
+path = "src/bin/decoded_size_alloc.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "decoded_size_guard"
+path = "src/bin/decoded_size_guard.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "der_check"
+path = "src/bin/der_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "ecdsa_check"
+path = "src/bin/ecdsa_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "enc"
+path = "src/bin/enc.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "fuzz"
+path = "src/bin/fuzz.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "guardfiles"
+path = "src/bin/guardfiles.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "guardmem"
+path = "src/bin/guardmem.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "hevc_intra_refs"
+path = "src/bin/hevc_intra_refs.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "make_chirp"
+path = "src/bin/make_chirp.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "make_pdf_fixtures"
+path = "src/bin/make_pdf_fixtures.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "mark_cache_two_faces"
+path = "src/bin/mark_cache_two_faces.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "mesh_edge_cases"
+path = "src/bin/mesh_edge_cases.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "net_check"
+path = "src/bin/net_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "netsrv"
+path = "src/bin/netsrv.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "pdf_tables_truth"
+path = "src/bin/pdf_tables_truth.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "pem_check"
+path = "src/bin/pem_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "psnr"
+path = "src/bin/psnr.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "repair_writes"
+path = "src/bin/repair_writes.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "roots_check"
+path = "src/bin/roots_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "roots_probe"
+path = "src/bin/roots_probe.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "scene_prove"
+path = "src/bin/scene_prove.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "shape_page"
+path = "src/bin/shape_page.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "slice_align"
+path = "src/bin/slice_align.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "stream_scan"
+path = "src/bin/stream_scan.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "svg_filter_defaults"
+path = "src/bin/svg_filter_defaults.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "term_probe"
+path = "src/bin/term_probe.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "term_replay"
+path = "src/bin/term_replay.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "tls_check"
+path = "src/bin/tls_check.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "ts_remux"
+path = "src/bin/ts_remux.rs"
+required-features = ["checks"]
+
+[[bin]]
+name = "x509_check"
+path = "src/bin/x509_check.rs"
+required-features = ["checks"]
+

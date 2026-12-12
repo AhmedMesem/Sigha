@@ -166,6 +166,11 @@ fn capture() -> Result<String, i32> {
             "--offline",
             "--workspace",
             "--all-targets",
+            // The harness binaries are behind a feature that `cargo test` does not
+            // turn on, so a plain `--all-targets` pass no longer compiles them and
+            // a cast inside one would drop out of the list instead of being checked.
+            "--features",
+            "harness/checks",
             "--message-format=json",
             "--",
             "--cap-lints",

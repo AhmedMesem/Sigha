@@ -199,6 +199,49 @@ fn harness_coverage() -> Vec<String> {
             problems.push(format!("{name}: listed as not run, but no such file"));
         }
     }
+    // The two lists say what runs and the directory says what exists. The
+    // manifest says what builds, and that is the third set: every harness binary
+    // sits behind `required-features = ["checks"]`, so a name in a list with no
+    // `[[bin]]` behind it is a harness that cannot be built at all. Before this
+    // check the gate would have found the binary an earlier build left in the
+    // target directory and run that one: a green tick from a tree that is not
+    // this one.
+    let manifest = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/harness/Cargo.toml"),
+    )
+    .unwrap_or_default();
+    let mut declared: Vec<String> = Vec::new();
+    let mut in_bin = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_bin = line == "[[bin]]";
+            continue;
+        }
+        if in_bin
+            && let Some(rest) = line.strip_prefix("name")
+            && let Some(value) = rest.trim().strip_prefix('=')
+            && let Some(name) = value.trim().strip_prefix('"').and_then(|v| v.strip_suffix('"'))
+        {
+            declared.push(name.to_string());
+        }
+    }
+    let mut listed: Vec<&str> = HARNESS_CHECKS.to_vec();
+    listed.extend(HARNESS_NOT_RUN.iter().map(|(n, _)| *n));
+    for name in listed {
+        if !declared.iter().any(|d| d.as_str() == name) {
+            problems.push(format!(
+                "{name}: named in a list, but tests/harness/Cargo.toml has no [[bin]] for it"
+            ));
+        }
+    }
+    for name in &declared {
+        if !on_disk.iter().any(|d| d == name) {
+            problems.push(format!(
+                "{name}: a [[bin]] in the manifest, but no file in harness/src/bin"
+            ));
+        }
+    }
     problems
 }
 
@@ -390,7 +433,17 @@ fn warning_step() -> i32 {
     let _cleanup = Cleanup(dir.clone());
     println!("xtask warnings: measuring in {}", dir.display());
     let out = match std::process::Command::new("cargo")
-        .args(["check", "--offline", "--all-targets", "--message-format=json"])
+        // `--features harness/checks` because the harness binaries are behind a
+        // feature `cargo test` does not turn on, and a warning inside one is a
+        // warning this count would stop seeing.
+        .args([
+            "check",
+            "--offline",
+            "--all-targets",
+            "--features",
+            "harness/checks",
+            "--message-format=json",
+        ])
         .env("CARGO_TARGET_DIR", &dir)
         .output()
     {
@@ -567,7 +620,7 @@ pub(crate) fn harness_checks() -> i32 {
     // the package relinks what moved; on a warm tree cargo's fingerprint says
     // nothing moved and the build is a no-op.
     {
-        let args = ["build", "--offline", "-p", "harness", "--bins"];
+        let args = ["build", "--offline", "-p", "harness", "--bins", "--features", "checks"];
         let what = format!("cargo {}", args.join(" "));
         match std::process::Command::new("cargo").args(args).status() {
             Ok(s) if s.success() => {}
@@ -598,7 +651,7 @@ pub(crate) fn harness_checks() -> i32 {
                 if built.is_some() {
                     continue;
                 }
-                let args = ["build", "--offline", "-p", "harness", "--bin", need];
+                let args = ["build", "--offline", "-p", "harness", "--bin", need, "--features", "checks"];
                 let what = format!("cargo {}", args.join(" "));
                 println!("xtask harness-checks: {what}, for {name}");
                 match std::process::Command::new("cargo").args(args).status() {
@@ -621,7 +674,7 @@ pub(crate) fn harness_checks() -> i32 {
         let (what, mut command) = match &sibling {
             Some(path) => (path.display().to_string(), std::process::Command::new(path)),
             None => {
-                let args = ["run", "--offline", "-p", "harness", "--bin", name];
+                let args = ["run", "--offline", "-p", "harness", "--bin", name, "--features", "checks"];
                 let mut c = std::process::Command::new("cargo");
                 c.args(args);
                 (format!("cargo {}", args.join(" ")), c)

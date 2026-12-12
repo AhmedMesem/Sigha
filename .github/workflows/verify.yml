@@ -159,7 +159,7 @@ jobs:
       - name: the bar a landing is measured by
         run: |
           rustup component add rust-analyzer
-          cargo check --offline --workspace --all-targets
+          cargo check --offline --workspace --all-targets --features harness/checks
           cargo xtask ra-real --fail-on-errors
 
       # The suite is not in this job any more: it runs in the `suite` job below,
@@ -535,7 +535,7 @@ jobs:
           set -euo pipefail
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           cargo check --locked --target x86_64-apple-darwin
-          cargo check --locked --workspace --all-targets --target aarch64-apple-darwin
+          cargo check --locked --workspace --all-targets --features harness/checks --target aarch64-apple-darwin
           echo "aarch64-apple-darwin: the whole workspace, every target, type-checks"
 
       - name: the app (check of the macOS window arm)
