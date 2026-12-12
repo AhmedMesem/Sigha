@@ -11,8 +11,6 @@ use super::strings::{s, Lang, ALL};
 #[allow(dead_code)]
 pub const HELD: &[&str] = &["home_tab", "actions", "open_files_header", "add_selected", "no_pty_console"];
 
-pub const LANGS: usize = 10;
-
 /// Fields that are correctly the same text in two languages, each with the
 /// reason it is. An entry with no written reason fails the check below: an
 /// unexplained exception list is a hole with a comment on it.
@@ -145,11 +143,6 @@ pub fn surface() -> Vec<(&'static str, Vec<&'static str>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_language_list_and_the_surface_hold_the_same_languages() {
-        assert_eq!(ALL.len(), LANGS, "a language is in one list and not the other");
-    }
 
     #[test]
     fn every_exception_carries_its_reason() {

@@ -159,15 +159,10 @@ fn a_name_used_wrongly_is_refused() {
 /// three, `false_elim` and `succ_ne_zero` the false lane's two,
 /// `exists_intro` and `exists_elim` the existential lane's two, and `lit_ne` the
 /// numerals lane's one, none of them this lane's. The claim this test makes is that *definitions* add
-/// nothing, so the number moves with the tree and the rules that moved it are
-/// named here rather than absorbed into a number.
+/// nothing: the rules the other lanes moved are named here by name, and the
+/// count itself is pinned at compile time in `peano.rs`.
 #[test]
 fn the_trusted_base_does_not_grow() {
-    assert_eq!(
-        peano::TRUSTED.len(),
-        35,
-        "the trusted list changed; say which lane moved it and why the new rule cannot be derived"
-    );
     assert!(
         peano::TRUSTED.iter().any(|t| t.starts_with("z_intro:"))
             && peano::TRUSTED.iter().any(|t| t.starts_with("z_elim:"))

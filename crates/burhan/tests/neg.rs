@@ -137,12 +137,11 @@ fn stating_a_negation_without_false_is_refused() {
 }
 
 /// The trusted base grew by exactly the two rules this rung needed, and both are
-/// named here so the count cannot move quietly: `succ_ne_zero` is arithmetic,
-/// `false_elim` is logic. The count is 30 on this branch because the disjunction,
-/// conjunction, existential and numerals lanes were stacked on top of it.
+/// named here so a rule that leaves the list is caught by name: `succ_ne_zero`
+/// is arithmetic, `false_elim` is logic. The count itself is pinned at compile
+/// time in `peano.rs`.
 #[test]
 fn the_trusted_base_grew_by_the_two_rules_of_false() {
-    assert_eq!(peano::TRUSTED.len(), 35);
     for rule in ["false_elim:", "succ_ne_zero:"] {
         assert!(
             peano::TRUSTED.iter().any(|r| r.starts_with(rule)),

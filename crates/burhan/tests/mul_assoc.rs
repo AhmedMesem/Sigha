@@ -71,10 +71,9 @@ fn the_numeral_instance_is_twenty_four() {
 /// A theorem, not a rule: the trusted list does not name it.
 ///
 /// The number is the branch's, not this lane's: `mul_assoc` adds nothing to it,
-/// and the power lane above this one raises it to 35. A pin left at the base's
-/// number would pass here and fail on the branch it was measured on.
+/// and the power lane above this one raises it to 35. The count is pinned at
+/// compile time in `peano.rs`; this test says the rule is not in the list.
 #[test]
 fn it_adds_no_trusted_rule() {
-    assert_eq!(peano::TRUSTED.len(), 35);
     assert!(!peano::TRUSTED.iter().any(|r| r.contains("mul_assoc")));
 }
