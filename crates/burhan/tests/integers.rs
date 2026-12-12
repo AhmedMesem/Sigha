@@ -58,6 +58,7 @@ fn symmetry_is_reversible() {
     );
     let again = z::z_sym(&back).expect("symmetry twice");
     assert_eq!(again.concl(), t.concl());
+    println!("{}", back.measure_line());
 }
 /// The trusted base grew by exactly the two rules that define the integer
 /// Two integer equalities compose: `z_trans` is the lemma cancellation exists
@@ -89,4 +90,5 @@ fn two_integer_equalities_compose() {
         sym(&eval_lit(Op::Add, 7, 3).expect("7 + 3 = 10")).expect("symmetry"),
     ]);
     assert_eq!(eq.concl(), want.concl());
+    println!("{}", t.measure_line());
 }

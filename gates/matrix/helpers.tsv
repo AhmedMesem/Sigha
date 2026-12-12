@@ -157,3 +157,6 @@ prove_index_in_range	machine.rs	e9fb91e51176a0a5
 le_antisym_of	order.rs	6ef67aed40082ba5
 le_antisym_at	order.rs	ab028e02f572f38f
 mul_distrib_right	peano.rs	0710eb3f7a6d83e9
+steps	kernel.rs	0e2217b1871e2c5a
+goal_size	kernel.rs	92ab3b57d8d059de
+measure_line	kernel.rs	8ce49ab7ea5d57b9

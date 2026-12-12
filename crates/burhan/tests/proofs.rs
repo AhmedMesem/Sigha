@@ -33,6 +33,7 @@ fn a_nonzero_factor_cancels() {
     let done = imp_elim(&inst, &same).expect("the kernel applies the arrow");
     assert_eq!(*done.concl(), Prop::Eq(Expr::lit(2), Expr::lit(2)));
     assert!(done.hyps().is_empty());
+    println!("{}", t.measure_line());
 }
 
 /// A nonzero factor tells products apart: `1 = 2` is refused, so
@@ -59,6 +60,7 @@ fn a_nonzero_factor_tells_products_apart() {
     let absurd = imp_elim(&products, &h).expect("the products are refused");
     assert_eq!(*absurd.concl(), Prop::False, "the conclusion is False");
     assert_eq!(absurd.hyps().len(), 1, "only the assumed product equation is left");
+    println!("{}", t.measure_line());
 }
 
 /// The same cancellation on the left factor: `S(1)*2 = S(1)*3 -> 2 = 3`.
@@ -79,6 +81,7 @@ fn a_nonzero_left_factor_cancels() {
         ),
         "S(m)*a = S(m)*b -> a = b"
     );
+    println!("{}", t.measure_line());
 }
 
 /// Dividing by one keeps the number: `DivMod(a, S(0), a, 0, 0)`.
@@ -102,6 +105,7 @@ fn dividing_by_one_keeps_the_number() {
     // and the whole report rebuilds it, which is the check that matters
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("divmod_identity:"), "report names divmod_identity");
+    println!("{}", t.measure_line());
 }
 
 /// Division is total: every dividend, every nonzero divisor, a quotient, a
@@ -130,6 +134,7 @@ fn division_is_total() {
     assert_eq!(*t.concl(), want, "forall m. forall a. exists q r w. DivMod(a, S(m), q, r, w)");
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("divmod_total:"), "report names divmod_total");
+    println!("{}", t.measure_line());
 }
 /// `(2^3)^2 = 2^(3*2)`: the association is a composition of relations.
 #[test]
@@ -155,6 +160,7 @@ fn a_power_of_a_power_multiplies_the_exponents() {
     );
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("pow_associative:"), "report names pow_associative");
+    println!("{}", t.measure_line());
 }
 
 /// A power of a base at least one grows with its exponent.
@@ -198,6 +204,7 @@ fn a_power_grows_with_its_exponent() {
     );
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("pow_monotone:"), "report names pow_monotone");
+    println!("{}", t.measure_line());
 }
 
 /// Every power has a value, and `pow_unique` says it has only one.
@@ -220,6 +227,7 @@ fn every_power_has_a_value() {
     assert_eq!(*t.concl(), want, "forall a b. exists c. Pow(a, b, c)");
     let report = burhan::peano::report().expect("report");
     assert!(report.contains("pow_total:"), "report names pow_total");
+    println!("{}", t.measure_line());
 }
 /// A positive step changes the number: `a + S(k)` is never `a`.
 /// Distribution on the right, `(a + b) * c = a * c + b * c`, is the left form
@@ -239,6 +247,7 @@ fn distrib_right_states_the_right_distribution() {
         "the claim is: (a + b) * c = a * c + b * c"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+    println!("{}", t.measure_line());
 }
 
 /// The sum of two integers does not depend on the order they are written in.
@@ -260,6 +269,7 @@ fn integer_addition_does_not_depend_on_the_order() {
         "the claim is: (a + c, b + d) and (c + a, d + b) are the same integer"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+    println!("{}", t.measure_line());
 }
 
 /// Adding three integers does not depend on how the sum is bracketed: the two
@@ -284,6 +294,7 @@ fn integer_addition_does_not_depend_on_the_bracketing() {
         "the claim is: ((a+c)+e, (b+d)+f) and (a+(c+e), b+(d+f)) are one integer"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+    println!("{}", t.measure_line());
 }
 
 /// The same term can be cancelled on the right of an inequality: if
@@ -301,6 +312,7 @@ fn a_term_cancels_on_the_right_of_an_inequality() {
         "the claim is: (a + c <= b + c) -> (a <= b), with the same witness"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+    println!("{}", t.measure_line());
 }
 
 /// The first power of a base is the base: `Pow(a, 1, a)`. `pow_zero` and
@@ -317,6 +329,7 @@ fn the_first_power_of_a_base_is_the_base() {
         "the claim is: a ^ 1 = a"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: nothing was assumed");
+    println!("{}", t.measure_line());
 }
 
 /// Adding one is not adding nothing: `a + 1 = a + 0` is false. The proof
@@ -336,6 +349,7 @@ fn adding_one_is_not_adding_nothing() {
         "the claim is: (a + 1 = a + 0) -> False"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+    println!("{}", t.measure_line());
 }
 
 /// An integer cancels out of a sum: if `(a, b) + (c, d)` equals
@@ -362,6 +376,7 @@ fn an_integer_cancels_out_of_a_sum() {
         "the claim is: (a+c, b+d) = (e+c, f+d) -> (a, b) = (e, f)"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+    println!("{}", t.measure_line());
 }
 
 /// Writing a natural as an integer loses nothing: if `(a, 0)` and `(c, 0)` are
@@ -379,6 +394,7 @@ fn writing_a_natural_as_an_integer_loses_nothing() {
         "the claim is: (a, 0) = (c, 0) -> a = c"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+    println!("{}", t.measure_line());
 }
 
 /// Two different integers are different: `(1, 2)` is not the integer `(0, 0)`.
@@ -397,4 +413,5 @@ fn two_different_integers_are_different() {
         "the claim is: (1, 2) = (0, 0) -> False"
     );
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
+    println!("{}", t.measure_line());
 }
