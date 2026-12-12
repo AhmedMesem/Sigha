@@ -1,0 +1,73 @@
+name: mutate
+
+# `mutate --check` on a schedule, because it was the one check whose verdict could
+# not differ between a pull request and the push that follows it, and it was 181 s
+# of a 259 s step on every push to main: the gap between two merges was 88% that
+# job. The check is not skipped - a mutant lives at most until the next nightly -
+# and a pull request that touches a limit asks for it immediately with the
+# `mutate` label, which `verify.yml` still honours.
+#
+# The time is away from the two 03:1x nightly jobs and from the weekly verify
+# (04:43 on Mondays), so this one is not queueing behind them.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One at a time, and a newer run replaces a queued one: two mutation runs on the
+  # same tree would write the same source files.
+  group: mutate-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  mutate:
+    name: the mutation run
+    runs-on: ubuntu-latest
+    # Five deliberate changes, each followed by the tests that are supposed to
+    # notice them, on a cold runner: the runs measured on a developer box take
+    # minutes, and a hosted runner is slower. An hour is the bound that turns a
+    # stall into a failure instead of a six-hour queue entry.
+    timeout-minutes: 60
+    steps:
+      # Full history: `mutate --check` compares its survivors against
+      # `gates/mutants.txt`, and the tree it mutates is the tree git has.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      # The command refuses a dirty tree, because it rewrites source files and
+      # restores them; a tree it cannot put back is a tree it will not touch.
+      - name: the mutation run
+        run: cargo xtask mutate --check
+
+      - name: what this run proved
+        if: always()
+        run: |
+          {
+            echo "### mutate"
+            echo "- ran: \`cargo xtask mutate --check\` - five deliberate changes, each followed by the tests that are supposed to notice it"
+            echo "- the survivors are compared against \`gates/mutants.txt\` in both directions: a new survivor is a limit a test stopped driving, and a row whose mutant now dies is a list that stopped being true"
+            echo "- this is the check that no longer runs on a push to main; a pull request asks for it with the \`mutate\` label"
+          } >> "$GITHUB_STEP_SUMMARY"
