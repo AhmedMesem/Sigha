@@ -376,7 +376,7 @@ type DocLine = (String, u64, Option<u64>, &'static str);
 pub(crate) fn doc_pin_sites(
     root: &std::path::Path,
     _pin: usize,
-) -> Result<Vec<DocLine>, String> {
+) -> Result<(Vec<DocLine>, Vec<String>), String> {
     let listing = std::process::Command::new("git")
         .args(["ls-files", "*.md"])
         .current_dir(root)
@@ -386,10 +386,22 @@ pub(crate) fn doc_pin_sites(
         return Err("git ls-files failed, so the scan measured nothing".to_string());
     }
     let mut out: Vec<DocLine> = Vec::new();
+    // A document git lists and the tree does not have: a deletion that is staged
+    // and not committed, or a checkout that lost the file. It holds no lines, and
+    // it is named rather than counted as a document with nothing in it - a count
+    // this scan cannot read is a count that may disagree with the pin, and silence
+    // is how it would get away with it.
+    let mut missing: Vec<String> = Vec::new();
     for name in String::from_utf8_lossy(&listing.stdout).lines() {
         let path = root.join(name);
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("could not read tracked document {name}: {e}"))?;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(name.to_string());
+                continue;
+            }
+            Err(e) => return Err(format!("could not read tracked document {name}: {e}")),
+        };
         for (i, line) in text.lines().enumerate() {
             if !line.to_ascii_lowercase().contains("clippy") {
                 continue;
@@ -400,7 +412,7 @@ pub(crate) fn doc_pin_sites(
             out.push((name.to_string(), i as u64 + 1, parsed.value, parsed.reason));
         }
     }
-    Ok(out)
+    Ok((out, missing))
 }
 
 /// The developer entry point for the same scan the step runs.
@@ -408,7 +420,12 @@ pub fn pin_scan() -> i32 {
     let root = crate::repo_root().unwrap_or_else(|| std::path::PathBuf::from("."));
     let pin = crate::gates::CLIPPY_PIN;
     match doc_pin_sites(&root, pin) {
-        Ok(lines) => {
+        Ok((lines, missing)) => {
+            for name in &missing {
+                println!(
+                    "clippy-pin-scan: {name} is tracked and not in the tree, so it holds no lines and its count is not measured"
+                );
+            }
             let mut disagree = 0usize;
             for (file, line, value, reason) in &lines {
                 match value {
@@ -425,7 +442,15 @@ pub fn pin_scan() -> i32 {
                 }
             }
             if disagree == 0 {
-                println!("clippy-pin-scan: no document count disagrees with the pin ({pin})");
+                if missing.is_empty() {
+                    println!("clippy-pin-scan: no document count disagrees with the pin ({pin})");
+                } else {
+                    println!(
+                        "clippy-pin-scan: no document count disagrees with the pin ({pin}); {} tracked document(s) are not in the tree and were not measured: {}",
+                        missing.len(),
+                        missing.join(", ")
+                    );
+                }
                 0
             } else {
                 println!("clippy-pin-scan: {disagree} document counts disagree with the pin");
@@ -538,7 +563,7 @@ mod tests {
 
     #[test]
     fn pin_scan_does_not_need_a_count_line_to_be_useful() {
-        let rows = doc_pin_sites(&crate::repo_root().unwrap(), 228).unwrap();
+        let (rows, _) = doc_pin_sites(&crate::repo_root().unwrap(), 228).unwrap();
         assert!(rows.is_empty() || rows.iter().all(|(_, _, value, _)| value.is_none()));
     }
 

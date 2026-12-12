@@ -19,8 +19,14 @@
 //! function of the commits belongs where a build output belongs, so `--write`
 //! writes it to `target/lanes/LANES.md`, which git ignores, and the workflow that
 //! runs the check publishes it with the run that made it. The hand-written rows
-//! that predate this command are in `docs/lanes.md`, which is the record and is
-//! never regenerated.
+//! that predate this command were kept in `docs/lanes.md` for a night, and that
+//! file is gone: the rows are in git history, which is where a fact about a commit
+//! already lives, and `cargo xtask generated --check` fails if the file comes back.
+//!
+//! The prose those rows carried - why the lane exists, what it decided - has a
+//! home in the commit instead: an optional `Lane-note:` trailer, printed in the row
+//! it belongs to. The note was the only thing the hand-written page had that the
+//! trailer did not, and a trailer is read where the commit is read.
 
 use std::path::Path;
 use std::process::Command;
@@ -32,8 +38,10 @@ const HEAD: &str = "\
 # The night's order, generated
 
 One row per commit on this branch that carries a `Lane:` trailer, from the trailer
-and the paths the commit touched. Written by `cargo xtask lanes --write`; the rows
-written by hand before this command existed are in `docs/lanes.md`.
+and the paths the commit touched. Written by `cargo xtask lanes --write`. The rows
+written by hand before this command existed are in git history; `docs/lanes.md`,
+which kept them for a night, is gone, and `cargo xtask generated --check` fails if
+it comes back.
 
 | night | lane | paths |
 | --- | --- | --- |
@@ -119,7 +127,14 @@ fn rows_are_well_formed(rows: &str) -> Result<usize, String> {
         if cells[0].is_empty() || cells[1].is_empty() || cells[2].is_empty() {
             return Err(format!("`{line}` has an empty cell"));
         }
-        if !cells[2].starts_with('`') || !cells[2].ends_with('`') {
+        // The cell names its paths in backticks, and a note may follow them: that
+        // note is the `Lane-note:` trailer, it is prose, and it holds backticks and
+        // parentheses of its own. So the shape asked for is the one that means
+        // something - the cell starts with a path, and every backtick it opens it
+        // closes - rather than a shape that reads the note's punctuation as
+        // structure and refuses a note that mentions a path.
+        let ticks = cells[2].matches('`').count();
+        if !cells[2].starts_with('`') || ticks < 2 || ticks % 2 != 0 {
             return Err(format!("`{line}` names no path: a row lists its paths in backticks"));
         }
         count += 1;
@@ -160,12 +175,31 @@ fn generated_rows(root: &Path) -> Result<String, String> {
             .map(str::trim)
             .filter(|l| !l.is_empty());
         let Some(lane) = lane else { continue };
+        // The prose the hand-written rows carried, now in the commit that carries
+        // the row. A `|` is the one thing it cannot hold, and a note that holds
+        // one is refused here rather than silently breaking the table there.
+        let note = body
+            .lines()
+            .find_map(|line| line.strip_prefix("Lane-note:"))
+            .map(str::trim)
+            .filter(|l| !l.is_empty());
+        if let Some(note) = note
+            && note.contains('|')
+        {
+            return Err(format!(
+                "{sha}: its `Lane-note:` holds a `|`, and the table cannot print one"
+            ));
+        }
         let paths: Vec<String> = touched(root, sha);
         if paths.is_empty() {
             continue;
         }
         let listed: Vec<String> = paths.iter().map(|p| format!("`{p}`")).collect();
-        rows.push_str(&format!("| {date} | {lane} | {} |\n", listed.join(", ")));
+        let cell = match note {
+            Some(note) => format!("{} ({note})", listed.join(", ")),
+            None => listed.join(", "),
+        };
+        rows.push_str(&format!("| {date} | {lane} | {cell} |\n"));
     }
     Ok(rows)
 }
@@ -217,6 +251,15 @@ mod tests {
         assert!(
             rows_are_well_formed("| 2026-12-11 | alpha | a.rs |\n").is_err(),
             "a row whose paths are not in backticks was accepted"
+        );
+        assert_eq!(
+            rows_are_well_formed("| 2026-12-11 | alpha | `a.rs` (why the row exists) |\n"),
+            Ok(1),
+            "a row whose note follows its paths is refused"
+        );
+        assert!(
+            rows_are_well_formed("| 2026-12-11 | alpha | a.rs (why) |\n").is_err(),
+            "a note with no backticked path was accepted"
         );
     }
 }

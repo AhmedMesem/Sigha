@@ -27,6 +27,7 @@ check names the command and the tree it ran on.
 | the real corpus through the real pipeline | `cargo xtask ra-real --fail-on-errors` |
 | the clippy count, against `CLIPPY_PIN` | `cargo xtask clippy-sites` |
 | a document that states a clippy count of its own | `cargo xtask clippy-pin-scan` |
+| the files that are a function of the tree are absent from it | `cargo xtask generated --check` |
 
 ### The laws
 
@@ -301,6 +302,10 @@ ran, as a trailer:
 Checked-by: formats lane (cargo xtask laws --check, green on tree 0efbae6)
 ```
 
+Three more trailers are read where the commit is read: `Lane:` names the lane,
+`Files:` names every path the commit touches, and `Lane-note:` is the optional
+sentence the generated page prints beside the row (rule 5).
+
 The trailer is the mechanism, not the prose: a sentence in the body is a claim
 nobody can grep. Every commit is authored as the same identity, the owner's
 (`.github/COMMIT-IDENTITY.md`), so the author line no longer distinguishes lanes and
@@ -336,12 +341,31 @@ administrative file rather than on code.
 
 The page is generated, and it is not in git. `cargo xtask lanes --write` writes
 one row per commit from its `Lane:` trailer and the paths that commit touched, into
-`target/lanes/LANES.md`; the hand-written rows are in `docs/lanes.md`. The workflow
+`target/lanes/LANES.md`; the rows written by hand before that command existed are in
+git history. The workflow
 that runs `cargo xtask lanes --check` publishes the page with the run that made it,
 and no pull request touches it, so none can conflict on it. It stayed committed for
 a night after that paragraph was written and the conflicts did not stop: measured on
 12 December, 47 of the 50 open pull requests conflicted on it, and taking it and the
 two generated matrix files out of git took the clean rebases from 1 to 14.
+
+`docs/lanes.md` kept those hand-written rows for a night and is gone: a file that
+copies what git already holds is a file to maintain for nothing, and the history it
+held is in the history. `cargo xtask generated --check` fails if it comes back,
+along with the other files that are a function of the tree, so the copy cannot
+quietly return. What those rows carried that the generated page did not is the
+prose in the parentheses - why the lane exists, what it decided - and that has a
+home in the commit: an optional `Lane-note:` trailer, printed in the row it belongs
+to.
+
+```
+Lane: burhan-tiff-claims
+Lane-note: the arithmetic a TIFF strip is sized by, from divmod_eq and divmod_lt; no rule added
+```
+
+The note is one line, because the table is one line per row, and it cannot hold a
+`|`. A commit with no note prints its row without one, which is what every commit
+before this trailer does.
 
 The matrix's cells are not a file: each one is a `cell!` declaration in
 `crates/burhan/src`, beside the theorem it is about, so a pull request that proves
