@@ -40,6 +40,13 @@
 //!   a line say a function is there; they say nothing about what it proves.
 //!   `--print-digests` prints the fingerprint the tree has, and it is the same
 //!   function the check compares with.
+//! - Every function a proof is built out of carries a fingerprint: the cells'
+//!   theorems in the declaration, and the helpers - the steps, rewrites and
+//!   bridges no cell names - in `gates/matrix/helpers.tsv`. A helper with no row
+//!   is a failure, because a function nobody fingerprinted can change and nothing
+//!   is asked about it. The helpers are where most of the edges are: measured on
+//!   this tree, a change to `le_elim` puts six cells on the suspect list and
+//!   seven of the nine lines are one call away.
 //! - A theorem must have a cell or a reason. Every `pub fn` in
 //!   `crates/burhan/src` that returns a theorem is either a cell's evidence or
 //!   a row in `unclaimed.tsv`, and a row whose theorem is now a cell is a list
@@ -73,6 +80,9 @@ const CELL_TREE: &str = "crates/burhan";
 const RECORDS: &str = "gates/matrix/burhan-records.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
 const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
+/// The fingerprints of the functions no cell names: the helpers a proof is built
+/// out of. One row per function, `name<TAB>file<TAB>fingerprint`.
+const HELPERS: &str = "gates/matrix/helpers.tsv";
 const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
 const PAGE: &str = "target/matrix/burhan-matrix.md";
@@ -1382,8 +1392,39 @@ fn digest_of(text: &str) -> String {
 
 /// Every theorem a cell names, with the fingerprint the tree has for it, one
 /// `NAME<TAB>FILE<TAB>LINE<TAB>FINGERPRINT` line each.
-fn print_digests(root: &Path, cells: &[Cell]) {
+fn print_digests(root: &Path, cells: &[Cell], all: bool) {
     let dir = root.join(SRC);
+    let named: BTreeSet<String> = cells
+        .iter()
+        .flat_map(|c| evidence_theorems(&c.evidence))
+        .collect();
+    if all {
+        // Every function a proof is built out of, including the ones no cell
+        // names: a helper carries most of the edges a blast radius walks.
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+            .unwrap_or_default();
+        files.sort();
+        for path in &files {
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let Ok(src) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            for name in pub_fns_in(&src) {
+                if named.contains(&name) {
+                    continue;
+                }
+                match theorem_text(&src, &name) {
+                    Some(text) => println!("{name}\t{file}\t{}", digest_of(&text)),
+                    None => println!("{name}\t{file}\t-"),
+                }
+            }
+        }
+        return;
+    }
     let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
     for cell in cells {
         for piece in cell.evidence.split(';') {
@@ -1408,6 +1449,78 @@ fn print_digests(root: &Path, cells: &[Cell]) {
             match theorem_text(&src, tname) {
                 Some(text) => println!("{tname}\t{file}\t{line}\t{}", digest_of(&text)),
                 None => println!("{tname}\t{file}\t{line}\t-"),
+            }
+        }
+    }
+}
+
+/// Every `pub fn` in this file, by name, in the order they are written.
+fn pub_fns_in(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let t = line.trim_start();
+        let Some(rest) = t.strip_prefix("pub fn ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The helper fingerprints: one row per function no cell names.
+fn read_helpers(path: &Path) -> Result<Vec<(String, String, String)>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 3 {
+            return Err(format!(
+                "{}:{}: a row is name, file, fingerprint; this line has {}",
+                path.display(),
+                n + 1,
+                f.len()
+            ));
+        }
+        out.push((f[0].to_string(), f[1].to_string(), f[2].to_string()));
+    }
+    Ok(out)
+}
+
+/// The cells that lean on a function, appended to `into`.
+fn blast_radius(
+    root: &Path,
+    cells: &[Cell],
+    callers: &mut Option<graph::Callers>,
+    file: &str,
+    name: &str,
+    into: &mut Vec<String>,
+) {
+    if callers.is_none() {
+        *callers = graph::Callers::of_tree(root);
+    }
+    let Some(index) = callers.as_ref() else {
+        return;
+    };
+    for (qualified, hops) in index.callers_of(Path::new(file), name) {
+        let leaning = qualified.rsplit("::").next().unwrap_or("");
+        for other in cells {
+            if evidence_theorems(&other.evidence).iter().any(|n| n == leaning) {
+                into.push(format!(
+                    "{} leans on `{leaning}`, which is {hops} call(s) from `{name}`",
+                    other.name()
+                ));
             }
         }
     }
@@ -1571,12 +1684,14 @@ pub fn run(args: &[String]) -> i32 {
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut write = false;
     let mut print_digests_wanted = false;
+    let mut all = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--check" => {}
             "--write" => write = true,
             "--print-digests" => print_digests_wanted = true,
+            "--all" => all = true,
             "--root" => {
                 i += 1;
                 match args.get(i) {
@@ -1590,7 +1705,7 @@ pub fn run(args: &[String]) -> i32 {
             other => {
                 eprintln!("matrix: unknown argument `{other}`");
                 eprintln!(
-                    "usage: cargo xtask matrix [--check | --write | --print-digests] [--root DIR]"
+                    "usage: cargo xtask matrix [--check | --write | --print-digests [--all]] [--root DIR]"
                 );
                 return 2;
             }
@@ -1606,7 +1721,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     if print_digests_wanted {
-        print_digests(&root, &cells);
+        print_digests(&root, &cells, all);
         return 0;
     }
     // The rules that need the whole set, before either mode does anything with
@@ -1844,28 +1959,14 @@ pub fn run(args: &[String]) -> i32 {
                                         failures.push(format!(
                                             "{name}: `{tname}` changed since the cell was written: the declaration carries `{digest}` and {file} hashes to `{now}`. If the cell is still true of the new proof, write `{now}`; if it is not, the cell's state is what has to change"
                                         ));
-                                        if callers.is_none() {
-                                            callers = graph::Callers::of_tree(&root);
-                                        }
-                                        if let Some(index) = &callers {
-                                            for (qualified, hops) in
-                                                index.callers_of(Path::new(file), tname)
-                                            {
-                                                let leaning =
-                                                    qualified.rsplit("::").next().unwrap_or("");
-                                                for other in &cells {
-                                                    if evidence_theorems(&other.evidence)
-                                                        .iter()
-                                                        .any(|n| n == leaning)
-                                                    {
-                                                        suspects.push(format!(
-                                                            "{} leans on `{leaning}`, which is {hops} call(s) from `{tname}`",
-                                                            other.name()
-                                                        ));
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        blast_radius(
+                                            &root,
+                                            &cells,
+                                            &mut callers,
+                                            file,
+                                            tname,
+                                            &mut suspects,
+                                        );
                                     }
                                 }
                             }
@@ -1912,6 +2013,69 @@ pub fn run(args: &[String]) -> i32 {
         if cell.state == "refuted" && evidence_tests(&cell.evidence).is_empty() {
             failures.push(format!(
                 "{name}: refuted without a test; a cell says `refuted` only when a test asserts the counterexample"
+            ));
+        }
+    }
+
+    // Rule one and a half: every function a proof is built out of carries a
+    // fingerprint, and the tree still hashes to it. The cells' theorems carry
+    // theirs in the declaration; the helpers carry theirs here, because a helper
+    // is where most of the edges in a proof actually are.
+    let named_by_cell: BTreeSet<String> = cells
+        .iter()
+        .flat_map(|c| evidence_theorems(&c.evidence))
+        .collect();
+    let helper_rows = match read_helpers(&root.join(HELPERS)) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+    let mut recorded: BTreeSet<(String, String)> = BTreeSet::new();
+    for (hname, hfile, hdigest) in &helper_rows {
+        recorded.insert((hname.clone(), hfile.clone()));
+        let path = dir.join(hfile);
+        let src = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(_) => {
+                failures.push(format!(
+                    "helper `{hname}`: {hfile} is not in {SRC}, so its fingerprint is a row about nothing"
+                ));
+                continue;
+            }
+        };
+        match theorem_text(&src, hname) {
+            None => failures.push(format!(
+                "helper `{hname}`: {hfile} has no `pub fn {hname}`, so its fingerprint is a row about nothing"
+            )),
+            Some(text) => {
+                let now = digest_of(&text);
+                if now != *hdigest {
+                    failures.push(format!(
+                        "helper `{hname}` in {hfile} changed since its fingerprint was written: the file carries `{hdigest}` and the tree hashes to `{now}`. If nothing that proves anything through it moved, write `{now}`"
+                    ));
+                    blast_radius(&root, &cells, &mut callers, hfile, hname, &mut suspects);
+                }
+            }
+        }
+    }
+    // A function nobody fingerprinted is a hole in the same wall: it can change
+    // and nothing is asked about it.
+    for path in &files {
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let Ok(src) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        for name in pub_fns_in(&src) {
+            if named_by_cell.contains(&name) || recorded.contains(&(name.clone(), file.to_string())) {
+                continue;
+            }
+            failures.push(format!(
+                "`{name}` in {file} has no fingerprint; `cargo xtask matrix --print-digests --all` prints the rows {HELPERS} is missing"
             ));
         }
     }
