@@ -23,6 +23,9 @@
 //!   worth nothing if the harness can no longer see.
 //! - `cargo xtask laws --check` - the source-shape laws, each printing the sites
 //!   it checked and the sites that are not in its list.
+//! - `cargo xtask contracts --check` - the guards the readers rest on: each one's
+//!   line, the number it carries and the width of the field it fills, held
+//!   against the proofs in `crates/burhan/src/contracts.rs` in both directions.
 //! - `cargo xtask mutate --check` - one deliberate change at a time in named
 //!   files, and the mutants the suite did not notice, checked both ways against
 //!   `gates/mutants.txt`. It rewrites source files and so refuses a dirty tree.

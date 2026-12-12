@@ -88,6 +88,10 @@ both ends and stops where the two meet, which is the same chain at half the widt
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
 - src/z.rs       integers as pairs: `(a, b)` is `a - b`, and `a + d = c + b` is what makes
   two pairs the same integer. Addition, and transitivity: two integer equalities compose
+- src/contracts.rs  the contracts the readers' guards rest on: one entry per guard,
+  `file::function`, the bound the guard admits and the width of the field a value
+  under it fits, proved by `bounds::cast_fits`. `gates/contracts.tsv` holds the
+  guards' own numbers and `cargo xtask contracts --check` holds the two together
 - src/zorder.rs  the order on the integers: `a - b` is at most `c - d` exactly when
   `a + d <= c + b`, written as the kernel's own `<=` between the two sums, so no rule is
   added. Reflexive, antisymmetric, transitive and total, and it survives adding the same
