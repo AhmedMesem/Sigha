@@ -31,6 +31,10 @@
 //! usage:
 //!   cargo xtask growth            measure every row and print it
 //!   cargo xtask growth --check    fail a row whose ratio passes its limit
+//!
+//! It reads the binaries a row names from the tree's own `target/`, so
+//! `CARGO_TARGET_DIR` does not move them: `cargo build -p burhan --bin burhan-prove`
+//! with the variable unset before the check, as `casts` does for clippy.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

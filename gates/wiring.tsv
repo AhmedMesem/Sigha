@@ -26,3 +26,4 @@ prepush	run by `cargo xtask push` before its gates, and by no workflow: the base
 
 claims	run by `cargo xtask push` as its seventh gate; no workflow runs it, and adding the step to verify.yml is the build lane's change
 callers	callers answers one name and has no tree-wide mode; the `--check` that `graph.rs` reads is the graph's own, and the `graph` step in verify.yml runs it
+growth	the prover row is counted in steps - the same number on any machine, and already held by the 112 tests in `burhan` - and the walk row is timed, so on a CI runner it measures the runner and its slope bound would mean nothing; the same reason `perf` is unwired. A future `growth --steps-only` could run in CI, because a step count does not depend on the machine, and that is a change to make when the rows are split by kind
