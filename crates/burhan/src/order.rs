@@ -414,7 +414,7 @@ mod antisym_tests {
             },
             other => panic!("the claim is not an implication: {other:?}"),
         }
+    println!("{}", t.measure_line());
         Ok(())
     }
-
 }

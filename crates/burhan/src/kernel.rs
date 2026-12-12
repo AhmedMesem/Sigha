@@ -138,10 +138,54 @@ pub enum Error {
 
 /// hyps |- concl. Fields are private: only this module can build one.
 #[derive(Clone, Debug)]
-pub struct Thm { hyps: Vec<Prop>, concl: Prop }
+pub struct Thm { hyps: Vec<Prop>, concl: Prop, steps: usize }
 impl Thm {
     pub fn hyps(&self) -> &[Prop] { &self.hyps }
     pub fn concl(&self) -> &Prop { &self.concl }
+    /// The rule applications that built this theorem, counted where they happen:
+    /// a hypothesis is one, and every rule is one more than the premises it was
+    /// given. A theorem that got cheaper to build says so here.
+    pub fn steps(&self) -> usize { self.steps }
+    /// The nodes in the conclusion, so a statement that grew is a number and not
+    /// a diff nobody reads.
+    pub fn goal_size(&self) -> usize { prop_size(&self.concl) }
+    /// The one line every proof test prints. `cargo xtask test-measurements`
+    /// reads it and `gates/test-measurements.tsv` holds what it read.
+    pub fn measure_line(&self) -> String {
+        format!(
+            "assumptions={} goal_size={} kernel_steps={}",
+            self.hyps.len(),
+            self.goal_size(),
+            self.steps
+        )
+    }
+}
+
+/// Every node of a statement, counted the same way for every test.
+fn prop_size(p: &Prop) -> usize {
+    1 + match p {
+        Prop::Eq(a, b) => expr_size(a) + expr_size(b),
+        Prop::Le(a, b, k) => expr_size(a) + expr_size(b) + expr_size(k),
+        Prop::DivMod(a, k, q, r, w) => {
+            expr_size(a) + expr_size(k) + expr_size(q) + expr_size(r) + expr_size(w)
+        }
+        Prop::Ceil(a, k, c, e, u, d) => {
+            expr_size(a) + expr_size(k) + expr_size(c) + expr_size(e) + expr_size(u) + expr_size(d)
+        }
+        Prop::ZEq(a, b, c, d) => expr_size(a) + expr_size(b) + expr_size(c) + expr_size(d),
+        Prop::Pow(a, b, c) => expr_size(a) + expr_size(b) + expr_size(c),
+        Prop::Imp(a, b) | Prop::Or(a, b) | Prop::And(a, b) => prop_size(a) + prop_size(b),
+        Prop::All(_, a) | Prop::Exists(_, a) => prop_size(a),
+        Prop::False => 0,
+    }
+}
+
+fn expr_size(e: &Expr) -> usize {
+    1 + match e {
+        Expr::Var(_) | Expr::Lit(_) | Expr::App(_, _) => 0,
+        Expr::Succ(a) => expr_size(a),
+        Expr::Add(a, b) | Expr::Mul(a, b) => expr_size(a) + expr_size(b),
+    }
 }
 /// Does the term still name a definition? Every term the kernel holds must be
 /// `App`-free: `defs` unfolds before a term gets here, and a name the kernel has
@@ -196,7 +240,8 @@ fn conclude(premises: &[&Thm], discharged: &[Prop], concl: Prop) -> Result<Thm, 
         }
     }
     check(&hyps, &concl)?;
-    Ok(Thm { hyps, concl })
+    let steps = 1 + premises.iter().map(|t| t.steps).sum::<usize>();
+    Ok(Thm { hyps, concl, steps })
 }
 
 /// `p |- p`: the one place a hypothesis enters a theorem.
@@ -205,6 +250,7 @@ fn hypothesis(p: Prop) -> Result<Thm, Error> {
     Ok(Thm {
         hyps: vec![p.clone()],
         concl: p,
+        steps: 1,
     })
 }
 fn b(e: &Expr) -> Box<Expr> { Box::new(e.clone()) }

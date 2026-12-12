@@ -27,6 +27,7 @@ mod ra_diagnostics;
 mod ra_real;
 mod shaders;
 mod shot;
+mod test_measurements;
 mod thread_sweep;
 mod verify;
 
@@ -149,6 +150,7 @@ fn main() {
         Some("push") => std::process::exit(push::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some("mutate") => std::process::exit(mutate::run(&args[1..])),
+        Some("test-measurements") => std::process::exit(test_measurements::run(&args[1..])),
         Some("predictions") => std::process::exit(predictions::run()),
         Some("perf") => std::process::exit(perf::run(&args[1..])),
         Some("memory-graph") => std::process::exit(memory::run(&args[1..])),

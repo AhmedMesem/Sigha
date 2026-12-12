@@ -35,6 +35,7 @@ fn a_power_is_a_function_of_its_base_and_exponent() {
         peano::show(t.concl()),
         "forall b. forall c. forall __c. (2 ^ b = c -> (2 ^ b = __c -> c = __c))"
     );
+    println!("{}", t.measure_line());
 }
 
 /// Uniqueness is worth something only if it can be applied: at a concrete
@@ -55,6 +56,7 @@ fn uniqueness_at_an_exponent_ties_two_values_together() {
     let second = assume(pow_of(2, b, other.clone())).expect("assume");
     let tied = imp_elim(&imp_elim(&at, &first).expect("first"), &second).expect("second");
     assert_eq!(tied.concl(), &Prop::Eq(c, other));
+    println!("{}", tied.measure_line());
 }
 
 /// A wrong value for a power collapses to a false equation: assuming
@@ -76,4 +78,5 @@ fn a_wrong_value_for_a_power_collapses_to_a_false_equation() {
     let known = pow_zero(&lit(2)).expect("2 ^ 0 = 1");
     let tied = imp_elim(&imp_elim(&at, &known).expect("at 1"), &wrong).expect("at 2");
     assert_eq!(tied.concl(), &Prop::Eq(lit(1), lit(2)));
+    println!("{}", tied.measure_line());
 }

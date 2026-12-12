@@ -1,0 +1,39 @@
+# The number every proof test prints, one row each: `cargo xtask test-measurements`
+# reads it off the run and `--write` records what it read. A row is
+# `file::test<TAB>assumptions=N goal_size=X kernel_steps=Y`, and the gate fails in both
+# directions: a printed number that moved, and a row whose test is gone.
+#
+# The numbers come from `Thm`: `assumptions` is the hypotheses it still carries,
+# `goal_size` the nodes of its conclusion, `kernel_steps` the rule applications
+# that built it. Nothing here is computed by hand.
+crates/burhan/src::order::antisym_tests::two_numbers_each_at_most_the_other_are_the_same	assumptions=0 goal_size=13 kernel_steps=203
+crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	assumptions=0 goal_size=14 kernel_steps=72
+crates/burhan/tests/integers.rs::symmetry_is_reversible	assumptions=0 goal_size=9 kernel_steps=16
+crates/burhan/tests/integers.rs::two_integer_equalities_compose	assumptions=0 goal_size=5 kernel_steps=406
+crates/burhan/tests/mul_assoc.rs::the_theorem_is_what_it_says	assumptions=0 goal_size=14 kernel_steps=488
+crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent	assumptions=0 goal_size=16 kernel_steps=39
+crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	assumptions=1 goal_size=3 kernel_steps=46
+crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together	assumptions=2 goal_size=3 kernel_steps=46
+crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation	assumptions=2 goal_size=4 kernel_steps=3
+crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation	assumptions=1 goal_size=4 kernel_steps=9
+crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	assumptions=1 goal_size=4 kernel_steps=1
+crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	assumptions=0 goal_size=16 kernel_steps=1814
+crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	assumptions=0 goal_size=17 kernel_steps=1829
+crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	assumptions=0 goal_size=13 kernel_steps=2125
+crates/burhan/tests/proofs.rs::a_power_grows_with_its_exponent	assumptions=0 goal_size=35 kernel_steps=296
+crates/burhan/tests/proofs.rs::a_power_of_a_power_multiplies_the_exponents	assumptions=0 goal_size=26 kernel_steps=860
+crates/burhan/tests/proofs.rs::a_term_cancels_on_the_right_of_an_inequality	assumptions=0 goal_size=13 kernel_steps=185
+crates/burhan/tests/proofs.rs::adding_one_is_not_adding_nothing	assumptions=0 goal_size=10 kernel_steps=162
+crates/burhan/tests/proofs.rs::an_integer_cancels_out_of_a_sum	assumptions=0 goal_size=19 kernel_steps=485
+crates/burhan/tests/proofs.rs::distrib_right_states_the_right_distribution	assumptions=0 goal_size=13 kernel_steps=648
+crates/burhan/tests/proofs.rs::dividing_by_one_keeps_the_number	assumptions=0 goal_size=8 kernel_steps=191
+crates/burhan/tests/proofs.rs::division_is_total	assumptions=0 goal_size=12 kernel_steps=220
+crates/burhan/tests/proofs.rs::every_power_has_a_value	assumptions=0 goal_size=7 kernel_steps=10
+crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_bracketing	assumptions=0 goal_size=21 kernel_steps=161
+crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_order	assumptions=0 goal_size=13 kernel_steps=86
+crates/burhan/tests/proofs.rs::the_first_power_of_a_base_is_the_base	assumptions=0 goal_size=5 kernel_steps=318
+crates/burhan/tests/proofs.rs::two_different_integers_are_different	assumptions=0 goal_size=7 kernel_steps=15
+crates/burhan/tests/proofs.rs::writing_a_natural_as_an_integer_loses_nothing	assumptions=0 goal_size=9 kernel_steps=20
+crates/burhan/tests/refutations.rs::a_power_is_not_commutative	assumptions=0 goal_size=7 kernel_steps=7
+crates/burhan/tests/refutations.rs::le_is_not_commutative	assumptions=0 goal_size=4 kernel_steps=2
+crates/burhan/tests/total.rs::every_two_naturals_are_comparable	assumptions=0 goal_size=15 kernel_steps=173

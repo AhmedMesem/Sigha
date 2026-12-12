@@ -40,4 +40,5 @@ fn cancellation_is_statable_and_proved() {
         _ => panic!("three binders"),
     };
     assert!(mentions(&arrow, "__d"), "the arrow is the statement's content, not decoration");
+    println!("{}", t.measure_line());
 }
