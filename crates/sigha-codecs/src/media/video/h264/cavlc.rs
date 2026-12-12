@@ -71,7 +71,19 @@ fn level(
     level_prefix: u32,
     suffix_length: &mut u32,
 ) -> Result<i32> {
-    
+    // The two bounds the arithmetic below needs, checked here rather than
+    // assumed from the caller: `level_prefix - 3` is a shift count and
+    // `suffix_length` is another, so a value past either bound is a shift the
+    // i64 does not take. The caller's loop stops at the same numbers, and the
+    // numbers live in `sigha_limits` so a proof can name them
+    // (`crates/burhan/tests/bounds.rs`).
+    if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {
+        return err("h264: level_prefix is past the range the level arithmetic is proved for");
+    }
+    if *suffix_length > sigha_limits::CAVLC_MAX_SUFFIX_LENGTH {
+        return err("h264: suffix_length is past the range the level arithmetic is proved for");
+    }
+
     let suffix_size = if level_prefix == 14 && *suffix_length == 0 {
         4
     } else if level_prefix >= 15 {
@@ -87,7 +99,14 @@ fn level(
         level_code += 15;
     }
     if level_prefix >= 16 {
-        level_code += (1i64 << (level_prefix - 3)) - 4096;
+        // The spec subtracts 4096 from the span a long prefix states. At a
+        // prefix of 16 the span is 8192, so the subtraction never borrows; the
+        // refusal says so instead of leaving it to be read off the shift.
+        let span = 1i64 << (level_prefix - 3);
+        if span < 4096 {
+            return err("h264: the level prefix span is under the 4096 the spec subtracts");
+        }
+        level_code += span - 4096;
     }
     i32::try_from(level_code)
         .map_err(|_| crate::media::util::MediaError(format!("h264: coefficient level {level_code} does not fit i32")))
@@ -133,7 +152,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         let mut level_prefix = 0u32;
         while rbsp.u(1)? == 0 {
             level_prefix += 1;
-            if level_prefix > 32 {
+            if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {
                 return err("h264: level_prefix ran past 32 zeros, so the stream is misaligned");
             }
         }
@@ -153,7 +172,9 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         if suffix_length == 0 {
             suffix_length = 1;
         }
-        if c.unsigned_abs() > (3 << (suffix_length - 1)) && suffix_length < 6 {
+        if c.unsigned_abs() > (3 << (suffix_length - 1))
+            && suffix_length < sigha_limits::CAVLC_MAX_SUFFIX_LENGTH
+        {
             suffix_length += 1;
         }
     }

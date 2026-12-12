@@ -415,3 +415,99 @@ fn two_different_integers_are_different() {
     assert!(t.hyps().is_empty(), "no hypotheses: the premise is discharged into the arrow");
     println!("{}", t.measure_line());
 }
+
+/// A division with remainder is about the dividend it names. `7 = 3*2 + 1` with
+/// no room under the divisor is `DivMod(7, 2, 3, 1, 0)`, and a value equal to
+/// the dividend has the same quotient, remainder and room: `5 + 2` is that
+/// value, and the kernel takes the transport. The divisor's transport is a
+/// different proof, because the divisor is in both equations the division
+/// carries.
+#[test]
+fn a_dividend_that_changed_by_an_equation_keeps_its_division() {
+    use burhan::divmod::{divmod_congr_divisor, divmod_congr_left};
+    use burhan::kernel::*;
+
+    let (seven, two, three, one, zero) = (
+        Expr::lit(7),
+        Expr::lit(2),
+        Expr::lit(3),
+        Expr::lit(1),
+        Expr::lit(0),
+    );
+    let join = |steps: &[Thm]| {
+        let mut it = steps.iter();
+        let mut acc = it.next().expect("a step").clone();
+        for t in it {
+            acc = trans(&acc, t).expect("transitivity");
+        }
+        acc
+    };
+
+    // 7 = 3*2 + 1, the equation a division by two carries at remainder one.
+    let eq = {
+        let product = eval_lit(Op::Mul, 3, 2).expect("3 * 2 = 6");
+        let widened = add_congr(&product, &refl(&one).expect("refl")).expect("add_congr");
+        let total = eval_lit(Op::Add, 6, 1).expect("6 + 1 = 7");
+        sym(&join(&[widened, total])).expect("symmetry")
+    };
+    // S(1) + 0 = 2: the room under the divisor, which is zero at remainder one.
+    let lt = {
+        let successor = succ_lit(1).expect("S(1) = 2");
+        let widened = add_congr(&successor, &refl(&zero).expect("refl")).expect("add_congr");
+        let room = all_elim(&burhan::peano::add_zero().expect("add_zero"), &two).expect("at 2");
+        join(&[widened, room])
+    };
+    let division = divmod_intro(&seven, &two, &three, &one, &zero, &eq, &lt)
+        .expect("the kernel accepts the division it is handed");
+    assert_eq!(
+        *division.concl(),
+        Prop::DivMod(seven.clone(), two.clone(), three.clone(), one.clone(), zero.clone()),
+        "7 = 3*2 + 1 with S(1) + 0 = 2 is DivMod(7, 2, 3, 1, 0)"
+    );
+    assert!(division.hyps().is_empty(), "no hypotheses: both equations are the kernel's");
+
+    // 5 + 2 = 7, so `5 + 2` is the dividend under another name.
+    let moved = eval_lit(Op::Add, 5, 2).expect("5 + 2 = 7");
+    let transported = divmod_congr_left(&moved, &division).expect("the kernel takes the transport");
+    assert_eq!(
+        *transported.concl(),
+        Prop::DivMod(
+            Expr::lit(5) + Expr::lit(2),
+            two.clone(),
+            three.clone(),
+            one.clone(),
+            zero.clone()
+        ),
+        "the same quotient, remainder and room at the value that equals the dividend"
+    );
+    assert!(transported.hyps().is_empty());
+
+    // 2 = S(1): the same division read at the divisor's other name.
+    let other_two = sym(&succ_lit(1).expect("S(1) = 2")).expect("symmetry");
+    let at_successor = divmod_congr_divisor(&other_two, &division).expect("the divisor's transport");
+    assert_eq!(
+        *at_successor.concl(),
+        Prop::DivMod(
+            seven.clone(),
+            Expr::Succ(Box::new(one.clone())),
+            three.clone(),
+            one.clone(),
+            zero.clone()
+        ),
+        "the divisor moves in both equations the division carries"
+    );
+    assert!(at_successor.hyps().is_empty());
+
+    // A transport whose equation is about another value is refused, not
+    // generalised: `1 = 0` is not a name for the dividend.
+    let wrong = eval_lit(Op::Add, 1, 0).expect("1 + 0 = 1");
+    assert!(
+        divmod_congr_left(&wrong, &division).is_err(),
+        "an equation about a value that is not the dividend states nothing about the division"
+    );
+    assert!(
+        divmod_congr_divisor(&moved, &division).is_err(),
+        "the dividend's equation is not the divisor's"
+    );
+    println!("{}", transported.measure_line());
+}

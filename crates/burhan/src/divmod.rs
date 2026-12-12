@@ -51,6 +51,50 @@ pub fn quotient_le_dividend(t: &Thm) -> Result<Thm, Error> {
     le_congr_right(&step, &sym(&divmod_eq(t)?)?) // q*k + r = a
 }
 
+/// `DivMod(a, k, q, r, w)` and `a' = a`  |-  `DivMod(a', k, q, r, w)`.
+///
+/// The transport this row had none of: every other shape has one (`trans`,
+/// `le_congr_*`, `z_trans`, `pow_congr`), and this is the dividend's. Nothing
+/// is assumed beyond the two equations the division already carries: its own
+/// `a = q*k + r` read at `a'`, and the room `S(r) + w = k` it recorded.
+pub fn divmod_congr_left(eq: &Thm, t: &Thm) -> Result<Thm, Error> {
+    let (a, k, q, r, w) = parts(t)?;
+    let a2 = match eq.concl() {
+        Prop::Eq(l, r) if *r == a => l.clone(),
+        _ => {
+            return Err(Error::Shape(
+                "divmod_congr_left needs a' = a, the dividend it rewrites",
+            ))
+        }
+    };
+    let step = chain(&[eq.clone(), divmod_eq(t)?])?; // a' = a = q*k + r
+    divmod_intro(&a2, &k, &q, &r, &w, &step, &divmod_lt(t)?)
+}
+
+/// `DivMod(a, k, q, r, w)` and `k = k'`  |-  `DivMod(a, k', q, r, w)`.
+///
+/// The divisor's transport, and it is not the dividend's: the divisor appears in
+/// both equations the division carries, so the product `q*k` and the room under
+/// it are rewritten, not the dividend.
+pub fn divmod_congr_divisor(eq: &Thm, t: &Thm) -> Result<Thm, Error> {
+    let (a, k, q, r, w) = parts(t)?;
+    let k2 = match eq.concl() {
+        Prop::Eq(l, r) if *l == k => r.clone(),
+        _ => {
+            return Err(Error::Shape(
+                "divmod_congr_divisor needs k = k', the divisor it rewrites",
+            ))
+        }
+    };
+    let product = mul_congr(&refl(&q)?, eq)?; // q*k = q*k'
+    let step = chain(&[
+        divmod_eq(t)?,                     // a = q*k + r
+        add_congr(&product, &refl(&r)?)?,  // q*k + r = q*k' + r
+    ])?;
+    let lt = chain(&[divmod_lt(t)?, eq.clone()])?; // S(r) + w = k'
+    divmod_intro(&a, &k2, &q, &r, &w, &step, &lt)
+}
+
 /// `w = q*2 + r`  |-  `r <= 1`: a remainder under two is zero or one, so the
 /// room left by a division by two is `1 - r`.
 pub fn remainder_under_two(t: &Thm) -> Result<Thm, Error> {
@@ -583,9 +627,9 @@ cell! {
 cell! {
     row: "divmod",
     column: "transport",
-    state: "unwritten",
-    evidence: [],
-    risk: "1",
+    state: "proved",
+    evidence: [theorem("divmod_congr_left", "divmod.rs", 60, "f8e667ea199ea080"), theorem("divmod_congr_divisor", "divmod.rs", 79, "65a37006459a9548"), test("crates/burhan/tests/proofs.rs::a_dividend_that_changed_by_an_equation_keeps_its_division")],
+    risk: "-",
     shape: "-",
-    note: "no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists",
+    note: "the dividend's transport and the divisor's, both derived from `divmod_intro` and the two equations a division carries; `Ceil` still has none, and it cannot have one from a `Ceil` theorem alone because the theorem does not carry the `S(e) = k` premise `ceil_intro` checks",
 }
