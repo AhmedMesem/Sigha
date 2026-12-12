@@ -124,3 +124,47 @@ pub fn report_text() -> String {
         .map(|(name, max)| format!("{name}\t{max}\n"))
         .collect()
 }
+
+/// One site's decision, at the site.
+///
+/// ```ignore
+/// _ => { law!(catchall); Ok(None) }
+/// ```
+///
+/// ```ignore
+/// law!(halfmb, "the write is loop-carried and comes after the call");
+/// st.mvd_abs[0][i] = dx.unsigned_abs();
+/// ```
+#[macro_export]
+macro_rules! law {
+    (catchall) => {
+        const _: () = ();
+    };
+    (lzw) => {
+        const _: () = ();
+    };
+    (halfmb, $why:literal) => {
+        const _: () = ();
+    };
+    (kinds, $what:literal) => {
+        const _: () = ();
+    };
+    // A limit site: the class is the declaration's own word, so a site's class
+    // cannot live in a file beside it. `unclassified` is a word too - it says
+    // nobody has read this one yet, which is a fact and not an absence.
+    // `not-a-limit` is one of the classes the list always allowed, and a hyphen is
+    // not an identifier: the word needs arms of its own so a site can say it where
+    // the site is, spelled the way the vocabulary spells it.
+    (limits, not-a-limit) => {
+        const _: () = ();
+    };
+    (limits, not-a-limit, $why:literal) => {
+        const _: () = ();
+    };
+    (limits, $class:ident) => {
+        const _: () = ();
+    };
+    (limits, $class:ident, $why:literal) => {
+        const _: () = ();
+    };
+}
