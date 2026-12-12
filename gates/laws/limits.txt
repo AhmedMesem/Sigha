@@ -57,6 +57,8 @@ crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled 
 crates/sigha-base/src/buf.rs|checked|.checked_add(n)	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
 crates/sigha-base/src/color.rs|cmp|if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
+crates/sigha-claims/src/lib.rs|cmp|CEILING <= <$fits as $crate::Field>::MAX,	not-a-limit: a compile-time check that a claim's ceiling fits the field it names, not a limit on what the tool accepts
+crates/sigha-claims/src/row.rs|cmp|c if (c as u32) < 0x20 => {	not-a-limit: an escape for the control characters a JSON string cannot hold, not a limit on what the tool accepts
 crates/sigha-compress/src/deflate/crc.rs|cmp|while i < 256 {	none: unrecorded
 crates/sigha-compress/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	none: unrecorded
 crates/sigha-compress/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	none: unrecorded
