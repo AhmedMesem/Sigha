@@ -12,6 +12,14 @@
 /// before it is decoded.
 pub const MAX_PIXELS: u64 = 80_000_000;
 
+// The limit and the number it is, pinned at compile time: a change to either
+// fails the build before any test runs. `const` and outside a test module for
+// that reason - `cargo check -p sigha-limits` is what reads these two lines,
+// and `cargo test` is not.
+const _: () = assert!(MAX_PIXELS == 80_000_000);
+// at the limit the byte count is still far below u64::MAX
+const _: () = assert!(MAX_PIXELS * 4 == 320_000_000);
+
 /// Bytes a `w` x `h` RGBA8 raster takes, `None` when the product does not fit
 /// in `u64`.
 pub fn rgba_bytes(w: u32, h: u32) -> Option<u64> {
@@ -82,12 +90,5 @@ mod pins {
         assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
         assert!(rgb_fits_render_budget(8192, 8192));
         assert!(!rgb_fits_render_budget(65536, 65536));
-    }
-
-    #[test]
-    fn the_limit_is_the_one_the_check_compares_against() {
-        assert_eq!(MAX_PIXELS, 80_000_000);
-        // at the limit the byte count is still far below u64::MAX
-        assert_eq!(MAX_PIXELS * 4, 320_000_000);
     }
 }

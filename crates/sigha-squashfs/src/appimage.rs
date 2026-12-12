@@ -28,6 +28,12 @@ pub const SIGNATURE: [u8; 3] = *b"AI\x02";
 /// its file with the same eleven bytes, and this reads both.
 pub const FOOTER_BYTES: usize = 11;
 
+// The footer is the signature and the eight byte offset, and that is what
+// ends a file: pinned at compile time, so a change to either number fails
+// `cargo check -p sigha-squashfs` instead of a test run. Outside a test module
+// for the same reason.
+const _: () = assert!(SIGNATURE.len() + 8 == FOOTER_BYTES);
+
 /// What an image is padded to. `mksquashfs` pads its output to this, and so does
 /// the writer in `write.rs`, which is what makes a payload's length checkable
 /// against the size the superblock reports.
@@ -122,11 +128,6 @@ mod tests {
         out.extend_from_slice(&SIGNATURE);
         out.extend_from_slice(&offset.to_le_bytes());
         out
-    }
-
-    #[test]
-    fn the_footer_is_eleven_bytes_which_is_what_ends_a_file() {
-        assert_eq!(SIGNATURE.len() + 8, FOOTER_BYTES);
     }
 
     #[test]
