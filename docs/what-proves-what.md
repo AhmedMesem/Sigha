@@ -56,6 +56,22 @@ The properties that are proven, and where:
 - The containment law needs a rule the kernel does not have. It is a source
   check like the rest until that rule exists.
 
+- Three bit-level claims are blocked by the term language, and are recorded here
+  as blocked rather than attempted. `x & (x - 1)` clears the lowest set bit,
+  `x & !(x - 1)` isolates it, and a popcount loop equals the number of set bits.
+  `Expr` has no `And`, no complement, no shift and no subtraction, so none of the
+  three is a formula this kernel can state: the fast path and the function it
+  computes cannot both be written down, and a claim about one of them has nothing
+  to be written in. What the same language can state is the arithmetic the bit
+  tricks are built from, and two of those are proved and wired: a mask of width
+  `w` is the top of a `w`-bit field (`bits::mask_is_the_fields_top`, wired to
+  `src/pdf_read.rs:683` in `tests/pdf_mask_site.rs`), and a shift table's entry at
+  position `k` is the bit `2^k`, with two positions never sharing a bit
+  (`bits::shift_entry_is_a_bit` and `bits::two_positions_are_two_bits`, wired to
+  `src/shaper.rs`'s `action_mask` in `tests/shaper_flags_site.rs`). The wall is
+  the representation, not the prover: a bitvector term would have to be added to
+  the kernel before the other three can even be stated.
+
 Everything else in these lists is a source check. Reading a green
 `cargo xtask laws --check` as "the bounds are proven" is the misreading this file
 exists to stop.
