@@ -1,13 +1,6 @@
 # The bytes of every fixture, so a checkout that rewrote one is caught
 # rather than measured as a different file.
-593f663e54ae392aa38d23dc541ff339344761135bd55fc5f38620346c940ce4  fixtures/cabac/make.sh
-b7dad6abe6356dec0fd3e90caf224315b4fc7708a05f26320495986b595331b0  fixtures/colour/README.md
-2c60d29440013b70769bf0827bec186951f03b887fce423d4254c0426f1ccf9e  fixtures/colour/make.sh
-513cc7fa327acc7b3ec25a7577c7b8ea8c69e0353d8e598fc20cc5b648412f9c  fixtures/colour/small/README.md
-68e78381b9f470d142681321ff0eb542bb42153cca730b4c41c2d1aeaeb10a57  fixtures/draw/README.md
-d1596e5ce3a19be004ca1882be66da33a121189bd18b62586bc8869327a61701  fixtures/font/LinLibertine-copyright.txt
 7323a09f37068fce253486f550aadcdd6a735d41157a7703410b40fbc3abaabb  fixtures/foreign/SOURCES
-7a18ac917bb8e72d87369e80719b1373c773917f25fdee7daf5c724d092b7321  fixtures/h264/make.sh
 aac483e54c9f4358cae0ccf0c497b2e4717c9864c9193cba69d79ecb08f93ad3  fixtures/mesh/.gitattributes
 28104b0992bd110e1868aaa35c1b6bc7c52c99d22512c70c286c9cbfbb60147a  fixtures/mesh/indices-forward.obj
 0ec3076f4ecb09736b0bdd20be84cef5cad668e6cb9992d67068d8b429c41bb8  fixtures/mesh/indices-negative.obj
@@ -16,4 +9,3 @@ aac483e54c9f4358cae0ccf0c497b2e4717c9864c9193cba69d79ecb08f93ad3  fixtures/mesh/
 a86c71924a7726ba8e3494a2c43cadf332a8f97f63fa1695f02c8ab43232835c  fixtures/mesh/ngon-convex.obj
 7e612c20bbeda62033d9b60a9eeea55bbecab736614d64ad5d93238ff9fb12c2  fixtures/mesh/non-manifold-edge.obj
 95f260c81576f010b8d0bf2d4c76f24c2606e442bfa991a82c3b323b2df6e596  fixtures/mesh/normals-disagree.obj
-24128c7b22a30f3437cbf05f31a3318dcc5207a4d7f798f1a7133a3e41d08814  fixtures/squashfs/make.sh
