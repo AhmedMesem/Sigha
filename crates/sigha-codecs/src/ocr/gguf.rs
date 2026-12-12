@@ -59,7 +59,7 @@ impl Val {
             Val::I32(v) => Some(v as u32),
             Val::U64(v) => Some(v as u32),
             Val::I64(v) => Some(v as u32),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
     pub fn as_f32(&self) -> Option<f32> {
@@ -68,19 +68,19 @@ impl Val {
             Val::F64(v) => Some(v as f32),
             Val::U32(v) => Some(v as f32),
             Val::I32(v) => Some(v as f32),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Val::Str(s) => Some(s.as_str()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
     pub fn as_arr(&self) -> Option<&[Val]> {
         match self {
             Val::Arr(a) => Some(a.as_slice()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 }

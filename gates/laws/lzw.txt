@@ -1,5 +1,0 @@
-# lzw: a check on the source, not a proof.
-# A row here means no test has shown this is broken, not that it is proven.
-crates/sigha-formats/src/pdf.rs::decode_stream | sigha_base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
-src/gif_read.rs::decode | let indices = crate::base::lzw::lzw_decode_with(
-src/tiff_read.rs::decompress | let mut out = crate::base::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))

@@ -179,6 +179,7 @@ impl<'a> Image<'a> {
     }
 
     fn walk(&self, dir: &DirData, prefix: String, out: &mut Vec<Entry>, depth: u8) -> Result<(), String> {
+        sigha_base::law!(limits, witness, "a comparison on parsed values; the witness must name the input that crosses it and one that does not");
         if depth > MAX_DEPTH {
             return Err(format!("{prefix}: deeper than {MAX_DEPTH} directories"));
         }
@@ -340,6 +341,7 @@ impl<'a> Image<'a> {
             if tail > 0 {
                 let fragment = self.fragment(file.fragment)?;
                 let from = usize::try_from(file.offset).unwrap_or(0);
+                sigha_base::law!(limits, witness, "the operands come from the file; the witness must be an input that makes it return None");
                 let end = from.checked_add(tail).ok_or("a fragment offset that does not fit")?;
                 let body = fragment
                     .get(from..end)
@@ -393,6 +395,7 @@ impl<'a> Image<'a> {
     /// table and a position inside that block once it is decompressed, so the
     /// two are applied here rather than by the callers.
     fn meta_at(&self, table: u64, block: u64, offset: u16) -> Result<Meta<'a>, String> {
+        sigha_base::law!(limits, witness, "the operands come from the file; the witness must be an input that makes it return None");
         let at = table.checked_add(block).ok_or("a table offset that does not fit")?;
         let mut meta = Meta::new(self.bytes, at)?;
         meta.skip(usize::from(offset))?;

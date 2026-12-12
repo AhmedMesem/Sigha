@@ -220,7 +220,7 @@ pub fn resolve(cls: &[Class], br: &[Bracket], dir: Dir) -> Resolved {
                     let ovr = match c {
                         RLO => Some(R),
                         LRO => Some(L),
-                        _ => None,
+                        _ => { sigha_base::law!(catchall); None },
                     };
                     stack.push(St { level: nl, ovr, iso: false });
                 } else if ov_iso == 0 {

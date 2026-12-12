@@ -85,7 +85,7 @@ fn filters(pdf: &Pdf<'_>, dict: &Dict) -> Vec<String> {
             .into_iter()
             .filter_map(|o| match pdf.resolve(&o) {
                 Ok(Obj::Name(name)) => Some(name),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             })
             .collect(),
         _ => Vec::new(),
@@ -148,7 +148,7 @@ fn colour_space(pdf: &Pdf<'_>, dict: &Dict) -> Result<Colour, Error> {
                         .and_then(|o| pdf.resolve(o).ok())
                         .and_then(|o| match o {
                             Obj::Stream(s) => s.dict.int("N"),
-                            _ => None,
+                            _ => { sigha_base::law!(catchall); None },
                         })
                         .unwrap_or(0);
                     match components {

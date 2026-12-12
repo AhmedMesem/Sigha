@@ -67,7 +67,7 @@ impl El {
     pub fn elements(&self) -> impl Iterator<Item = &El> {
         self.children.iter().filter_map(|n| match n {
             Node::El(e) => Some(e),
-            Node::Text(_) => None,
+            Node::Text(_) => { sigha_base::law!(catchall); None },
         })
     }
 

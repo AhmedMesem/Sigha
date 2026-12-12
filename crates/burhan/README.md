@@ -1,6 +1,6 @@
 # burhan 0.1.0
 
-A small proof kernel in Rust (std only, one dependency: `sigha-limits`, whose `rgba_bytes` it certifies; no Lean). It checks proof steps; it does not try sample values.
+A small proof kernel in Rust (std only, two dependencies: `sigha-limits`, whose `rgba_bytes` it certifies, and `sigha-base`, for the `law!` macro the crate's catch-all arms declare with - a macro, so nothing of it is called; no Lean). It checks proof steps; it does not try sample values.
 
 First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64::MAX, so the u64 function never overflows.
 

@@ -28,7 +28,7 @@ fn widths(doc: &Doc) -> Vec<Vec<usize>> {
         .iter()
         .filter_map(|b| match b {
             Block::Table { rows, .. } => Some(rows.iter().map(|r| r.len()).collect()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .collect()
 }

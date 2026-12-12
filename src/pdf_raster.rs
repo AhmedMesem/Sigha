@@ -210,7 +210,7 @@ impl ColourSpace {
                 let k = n(3);
                 Some([(1.0 - n(0)) * (1.0 - k), (1.0 - n(1)) * (1.0 - k), (1.0 - n(2)) * (1.0 - k)])
             }
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 }
@@ -276,7 +276,7 @@ fn media_box(doc: &Pdf, page: &RawPage) -> Option<[f32; 4]> {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     None
@@ -291,7 +291,7 @@ fn page_rotate(doc: &Pdf, page: &RawPage) -> i64 {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     0
@@ -743,7 +743,7 @@ fn page_shadings(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     HashMap::new()
@@ -759,7 +759,7 @@ fn page_colours(doc: &Pdf, page: &RawPage) -> HashMap<String, Obj> {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     HashMap::new()
@@ -791,7 +791,7 @@ fn space_for(doc: &Pdf, name: &str, res: Option<&Resources>, stats: &mut Stats) 
     let stream = match &items[1] {
         Obj::Ref(n, g) => acc::stream_at(doc, (*n, *g)),
         Obj::Stream(st) => Some(st.clone()),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let Some(st) = stream else { return cs };
     if let Some(alt) = st.dict.get("Alternate").and_then(|o| acc::name_str(o)) {
@@ -839,7 +839,7 @@ fn page_xobjects(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     out
@@ -1123,7 +1123,7 @@ fn paint_shading(
     let one = |o: Option<&Obj>| match o {
         Some(Obj::Int(v)) => Some(*v as f32),
         Some(Obj::Real(v)) => Some(*v as f32),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let many = |o: Option<&Obj>| match o {
         Some(Obj::Array(a)) => Some(
@@ -1131,11 +1131,11 @@ fn paint_shading(
                 .filter_map(|v| match v {
                     Obj::Int(i) => Some(*i as f32),
                     Obj::Real(f) => Some(*f as f32),
-                    _ => None,
+                    _ => { sigha_base::law!(catchall); None },
                 })
                 .collect::<Vec<f32>>(),
         ),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     if one(d.get("ShadingType")) != Some(2.0) {
         return false;
@@ -1252,7 +1252,7 @@ fn page_fonts(doc: &Pdf, page: &RawPage) -> HashMap<String, Oid> {
         }
         cur = match d.get("Parent") {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
     }
     out
@@ -1780,7 +1780,7 @@ fn cid_gid(font: &CidFont, cid: u32) -> Option<u32> {
             }
         }
         (CidProgram::Cff(_), _, Some(cff)) => cff.gid_for_cid(cid).map(|g| g as u32),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -2619,7 +2619,7 @@ impl<'a, 'd> Interp<'a, 'd> {
                     "cs" | "CS" => {
                         let name = self.ops.iter().rev().find_map(|t| match t {
                             Tok::Name(n) => Some(n.clone()),
-                            _ => None,
+                            _ => { sigha_base::law!(catchall); None },
                         });
                         if let Some(name) = name {
                             let cs = space_for(self.doc, &name, Some(res), &mut self.stats);
@@ -2640,7 +2640,7 @@ impl<'a, 'd> Interp<'a, 'd> {
                             .iter()
                             .filter_map(|t| match t {
                                 Tok::Num(v) => Some(*v),
-                                _ => None,
+                                _ => { sigha_base::law!(catchall); None },
                             })
                             .collect();
                         let stroke_side = op.starts_with('S');

@@ -95,8 +95,9 @@ written down.
 
 ## A check existed, and no workflow ran it
 
-`cargo xtask matrix --check` reads `gates/matrix/burhan.tsv` and refuses it when a
-claim does not resolve. It was written, `CONTRIBUTING.md` listed it in the table of
+`cargo xtask matrix --check` reads the `cell!` declarations in `crates/burhan` - a
+tsv in `gates/matrix/` until 12 December, declarations in the crate since - and
+refuses one when a claim does not resolve. It was written, `CONTRIBUTING.md` listed it in the table of
 checks, and no workflow invoked it. `verify.yml` ran laws, mutate, fuzz, sweeps,
 harness-checks, warnings, memory-graph and git-identity.
 

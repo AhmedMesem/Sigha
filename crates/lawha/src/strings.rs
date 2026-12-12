@@ -468,8 +468,10 @@ fn size_words(lang: Lang) -> SizeWords {
 pub fn size_text(lang: Lang, bytes: u64) -> String {
     let w = size_words(lang);
     let (n, unit) = if bytes < 1024 {
+        sigha_base::law!(limits, unclassified);
         (bytes.to_string(), w.b)
     } else if bytes < 1024 * 1024 {
+        sigha_base::law!(limits, unclassified);
         (format!("{}", (bytes + 512) / 1024), w.kb)
     } else {
         let tenths = (bytes * 10 + 524_288) / 1_048_576;

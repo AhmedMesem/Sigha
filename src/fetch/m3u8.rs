@@ -84,7 +84,7 @@ impl Playlist {
     pub fn encryption(&self) -> Option<&Key> {
         self.segments.iter().find_map(|s| match &s.key {
             Some(k) if !matches!(k, Key::None) => Some(k),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
     }
 }
@@ -262,7 +262,7 @@ pub fn parse(text: &str) -> Res<Playlist> {
             Err(refuse("playlist: this is a master playlist with no variants in it"))
         }
         Kind::Media if out.segments.is_empty() => Err(refuse("playlist: the document declares no segments")),
-        _ => Ok(out),
+        _ => { sigha_base::law!(catchall); Ok(out) },
     }
 }
 

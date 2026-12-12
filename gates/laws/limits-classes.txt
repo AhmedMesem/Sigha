@@ -1,4 +1,21 @@
-# The limits of the 25 readers whose entry point is the application or the window.
+# The class of every limit `gates/laws/limits.txt` names, and the one place a
+# class is written: `limits.txt` carries the sites and no column of its own, so a
+# site cannot have two classes that disagree.
+#
+# The file began as the limits of the 25 readers whose entry point is the
+# application or the window, and of `sigha-limits`, the crate those readers call
+# for the arithmetic. That scope grew on 12 December when the pixel budget moved
+# out of `pdf_raster.rs` into that crate - the computation moved as a unit, and
+# the same theorem recorded in two places is the defect this file exists to
+# remove - and again when the limits list's own status column moved here, which
+# is why the rows below cover the whole list and not only the readers.
+#
+# A row's key is the site the way `cargo xtask laws --list limits` prints it, so
+# the two lists can be read against each other. A guard written as a `let` rather
+# than a comparison is in this file and not in that walk - the walk classifies
+# comparisons and checked arithmetic, and `saturating_add` is neither - and a row
+# like that is marked `off-walk` in its class, because nothing can check it
+# against the tree yet.
 # The class is read from the site of the operation, not from the shape of the
 # expression. The same shape gives opposite answers one crate apart: a
 # checked_mul on a u32 with the guard doing real work (pdf base-85) and a
@@ -9,7 +26,18 @@
 # nothing consumes it, so a row that names the bridge is a statement about a
 # proof nobody has written yet. Count it with the unwritten work, never with the
 # finished kind.
+# One row per site. Where a site carried more than one, the last row written is
+# the one kept: this file was appended to as each site was read again, so the
+# later row is the later reading, and the earlier ones are in git. The words are
+# certified, provable, chain, witness, not-a-limit, saturation, and the two
+# hypothesis families that say what a proof still needs - missing axiom and
+# certificate hypothesis.
+#
 # certified: the theorem in burhan proves it today.
+# test: a test witnesses it, and the row names the test.
+# format: the number is a field width the format fixes, and the proof is about
+#   the field carrying the value, not about the input being small.
+# untestable: no test reaches it, and the row says how that was established.
 # provable: no test needed; the theorem it rests on is named. "with the bridge"
 #   means it stays provable until the type-width bridge is registered in the
 #   kernel; until then it is not proven, and no report may call it proven.
@@ -19,27 +47,17 @@
 # not-a-limit: out of the count.
 # The type-width bridge is counted apart: 15 logic and arithmetic axioms plus 1
 # bridge, never added together.
-crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable: axiom: the divisor is a nonzero constant, so checked_div cannot return None
-crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable: axiom: the divisor is a nonzero constant, so checked_div cannot return None
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 crates/sigha-codecs/src/media/video/h264/slice.rs|cmp|if idr_pic_id > 65_535 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
-crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(84))	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(u32::from(c - b )))	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 crates/sigha-formats/src/pdf.rs|cmp|if data.len() > MAX_STREAM {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 crates/sigha-formats/src/pdf.rs|cmp|if depth > MAX_DEPTH {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 crates/sigha-formats/src/pdf.rs|cmp|if found.len() > MAX_OBJECTS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-crates/sigha-formats/src/pdf.rs|cmp|if items.len() > 1_000_000 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
+crates/sigha-formats/src/pdf.rs|cmp|if items.len() >= 1_000_000 {	witness: the check runs before the push, so an array of exactly the limit still parses and 1_000_000 items is the first refusal - the comparison was `>` when this row was written, and the comment at pdf.rs:1360 says why it is `>=`; the witness must name the input that crosses it and one that does not
 crates/sigha-formats/src/pdf.rs|cmp|if out.len() > MAX_STREAM {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-crates/sigha-formats/src/pdf.rs|cmp|if pdf.entries.len() > MAX_OBJECTS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
+crates/sigha-formats/src/pdf.rs|cmp|if self.len() >= limit {	off-walk witness: the object map's limit is compared inside `ObjectMap::write`, where the limit is a parameter (`note_entry` passes `MAX_OBJECTS`), so the walk sees no comparison at the call site - the count there is only recorded, through `sigha_guardmax::note(PDF_MAX_OBJECTS_ENTRIES, entries.len())`. The comparison changed with the move: it was `pdf.entries.len() > MAX_OBJECTS` and it is `self.len() >= limit`, one entry earlier. The limit is still enforced; what changed is that nothing outside `write` can see it. The witness must name the input that crosses it and one that does not
 crates/sigha-formats/src/pdf.rs|cmp|if revisions > MAX_REVISIONS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 crates/sigha-formats/src/pdf.rs|cmp|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
-crates/sigha-squashfs/src/lib.rs|checked|let at = table.checked_add(block).ok_or( )?;	witness: the operands come from the file; the witness must be an input that makes it return None
-crates/sigha-squashfs/src/lib.rs|checked|let end = from.checked_add(tail).ok_or( )?;	witness: the operands come from the file; the witness must be an input that makes it return None
-crates/sigha-squashfs/src/lib.rs|cmp|if depth > MAX_DEPTH {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 crates/sigha-text/src/font.rs|checked|if off.checked_add(len).map(|e| e <= data.len()) != Some(true) {	witness: the operands come from the file; the witness must be an input that makes it return None
-crates/sigha-text/src/font.rs|checked|let i = if gid < n { gid } else { n.checked_sub(1)? };	witness: the value is at least the amount subtracted; the witness must name the input where it is exactly one less
 crates/sigha-text/src/font.rs|checked|let t = self.data.get(o..o.checked_add(l)?)?;	witness: the operands come from the file; the witness must be an input that makes it return None
 crates/sigha-text/src/font.rs|checked|let table = self.data.get(*o..o.checked_add(*l)?)?;	witness: the operands come from the file; the witness must be an input that makes it return None
 crates/sigha-text/src/font.rs|cmp|if depth >= MAX_COMPONENT_DEPTH {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
@@ -49,8 +67,6 @@ src/bmp_read.rs|cmp|if dib >= 56 { u32_at(data, at + 12).unwrap_or(0) } else { 0
 src/fetch/mpd.rs|cmp|if count > MAX_SEGMENTS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/fetch/mpd.rs|cmp|if out.len() >= MAX_SEGMENTS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/fetch/mpd.rs|cmp|while at + s.d <= end && out.len() < MAX_SEGMENTS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-src/font_layout.rs|checked|.checked_mul(class2_count as usize)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 src/font_layout.rs|cmp|if c1 >= self.class1_count as usize || c2 >= self.class2_count as usize {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/font_layout.rs|cmp|if g <= u16::MAX as u32 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/imgconv.rs|cmp|if img.width() > 65_535 || img.height() > 65_535 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
@@ -59,28 +75,19 @@ src/jbig2.rs|checked|let data = d.get(dp..dp.checked_add(len)?)?;	witness: the o
 src/jbig2.rs|checked|let data = d.get(pos..pos.checked_add(len)?)?;	witness: the operands come from the file; the witness must be an input that makes it return None
 src/jbig2.rs|cmp|if d.len() < 9 || d[..8] != [0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A] {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/jbig2.rs|cmp|if lines.len() > 4096 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-src/jbig2.rs|cmp|if nw < 0 || nh < 0 || nw > 65535 || nh > 65535 || nw * nh > 1 << 26 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
+src/jbig2.rs|cmp|if area > crate::util::MAX_PIXELS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not. The row was one condition covering the 65535 bounds and the area; the 65535 half is now `let inside = nw >= 0 && nh >= 0 && nw <= 65535 && nh <= 65535;`, a `let` the walk does not classify, so this row covers the area bound only
 src/jbig2.rs|cmp|let rsize = if number <= 256 { 1 } else if number <= 65536 { 2 } else { 4 };	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/jbig2.rs|cmp|prev = if prev < 256 { (prev << 1) | b } else { (((prev << 1) | b) & 511) | 256 };	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/jbig2.rs|cmp|self.clow += if self.bp < self.data.len() { (self.data[self.bp] as u32) << 8 } else { 0xFF00 };	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/jbig2.rs|cmp|syms > 65536 || instances > 262144	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/jbig2.rs|cmp||| (w as u64) * (h as u64) > crate::util::MAX_PIXELS	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-src/pdf_raster.rs|checked|.and_then(|n| n.checked_mul(3))	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-src/pdf_raster.rs|checked|.checked_mul(h as u64)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-src/pdf_raster.rs|checked|.checked_mul(ph as u64)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-src/pdf_raster.rs|checked|.checked_sub(1)	witness: the value is at least the amount subtracted; the witness must name the input where it is exactly one less
 src/pdf_raster.rs|cmp|.filter(|n| *n <= MAX_RENDER_BYTES)	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-src/pdf_raster.rs|cmp|.is_some_and(|n| n <= MAX_RENDER_BYTES)	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/pdf_raster.rs|cmp|if guard > 10000 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
-src/pdf_raster.rs|cmp|if self.depth >= MAX_FORM_DEPTH || self.seen.contains(&oid) {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
+src/pdf_raster.rs|cmp|if self.depth as usize >= sigha_formats::pdf_text::MAX_FORM_DEPTH || self.seen.contains(&oid) {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not. The constant moved to `pdf_text.rs` and the site now names it through the crate path; this text is the walk's own, not a guess
 src/pdf_raster.rs|cmp|let flat = x > 0 && y > 0 && x + 1 < w && y + 1 < h && (-1i32..=1).all(|dy| {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
-src/tiff_read.rs|checked|Some(base) => match d.len().checked_sub(base) {	witness: the value is at least the amount subtracted; the witness must name the input where it is exactly one less
-src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
+src/tiff_read.rs|checked|let room = d.len().checked_sub(base)?;	witness: the value is at least the amount subtracted; the witness must name the input where it is exactly one less
 src/tiff_read.rs|checked|let bytes = count.checked_mul(size)?;	witness: the operands come from the file; the witness must be an input that makes it return None
-src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 src/tiff_read.rs|checked|let off = base.checked_add(i.checked_mul(size)?)?;	witness: the operands come from the file; the witness must be an input that makes it return None
-src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
-src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/webp/lossless.rs|cmp|if code < 256 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/webp/lossless.rs|cmp|if code > 120 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
@@ -88,34 +95,17 @@ src/webp/lossless.rs|cmp|if len > MAX_CODE_LEN as u16 {	witness: a comparison on
 src/webp/lossless.rs|cmp|if width as u64 * height as u64 > crate::util::MAX_PIXELS {	witness: a comparison on parsed values; the witness must name the input that crosses it and one that does not
 src/webp/lossless.rs|cmp|let green_alphabet = 256 + 24 + if cache_bits > 0 { 1 << cache_bits } else { 0 };	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 src/webp/lossless.rs|cmp|} else if code < 280 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
-src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
 src/webp/lossy.rs|checked|.checked_add(table)	witness: the operands come from the file; the witness must be an input that makes it return None
 src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {	witness: the operands come from the file; the witness must be an input that makes it return None
-src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	provable: axiom: a u32 (or u16/u8) field widened into u64/usize, plus a value of the same width, cannot leave a 64-bit integer; the guard is dead on 64-bit
+src/webp/lossy.rs|checked|let end = start.saturating_add(first_partition_size as usize);	off-walk saturation: the partition size is 19 bits of a 24-bit tag, so this add cannot wrap and the line is a clamp, not a guard. `saturating_add` says what `checked_add(..).unwrap_or(usize::MAX)` said - the same behaviour, written as what it is - and the guard that matters is the `if end > data.len()` two lines below. The walk does not see this line: it classifies comparisons and checked arithmetic, and a `let` with a saturating add is neither
 src/webp/lossy.rs|cmp|while self.range < 128 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
 
 # --- matched against the axioms on lane/burhan-limits, read from
 # `cargo run -p burhan --example axioms`: 15 trusted, 8 derived, 15 about division.
 # Only the rows that changed status are repeated here.
-crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	certified: this is exactly sigha_limits::rgba_bytes on lane/burhan-limits, and the second property certifies it under (w*h)*4 <= 320_000_000 with picture_fits_budget
-crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	missing axiom: per_pixel <= 4 at every call site, so the rgba_bytes certificate covers it. Without that bound the third factor can leave u64 even when w*h fits
 crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: the divisor is the literal 1<<32, and zero_le/lit_le give 0 < 1<<32, so checked_div cannot see a zero divisor
 crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: same literal divisor as the row above
-src/pdf_raster.rs|checked|.checked_mul(h as u64)	provable with an extended certificate: (w as u64) * (h as u64) widens both operands at the site, so it is sigha_limits::render_rgb_bytes' first step. The 3 that follows needs the budget hypothesis (w*h)*3 <= MAX_RENDER_BYTES; the certificate today covers 4 per pixel, not 3
-src/pdf_raster.rs|checked|.checked_mul(ph as u64)	provable with an extended certificate: same shape as the row above, at the second budget check
-src/pdf_raster.rs|checked|.and_then(|n| n.checked_mul(3))	provable with an extended certificate: the third factor of render_rgb_bytes; the certificate for 3 per pixel does not exist yet
-crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(84))	witness (demoted): the addend is a literal, but `a`'s bound is established earlier in the function; reading it is a chain, not an axiom
-crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(u32::from(c - b )))	witness (demoted): same: `a`'s bound comes from earlier arithmetic
-crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	witness (demoted): the operand's bound is not at the site
-src/font_layout.rs|checked|.checked_mul(class2_count as usize)	witness (demoted): one operand is widened at the site, the other is not; the product's bound needs both
-src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	witness (demoted): same, and the addend's bound is separate again
-src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	witness (demoted): both bounds come from the directory walk; a chain
-src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	witness (demoted): i is bounded by the entry count read earlier; a chain
-src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	witness (demoted): same as the row above
-src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	witness (demoted): the receiver's bound is the buffer offset, established earlier
-src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	witness (demoted): same, and the unwrap_or makes the guard a clamp rather than a refusal
 src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	chain: base <= d.len() is established by the caller's bounds check at line 115 (a value read from the entry is compared against d.len() before base is used); the subtraction is safe because of that check, not because of an axiom
-src/pdf_raster.rs|checked|.checked_sub(1)	witness: the value is a count that the caller guarantees is at least 1; nothing in the function says so, so the witness must be the input where it is exactly 1
 crates/sigha-text/src/font.rs|checked|let i = if gid < n { gid } else { n.checked_sub(1)? };	chain: the guard is the `gid < n` test on the same line; n >= 1 follows from the branch being taken only when n > gid >= 0, which is a chain through the comparison
 
 # --- second pass, after reading each site instead of its shape.
@@ -130,7 +120,6 @@ src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	chain, not a bridge ro
 src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	chain, not a bridge row: same bound, so the product is at most 12
 src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	chain: i < count and count = min(count, d.len()/8) two lines above, so i*8 <= d.len() and base <= d.len(); the sum is at most twice the length
 src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	provable with the bridge, not proven: 10usize plus a u32 widened on the spot. `u32_max` bounds the second operand but nothing bounds usize, so this row needs a usize-width bridge (a usize is at most 2^64 - 1 on this target) before the sum can be shown to fit
-src/webp/lossy.rs|checked|let end = start.checked_add(first_partition_size as usize).unwrap_or(usize::MAX);	provable with the bridge, not proven: same sum, and the unwrap_or is a clamp reached only when the offset is already past the buffer. Same missing usize-width bridge as the row above
 src/pdf_raster.rs|checked|.checked_sub(1)	witness: stays a witness. The input that makes the value 1 is page = 1, the first page of any document; the guard must accept it and the test that proves it is a render of page 1
 crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	certificate hypothesis, not an axiom: render_rgb_bytes(per_pixel, budget) takes per_pixel with the hypothesis per_pixel <= 4, discharged at each call site by lit_le because the literals are 3 and 4
 
@@ -186,3 +175,34 @@ crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.
 # `self.records.get(at).copied()`, which cannot panic, so a wrong bound there
 # makes a readable font be refused, not the program die. It is a wrong-file
 # witness, not a crash one.
+crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
+crates/sigha-base/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-base/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-base/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	untestable: no test of `sigha-codecs` reaches write_level (proved by moving the limit)
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|body.len() + 8 <= u32::MAX as usize,	format: a box size is a 32-bit field, and this assertion restates that where the field is written; no test reaches it, because reaching it needs a box past four gigabytes and the check at the two assembly points refuses that file first
+crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(m >= 1, );	untestable: no test of `sigha-codecs` reaches imdct (proved by moving the limit)
+crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len(), );	untestable: no test of `sigha-codecs` reaches icdf (proved by moving the limit)
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }	untestable: the guard refuses a stream past 4 GiB and no test in the tree builds one
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(out.len() >= w * h * 3, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(out.len() >= w * h * 4, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgba (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(u.len() >= stride_c * (ch - 1) + cw, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(v.len() >= stride_c * (ch - 1) + cw, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(y.len() >= stride_y * (h - 1) + w, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/h264/frame.rs|assert|debug_assert!(size <= 16);	untestable: no test of `sigha-codecs` reaches samples_block (proved by moving the limit)
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_columns > MAX_TILE_COLUMNS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_one_columns_are_refused
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_rows > MAX_TILE_ROWS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_three_rows_are_refused
+crates/sigha-codecs/src/ocr/model.rs|assert|assert!(m > 0, );	untestable: no test of `sigha-codecs` reaches prefill_sequential_opt (proved by moving the limit)
+crates/sigha-codecs/src/ocr/model.rs|assert|assert!(pos < kcache[0].len() / kv_dim, );	untestable: no test of `sigha-codecs` reaches forward_opt (proved by moving the limit)
+src/gif_write.rs|cmp|if w > MAX_SIDE || h > MAX_SIDE {	format: a gif side is a 16-bit field, and burhan::machine::prove_gif_side_is_exact proves the field carries the side under this bound
+src/resample.rs|assert|assert!(nw > 0 && nh > 0, );	untestable: no test of `sigha` reaches resample_8 (proved by moving the limit)
+src/webp/encode.rs|assert|debug_assert!(count <= 32);	untestable: no test of `sigha` reaches bits (proved by moving the limit)
+crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {	test: crates/sigha-codecs/src/enc/mp4_write.rs::a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated
+crates/burhan/src/bounds.rs|checked|.checked_add(b_top)	test: crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write
+crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)	test: crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );	test: crates/sigha-base/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_code_length_past_fifteen_is_refused
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );	test: crates/sigha-base/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_symbol_past_the_alphabet_is_refused
+crates/sigha-base/src/deflate/inflate.rs|assert|assert!(n <= 32, );	test: crates/sigha-base/src/deflate/inflate.rs::limits_that_the_callers_cannot_break::a_peek_reads_at_most_thirty_two_bits

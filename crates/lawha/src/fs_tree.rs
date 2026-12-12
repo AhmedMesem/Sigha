@@ -64,9 +64,11 @@ impl Tree {
         self.rows = out;
     }    fn walk(&self, dir: &Path, depth: u16, out: &mut Vec<Row>) {
         if out.len() >= MAX_ROWS {
+            sigha_base::law!(limits, untestable, "no test of `lawha` reaches rebuild (proved by moving the limit)");
             return;
         }
         if depth >= MAX_DEPTH {
+            sigha_base::law!(limits, untestable, "no test of `lawha` reaches rebuild (proved by moving the limit)");
             return;
         }
         let rd = match std::fs::read_dir(dir) {
@@ -126,6 +128,7 @@ impl Tree {
     }
 
     pub fn hit_cap(&self) -> bool {
+        sigha_base::law!(limits, untestable, "no test of `lawha` reaches hit_cap (proved by moving the limit)");
         self.rows.len() >= MAX_ROWS
     }
 }

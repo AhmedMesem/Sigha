@@ -261,3 +261,127 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("z_distinct", z_distinct()?),
     ])
 }
+
+// The declarations below use this: the import sits with them so that adding
+// a cell moves no theorem down a line.
+use crate::cells::{cell, test, theorem};
+
+// ---------------------------------------------------------------------------
+// The cells of the `z` row: this is the module that defines the integers.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `z` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "z",
+    column: "commutative",
+    state: "proved",
+    evidence: [theorem("z_add_comm", "z.rs", 65), test("crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_order")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "associative",
+    state: "proved",
+    evidence: [theorem("z_add_assoc", "z.rs", 82), test("crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_bracketing")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "distributive-left",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "z",
+    column: "distributive-right",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "z",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("z_refl", "z.rs", 44)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "cancellation",
+    state: "proved",
+    evidence: [theorem("z_cancel_right", "z.rs", 116), test("crates/burhan/tests/proofs.rs::an_integer_cancels_out_of_a_sum")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "monotone",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "order",
+    note: "`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and monotonicity needs a `<=` on the integers",
+}
+
+cell! {
+    row: "z",
+    column: "total",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "order",
+    note: "`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and 'total' is a property of `<=`",
+}
+
+cell! {
+    row: "z",
+    column: "distinct",
+    state: "proved",
+    evidence: [theorem("z_distinct", "z.rs", 161), test("crates/burhan/tests/proofs.rs::two_different_integers_are_different")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "injective",
+    state: "proved",
+    evidence: [theorem("z_injective", "z.rs", 144), test("crates/burhan/tests/proofs.rs::writing_a_natural_as_an_integer_loses_nothing")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "z",
+    column: "transport",
+    state: "proved",
+    evidence: [theorem("z_trans", "z.rs", 205), theorem("z_sym", "z.rs", 50), test("crates/burhan/tests/integers.rs::two_integer_equalities_compose"), test("crates/burhan/tests/integers.rs::symmetry_is_reversible")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}

@@ -16,7 +16,7 @@ crates/sigha-codecs/src/media/container/mpegts.rs	gap: no provenance recorded fo
 crates/sigha-codecs/src/media/video/h264/avcc.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/source.rs:224
 crates/sigha-codecs/src/media/video/h264/cabac_i.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/decode.rs:124
 crates/sigha-codecs/src/media/video/h264/cabac_p.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/p_slice.rs:336
-crates/sigha-codecs/src/media/video/h264/decode.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:691
+crates/sigha-codecs/src/media/video/h264/decode.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:692
 crates/sigha-codecs/src/media/video/h264/p_slice.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/source.rs:4
 crates/sigha-codecs/src/media/video/h264/pps.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:6
 crates/sigha-codecs/src/media/video/h264/slice.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/h264/cabac_i.rs:7
@@ -30,7 +30,7 @@ crates/sigha-codecs/src/media/video/mpeg4_decode.rs	gap: no provenance recorded 
 crates/sigha-codecs/src/ocr/tok.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/ocr/model.rs:6
 crates/sigha-formats/src/html.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/epub.rs:3
 crates/sigha-formats/src/opc.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/docx.rs:1
-crates/sigha-formats/src/pdf.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:977
+crates/sigha-formats/src/pdf.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:978
 crates/sigha-formats/src/xml.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/docx.rs:2
 crates/sigha-formats/src/zip.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/compat.rs:1
 crates/sigha-net/src/crypto/aead.rs	not a format reader: a crypto primitive that takes bytes and a key	on-path: crates/sigha-net/src/crypto/tls.rs:114
@@ -43,16 +43,16 @@ crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixt
 crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:568
 src/bmp_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:48
 src/ccitt.rs	gap: no provenance recorded for this format's fixtures	on-path: src/jbig2.rs:237
-src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:833
+src/csv_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:834
 src/fetch/mpd.rs	gap: no provenance recorded for this format's fixtures	on-path: src/fetch/cli.rs:263
 src/font_layout.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/text.rs:24
 src/gif_read.rs	gap: the only GIFs are the ones our writer produces, and it never sets the interlace flag	on-path: src/imgconv.rs:60
-src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:748
+src/imgconv.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:749
 src/jbig2.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_read.rs:769
 src/jpeg_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:38
 src/md_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/lib.rs:1738
 src/pdf_raster.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/examples/raster_probe.rs:481
-src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:746
+src/pdf_read.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/demo.rs:747
 src/png_read.rs	gap: no provenance recorded for this format's fixtures	on-path: src/imgconv.rs:42
 src/svg.rs	gap: no provenance recorded for this format's fixtures	on-path: src/svg_draw.rs:2
 src/tiff_read.rs	gap: our writer writes deflate only; the LZW branch has no fixture at all	on-path: src/imgconv.rs:32

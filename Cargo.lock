@@ -6,6 +6,7 @@ version = 4
 name = "burhan"
 version = "0.1.0"
 dependencies = [
+ "sigha-base",
  "sigha-limits",
 ]
 
@@ -29,6 +30,7 @@ name = "lawha"
 version = "0.1.0"
 dependencies = [
  "sigha",
+ "sigha-base",
  "sigha-guardmax",
  "sigha-raster",
 ]
@@ -115,6 +117,9 @@ version = "0.1.0"
 [[package]]
 name = "sigha-inflate"
 version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-ipc"
@@ -126,10 +131,16 @@ dependencies = [
 [[package]]
 name = "sigha-kinds"
 version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-limits"
 version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-matrix-check"
@@ -155,6 +166,9 @@ dependencies = [
 [[package]]
 name = "sigha-raster"
 version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
 
 [[package]]
 name = "sigha-scene"

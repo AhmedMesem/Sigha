@@ -7,6 +7,11 @@ target/
 # matrix` from the commits, the crate and the matrix data, and every pull request
 # that committed them conflicted with every other one on them. CI publishes them
 # with the run that checked them; see `docs/lanes.md`.
+#
+# `gates/matrix/burhan.tsv` is here because it is gone: the 66 cells are `cell!`
+# declarations in `crates/burhan/src` now, and a file that came back would be a
+# second copy of the matrix that nothing reads.
 .github/LANES.md
 docs/burhan-matrix.md
 gates/matrix/burhan-statements.tsv
+gates/matrix/burhan.tsv

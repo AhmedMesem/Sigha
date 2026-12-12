@@ -428,6 +428,7 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
         1 => Ok(chunk.to_vec()),
         5 => {
             
+            sigha_base::law!(lzw);
             let mut out = crate::base::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))
                 .map_err(|e| format!("tiff: LZW: {e:?}"))?;
             out.truncate(expected);

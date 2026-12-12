@@ -12,3 +12,7 @@ name = "sigha_kinds"
 path = "src/lib.rs"
 
 [dependencies]
+# For `law!`: the Matroska row carries the defect it is known for, and a
+# declaration has to name the crate that owns the macro. This is the only
+# dependency this table has, and it is not used by the table itself.
+sigha-base = { path = "../sigha-base" }

@@ -997,3 +997,247 @@ pub fn no_self_successor() -> Result<Thm, Error> {
     let t = all_intro("k", &t)?;
     all_intro("a", &t)
 }
+
+// The declarations below use this: the import sits with them so that adding
+// a cell moves no theorem down a line.
+use crate::cells::{cell, test, theorem};
+
+// ---------------------------------------------------------------------------
+// The cells of the `add` row: this is the module that defines `+`.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `add` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "add",
+    column: "commutative",
+    state: "proved",
+    evidence: [theorem("add_comm", "peano.rs", 250)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "associative",
+    state: "proved",
+    evidence: [theorem("add_assoc", "peano.rs", 270)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "distributive-left",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "second-operation",
+    note: "distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`",
+}
+
+cell! {
+    row: "add",
+    column: "distributive-right",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "second-operation",
+    note: "same: the law is `*`'s, not `+`'s",
+}
+
+cell! {
+    row: "add",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("add_zero", "peano.rs", 209)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "cancellation",
+    state: "proved",
+    evidence: [theorem("add_cancel", "peano.rs", 438), test("crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "monotone",
+    state: "proved",
+    evidence: [theorem("add_le_right", "order.rs", 54), theorem("add_le_left", "divmod.rs", 25)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "total",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "order",
+    note: "comparability is a property of `<=`, not of `+`; it is `le/total`",
+}
+
+cell! {
+    row: "add",
+    column: "distinct",
+    state: "proved",
+    evidence: [theorem("add_distinct", "peano.rs", 514), test("crates/burhan/tests/proofs.rs::adding_one_is_not_adding_nothing")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "injective",
+    state: "proved",
+    evidence: [theorem("add_cancel", "peano.rs", 438)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "add",
+    column: "transport",
+    state: "proved",
+    evidence: [theorem("add_congr", "kernel.rs", 232)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+// ---------------------------------------------------------------------------
+// The cells of the `mul` row: this is the module that defines `*`.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `mul` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "mul",
+    column: "commutative",
+    state: "proved",
+    evidence: [theorem("mul_comm", "peano.rs", 334)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "associative",
+    state: "proved",
+    evidence: [theorem("mul_assoc", "peano.rs", 360), test("crates/burhan/tests/mul_assoc.rs::the_theorem_is_what_it_says")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "distributive-left",
+    state: "proved",
+    evidence: [theorem("distrib", "peano.rs", 399)],
+    risk: "-",
+    shape: "-",
+    note: "a * (c + d) = a * c + a * d, the left direction only",
+}
+
+cell! {
+    row: "mul",
+    column: "distributive-right",
+    state: "proved",
+    evidence: [theorem("distrib_right", "peano.rs", 491), test("crates/burhan/tests/proofs.rs::distrib_right_states_the_right_distribution")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("mul_one", "divmod.rs", 127), theorem("mul_zero", "peano.rs", 293)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "cancellation",
+    state: "proved",
+    evidence: [theorem("mul_cancel", "peano.rs", 833), test("crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "monotone",
+    state: "proved",
+    evidence: [theorem("mul_le_left", "order.rs", 67), theorem("mul_le_right", "divmod.rs", 139)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "total",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "order",
+    note: "comparability is a property of `<=`, not of `*`; it is `le/total`",
+}
+
+cell! {
+    row: "mul",
+    column: "distinct",
+    state: "proved",
+    evidence: [theorem("mul_distinct", "peano.rs", 878), test("crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "injective",
+    state: "proved",
+    evidence: [theorem("mul_injective", "peano.rs", 903), test("crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "mul",
+    column: "transport",
+    state: "proved",
+    evidence: [theorem("mul_congr", "kernel.rs", 238)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}

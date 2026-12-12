@@ -302,7 +302,7 @@ fn manifest(o: &Options, t: &dyn Transport, head: &[u8]) -> Res<EndState> {
         mpd::Addressing::Template { duration, timescale, .. } => duration
             .filter(|d| *d > 0)
             .map(|d| d as f64 / (*timescale).max(1) as f64),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let mut got = transfer::pieces(t, &pieces, &dir, &j, &o.transfer)?;
     let unchecked = cut_short_manifest(&mut got, &pieces, declared, rep.addressing.init().map(|_| 0));
