@@ -380,8 +380,8 @@ pub fn routes(ik: &str, ok: &str) -> Vec<Route> {
         // Targets are wav and flac, both lossless containers; other audio
         // targets would need an encoder this build does not have.
         ("audio", "audio") | ("audio", "wav") | ("audio", "flac") => vec![r("pure Rust", &[])],
-        // Our own encoder is tried first, and the external program only when
-        // ours declines this file, so that program may not be installed.
+        // This build's own decoder, encoder and muxer do the work; a file it
+        // cannot read or write is refused with its own reason, by name.
         ("video", "mp4") => vec![r("transcode", &[Reencoded])],
         ("video", "gif") => vec![r("animation", &[Reencoded, PaletteLimited])],
         ("video", "video") => vec![r("transcode", &[Reencoded])],
@@ -510,17 +510,6 @@ fn video_frames(
         video_out::Frames::Ours { files, notes } => Ok((files, notes)),
         
         video_out::Frames::NotOurs { why } => Err(video::cannot_decode(in_ext, out_ext, &why)),
-    }
-}
-
-fn ffmpeg_note(e: String, in_ext: &str, out_ext: &str) -> String {
-    if e.contains("ffmpeg is not installed") {
-        format!(
-            ".{in_ext} -> .{out_ext} needs the external ffmpeg tool, and it is not installed on \
-             this machine. Nothing was written.\n{e}"
-        )
-    } else {
-        e
     }
 }
 
@@ -757,11 +746,6 @@ impl Outcome {
         }
     }
 }
-
-/// The clause a report opens with when the external tool did the conversion.
-/// The window finds it by this text to draw it as its own rows, so it is one
-/// constant and not two copies of a sentence.
-pub const TOOL_RAN: &str = "the external ffmpeg tool converted this file, not this build";
 
 pub fn convert(a: &Args) -> Res<String> {
     convert_detailed(a).map_err(|r| r.text).map(|o| {
@@ -1255,17 +1239,16 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 .unwrap_or_else(|| std::ffi::OsString::from("out"));
             let made = scratch.path().join(leaf);
             let made_s = made.to_string_lossy().into_owned();
-            let did = video::transcode(
+            let made_info = video::transcode(
                 &a.input,
                 &made_s,
                 a.start,
                 a.duration,
-                a.tool_timeout,
                 Some(Box::new(|p: f32| {
                     crate::progress::set(0.05 + 0.95 * p, crate::progress::Stage::Encoding);
                 })),
             )
-            .map_err(|e| Refusal::tool_or(ffmpeg_note(e, &in_ext, &out_ext), RefusalKind::Failed))?;
+            .map_err(|e| Refusal::tool_or(e, RefusalKind::Failed))?;
             std::fs::rename(&made, &out).map_err(|e| {
                 Refusal::write_failed(format!(
                     "the conversion finished but {} could not be moved to {}: {e}. Nothing was written at {}.",
@@ -1273,43 +1256,31 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ))
             })?;
             crate::progress::set(1.0, crate::progress::Stage::Encoding);
-            Ok(match did {
-                video::Did::Ours(made) => {
-                    // The output's size and rate, and where the rate came from,
-                    // are what a person has to know to judge the result. The
-                    // rate is worked out, so the line says it was worked out
-                    // rather than stating it as if the source had said it.
-                    let mut line = format!(
-                        "{} -> {}  [{}x{}, {} fps",
-                        a.input, out, made.width, made.height, made.fps
-                    );
-                    line.push_str(match made.fps_basis {
-                        video::FpsBasis::TwoFrames => {
-                            ", taken from the gap between the first two frames of the source"
-                        }
-                        video::FpsBasis::Assumed => ", assumed: the source states no frame timing",
-                    });
-                    if made.cut_short_ms > 0 {
-                        // Asked for a window the clip cannot fill: say how much
-                        // is missing instead of handing back a shorter file as
-                        // if it were what was asked for.
-                        line.push_str(&format!(
-                            "; the clip ends {:.3}s before the window asked for, so the cut stops there",
-                            f64::from(made.cut_short_ms) / 1000.0
-                        ));
-                    }
-                    line.push(']');
-                    line
+            // The output's size and rate, and where the rate came from, are
+            // what a person has to know to judge the result. The rate is worked
+            // out, so the line says it was worked out rather than stating it as
+            // if the source had said it.
+            let mut line = format!(
+                "{} -> {}  [{}x{}, {} fps",
+                a.input, out, made_info.width, made_info.height, made_info.fps
+            );
+            line.push_str(match made_info.fps_basis {
+                video::FpsBasis::TwoFrames => {
+                    ", taken from the gap between the first two frames of the source"
                 }
-                // A run the external tool did is not a run this build did, and
-                // the report is the only place a person can see the difference,
-                // so it says which path ran and the reason our path stepped
-                // aside rather than a generic line both runs would share.
-                video::Did::Tool { why } => format!(
-                    "{} -> {}  [{TOOL_RAN}: {why}]",
-                    a.input, out
-                ),
-            })
+                video::FpsBasis::Assumed => ", assumed: the source states no frame timing",
+            });
+            if made_info.cut_short_ms > 0 {
+                // Asked for a window the clip cannot fill: say how much is
+                // missing instead of handing back a shorter file as if it were
+                // what was asked for.
+                line.push_str(&format!(
+                    "; the clip ends {:.3}s before the window asked for, so the cut stops there",
+                    f64::from(made_info.cut_short_ms) / 1000.0
+                ));
+            }
+            line.push(']');
+            Ok(line)
         }
         
         ("pdf", "image") => {

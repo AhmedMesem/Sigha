@@ -7556,22 +7556,8 @@ measured: None,
         if let Some(f) = self.entry_for(path) {
             if let Some(o) = f.report.as_ref() {
                 
-                // A run the external tool did carries its own clause, and the
-                // card line keeps only the tail of a long sentence, so the
-                // clause is split off and drawn as rows of its own: the one
-                // thing that says which path ran must never be what gets cut.
                 let full = o.sentence();
-                let marker = format!("  [{}", fileconv::TOOL_RAN);
-                let (head, tool) = match full.find(&marker) {
-                    Some(i) => (full[..i].to_string(), Some(full[i + 3..full.len() - 1].to_string())),
-                    None => (full.clone(), None),
-                };
-                notes.push((card_line(&head, &|n| crate::strings::counted(self.ui_lang, crate::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
-                if let Some(t) = tool {
-                    for line in note_lines(&t) {
-                        notes.push((line, rgb_of(theme::STATE_WARNING), EllipsisSide::End));
-                    }
-                }
+                notes.push((card_line(&full, &|n| crate::strings::counted(self.ui_lang, crate::strings::Noun::Block, n)), rgb_of(theme::TEXT_SECONDARY), EllipsisSide::Start));
                 
                 let mut seen: Vec<std::mem::Discriminant<fileconv::formats::warn::Warning>> = Vec::new();
                 for w in &o.warnings {
