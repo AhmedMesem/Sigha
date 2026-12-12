@@ -1552,7 +1552,9 @@ pub fn render_page_filled(lines: &[PageLine], fills: &[PageFill], page: (f32, f3
 }
 
 pub fn render(doc: &Doc, out: &str) -> Res<Report> {
-    render_with(doc, out, false)
+    render_with(doc, out, false, &mut |p| {
+        crate::progress::set(p, crate::progress::Stage::Assembling)
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1570,7 +1572,9 @@ pub struct Report {
 }
 
 pub fn render_allowing_missing(doc: &Doc, out: &str) -> Res<Report> {
-    render_with(doc, out, true)
+    render_with(doc, out, true, &mut |p| {
+        crate::progress::set(p, crate::progress::Stage::Assembling)
+    })
 }
 
 /// Lays the blocks out and says how much of the document is done as it goes.
@@ -1600,7 +1604,18 @@ fn layout_fraction(from: f32, to: f32, done: usize, total: usize) -> f32 {
     from + span * share
 }
 
-fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
+/// The body of `render`, and where its progress goes.
+///
+/// The bar is a parameter rather than a call into the cell, for the reason
+/// `layout`'s report is one: the caller that wants to check the sequence owns
+/// it. The cell is one per process and the lib's tests share the process, so a
+/// test that read the cell could read a render running in another thread.
+fn render_with(
+    doc: &Doc,
+    out: &str,
+    allow_missing: bool,
+    report: &mut dyn FnMut(f32),
+) -> Res<Report> {
     
     let prof = crate::prof::on();
     let shape0 = crate::prof::stage_ns(crate::prof::SHAPE);
@@ -1634,9 +1649,7 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
         .map(|_| !doc.blocks.iter().any(|b| matches!(b, Block::Heading(1, _))))
         .unwrap_or(false);
     let (first_to, second_to) = if second_pass { (0.45, 0.80) } else { (0.80, 0.80) };
-    layout(&mut ctx, &doc.blocks, 0.10, first_to, &mut |p| {
-        crate::progress::set(p, crate::progress::Stage::Assembling)
-    });
+    layout(&mut ctx, &doc.blocks, 0.10, first_to, report);
     if let Some(t) = &doc.title {
         
         let has_h1 = doc
@@ -1652,9 +1665,7 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
                 ordered_run: 0,
                 replaced: Vec::new(),
             };
-            layout(&mut ctx2, &blocks, 0.45, second_to, &mut |p| {
-                crate::progress::set(p, crate::progress::Stage::Assembling)
-            });
+            layout(&mut ctx2, &blocks, 0.45, second_to, report);
             ctx = ctx2;
         }
     }
@@ -1672,12 +1683,12 @@ fn render_with(doc: &Doc, out: &str, allow_missing: bool) -> Res<Report> {
     if let Some(why) = refused.borrow_mut().take() {
         return Err(why);
     }
-    crate::progress::set(0.85, crate::progress::Stage::Assembling);
+    report(0.85);
     let _w = crate::prof::guard(crate::prof::WRITE);
     let r = write_pdf(out, &ctx.pdf.pages, &mut fonts, &ctx.pdf.images);
     drop(_w);
     if r.is_ok() {
-        crate::progress::set(1.0, crate::progress::Stage::Assembling);
+        report(1.0);
     }
     let report = Report {
         pictures_replaced: std::mem::take(&mut ctx.replaced),
@@ -2320,6 +2331,13 @@ mod tests {
         assert!((seen[7] - 0.80).abs() < 1e-5, "ends at its target: {seen:?}");
     }
 
+    // The bar is read where this render reports it, not out of the cell. The
+    // cell is one per process and the lib's tests share the process, so a
+    // render in another thread can write its own 0.85 between this render's 1.0
+    // and a read of the cell - which is what windows reported as
+    // `the bar ends at one, got 0.85` in run 48924196549. The render's own
+    // sequence cannot be moved by anyone else, and it is the sequence the cell
+    // is fed from.
     #[test]
     fn a_whole_render_ends_the_bar_at_one() {
         let doc = Doc {
@@ -2328,10 +2346,14 @@ mod tests {
             blocks: (0..5).map(|i| Block::Para(plain(&format!("para {i}")))).collect(),
         };
         let out = std::env::temp_dir().join(format!("sigha-prog-{}.pdf", std::process::id()));
-        crate::progress::reset();
-        render(&doc, out.to_str().unwrap()).expect("renders");
+        let mut seen: Vec<f32> = Vec::new();
+        render_with(&doc, out.to_str().unwrap(), false, &mut |p| seen.push(p)).expect("renders");
         let _ = std::fs::remove_file(&out);
-        let (p, _) = crate::progress::get();
-        assert!((p - 1.0).abs() < 1e-6, "the bar ends at one, got {p}");
+        let last = *seen.last().expect("a render reports at least once");
+        assert!((last - 1.0).abs() < 1e-6, "the bar ends at one, got {last}");
+        assert!(
+            seen.windows(2).all(|w| w[1] >= w[0]),
+            "never back, so the end is the end: {seen:?}"
+        );
     }
 }
