@@ -259,6 +259,14 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
     Ok(v)
 }
 
+/// The widest bit depth the spec states for either plane, which is what
+/// `1 << (bit_depth - 5)` shifts by.
+pub const HEVC_MAX_BIT_DEPTH: u32 = 16;
+
+/// The widest `log2_min_cb_size`, which is what `1usize << log2_size` in
+/// `residual.rs` shifts by at the smallest block.
+pub const HEVC_MAX_LOG2_MIN_CB: u32 = 6;
+
 /// A field added to a constant, checked before the addition.
 ///
 /// Every caller is a `ue()` plus a small number, and the sum is what the range
@@ -268,14 +276,6 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
 /// or a block size this decoder would go on to use.
 /// no-claim: it adds two numbers and refuses a sum past a bound the caller names. It
 /// reads nothing, and the bound is the caller's, so it has no fact of its own to prove.
-/// The widest bit depth the spec states for either plane, which is what
-/// `1 << (bit_depth - 5)` shifts by.
-pub const HEVC_MAX_BIT_DEPTH: u32 = 16;
-
-/// The widest `log2_min_cb_size`, which is what `1usize << log2_size` in
-/// `residual.rs` shifts by at the smallest block.
-pub const HEVC_MAX_LOG2_MIN_CB: u32 = 6;
-
 fn plus_checked(v: u32, add: u32, max: u32, field: &str) -> Result<u32> {
     if v > max {
         return err(format!(
