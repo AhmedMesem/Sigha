@@ -152,3 +152,5 @@ crates/burhan/tests/bounds.rs::hevc_sps_the_bit_depths_do_not_wrap_a_u32	applied
 crates/burhan/tests/bounds.rs::hevc_sps_the_log2_sizes_do_not_wrap_a_u32	applied
 crates/burhan/tests/bounds.rs::hevc_sps_the_pcm_sizes_do_not_wrap_a_u32	applied
 crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write	applied
+crates/burhan/tests/pdf_mask_site.rs::the_readers_mask_is_the_top_of_the_field_it_masks	applied
+crates/burhan/tests/pdf_mask_site.rs::every_width_the_reader_accepts_is_a_field_the_claim_covers	applied
