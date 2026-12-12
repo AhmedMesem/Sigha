@@ -1390,7 +1390,7 @@ impl<'a> Bounds<'a> {
                     return Origin::Parsed;
                 }
                 if !seen.is_empty() && seen.iter().all(|o| *o == Origin::Limit || *o == Origin::Number) {
-                    return if seen.iter().any(|o| *o == Origin::Limit) {
+                    return if seen.contains(&Origin::Limit) {
                         Origin::Limit
                     } else {
                         Origin::Number
