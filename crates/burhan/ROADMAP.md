@@ -25,9 +25,34 @@ Burhan already has:
 - text-chain proof files checked by recomputing every step;
 - certificates that can be checked independently by the same kernel.
 
+A prover now closes goals written in source (`src/prove.rs`): the goal is lowered
+to the kernel's `Prop` and closed by a reducing pass plus a bounded rewrite search
+over thirteen arithmetic laws, and the answer is a `Thm` the kernel built. Twelve goals are
+closed unaided (the corpus includes ground arithmetic, polynomial identities, five
+power goals and two conditional ones), the goal's statement elaborates to a type of
+the Pi layer (`prove::pi_statement`), and every proof it returns is also a term of the Pi layer
+(`pi::Term::all`), so the two layers meet at the same theorem and not at two
+spellings of one.
+
 The current limits are explicit:
 
-- no type checker or general dependent type system;
+- the prover rewrites and computes powers; its induction path is wired (base, step
+  with the hypothesis as a rewrite rule, `kernel::induction`) but no goal in the
+  arithmetic fragment needs it, because every law it would induct over is already a
+  theorem in `peano`. The first goals that need it are about a variable exponent or
+  a recursive definition, and the language has neither yet;
+- a Pi layer above the kernel (`src/pi.rs`): sorts with levels, dependent function types,
+  a bidirectional checker and definitional equality. It is not in the kernel, it adds no rule,
+  and it has no inductive types, no recursors, no termination or positivity check, and no
+  global environment yet;
+- no elaboration from source onto the Pi layer, so a source file still produces no
+  Pi-typed theorem;
+- no truncated subtraction (`a - b`) and no `min`, so a compound bound cannot be
+  stated as one term: it has to be split into pieces, and the proof is then about
+  the pieces and not about the expression. Measured against the H.264 code in this
+  tree, that is the shape most of its bounds take, and it is why this is a core
+  item and not a convenience: subtraction, `min`, `Nat` and inductive types belong
+  together, because each of them is what makes the next one statable;
 - no user-authored top-level theorem or term grammar;
 - no modules or imports;
 - no proof search;
@@ -158,7 +183,7 @@ Acceptance:
 - release and debug builds agree on all checked arithmetic;
 - certificates fail closed on unknown, reordered, or extra steps.
 
-### Phase C: Type-directed core language
+### Phase C: Type-directed core language (the Pi layer, `src/pi.rs`)
 
 Deliverables:
 
@@ -260,12 +285,30 @@ checked by round-trip conformance tests.
    reused input/step IDs.
 4. [x] Version source syntax and add deterministic canonical source encoding.
 5. [ ] Add stable, kernel-checkable proof-artifact encoding.
-6. [ ] Implement elaboration for the current natural-number core.
-7. Add `Nat`, `Prop`, arrows, binders, equality, and definitions to source.
-8. Implement a tactic state and the core tactic set.
-9. Add inductive types and eliminators.
-10. Add modules, packages, and editor tooling.
-11. Build an independent checker and conformance suite.
+6. [x] Add the Pi layer above the kernel: `Prop` and `Type n`, dependent
+   function types, `lam`/`app`, one `infer`, one `check`, and definitional
+   equality as beta plus alpha (`src/pi.rs`; the kernel keeps its 45 rules).
+7. [x] Add a prover: a goal in source, a kernel-checked proof out, with the
+   eleven arithmetic laws as rewrite rules and two search bounds
+   (`src/prove.rs`, 12 goals closed unaided, `burhan-prove`).
+8. [x] Elaborate a declaration's statement to a type of the Pi layer: one Pi per
+   binder, the kernel's proposition at the end, typed by `pi::infer` as `Prop`
+   (`prove::pi_statement`). A proof term is checked against the Pi type the layer
+   states. What is not done: a source *term* (a lambda, a definition body) is not
+   elaborated, only a statement.
+9. Add `Nat`, `Prop`, arrows, binders, equality, and definitions to source.
+10. Implement a tactic state and the core tactic set.
+11. Add inductive types and eliminators, and with them the two operations a
+   compound bound needs: truncated subtraction `a - b` and `min`. A bound that
+   cannot be written as one term is proved piece by piece, which is a proof about
+   the pieces and not about the expression - measured on the H.264 code in this
+   tree, where most bounds have that shape.
+12. Add modules, packages, and editor tooling.
+13. Build an independent checker and conformance suite.
+14. Turn the polynomial normal form into a proof: assoc/comm merge lemmas for sums and
+    products, so a normalised goal is closed by construction instead of by search.
+    Measured today: the search closes `(a+b) * (c+d)` in 4 rewrites and does not
+    finish `(a+b+c) * (a+b+c)` (nine summands) in 30 s.
 
 ## Repository layout
 
@@ -273,6 +316,8 @@ The implementation should remain within the crate first:
 
 - `src/ast.rs` — surface syntax data;
 - `src/parser.rs` — source parser;
+- `src/pi.rs` — the Pi layer and its checker (landed);
+- `src/prove.rs` — the prover and the rewrite search (landed);
 - `src/elaborate.rs` — type inference and kernel lowering;
 - `src/environment.rs` — declarations and theorem lookup;
 - `src/tactics.rs` — tactic engine and built-in tactics;

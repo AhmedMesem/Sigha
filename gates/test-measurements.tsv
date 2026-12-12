@@ -7,6 +7,7 @@
 # `goal_size` the nodes of its conclusion, `kernel_steps` the rule applications
 # that built it. Nothing here is computed by hand.
 crates/burhan/src::order::antisym_tests::two_numbers_each_at_most_the_other_are_the_same	assumptions=0 goal_size=13 kernel_steps=203
+crates/burhan/src::prove::tests::one_solved_goal_is_measured	assumptions=0 goal_size=14 kernel_steps=126
 crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	assumptions=0 goal_size=14 kernel_steps=72
 crates/burhan/tests/integers.rs::symmetry_is_reversible	assumptions=0 goal_size=9 kernel_steps=16
 crates/burhan/tests/integers.rs::two_integer_equalities_compose	assumptions=0 goal_size=5 kernel_steps=406
