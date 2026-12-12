@@ -266,6 +266,8 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
 /// first - a panic in a debug build, and in a release build a wrapped value that
 /// lands inside the range the sum is then checked against, which is a bit count
 /// or a block size this decoder would go on to use.
+/// no-claim: it adds two numbers and refuses a sum past a bound the caller names. It
+/// reads nothing, and the bound is the caller's, so it has no fact of its own to prove.
 fn plus_checked(v: u32, add: u32, max: u32, field: &str) -> Result<u32> {
     if v > max {
         return err(format!(

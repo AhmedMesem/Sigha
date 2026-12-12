@@ -70,6 +70,8 @@ pub fn profile_name(profile_idc: u8) -> &'static str {
 /// four is added (H.264 7.4.2.1.1). The field is compared before the addition
 /// because `ue()` returns up to u32::MAX - 1, and a sum that wrapped is a number
 /// inside 4..=16 that this decoder would then use as a bit count.
+/// no-claim: the guard on a `log2_*_minus4` value already read, and 4..=16 is the
+/// range H.264 7.4.2.1.1 states for it; a claim would restate that clause.
 fn log2_from_minus4(minus4: u32, field: &str) -> Result<u32> {
     if minus4 > 12 {
         return err(format!(
