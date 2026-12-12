@@ -80,6 +80,134 @@ fn workflows(root: &Path) -> Result<String, String> {
 }
 
 
+/// `cargo test ... -p <pkg> --test <name>` in a workflow whose target the tree no
+/// longer has.
+///
+/// The two that made this exist were both green in `verify.yml` and red on the
+/// landing: `-p sigha-codecs --test scalar_path` in `macos.yml` (the file was
+/// removed with the tests no slice names) and `-p sigha-matrix-check --test
+/// audio_rows` in `verify.yml`, where `|| true` meant the step ran nothing and
+/// said nothing. A step that names a target the tree does not have is a step
+/// that measured nothing, and the wiring gate is where that is a failure.
+fn missing_test_targets(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let dir = root.join(WORKFLOWS);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("yml") | Some("yaml")))
+        .collect();
+    paths.sort();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+        for (n, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if !words.contains(&"test") {
+                continue;
+            }
+            let pkg = words
+                .iter()
+                .position(|w| *w == "-p")
+                .and_then(|i| words.get(i + 1))
+                .map(|w| w.trim_matches('"').to_string());
+            let target = words
+                .iter()
+                .position(|w| *w == "--test")
+                .and_then(|i| words.get(i + 1))
+                .map(|w| w.trim_matches('"').to_string());
+            let (Some(pkg), Some(target)) = (pkg, target) else { continue };
+            if target.starts_with('$') || pkg.starts_with('$') {
+                continue;
+            }
+            let crate_dir = root.join("crates").join(&pkg);
+            let candidates = [
+                crate_dir.join("tests").join(format!("{target}.rs")),
+                root.join("tests").join(format!("{target}.rs")),
+            ];
+            if !candidates.iter().any(|c| c.exists()) {
+                out.push(format!(
+                    "{name}:{} runs `-p {pkg} --test {target}` and the tree has no such test target",
+                    n + 1
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Paths a workflow names that the tree does not have.
+///
+/// `verify.yml` printed the hash of `crates/sigha-matrix-check/fixtures/audio/
+/// m4a.m4a` under `set -euo pipefail`, and the directory went with the tests no
+/// slice names: the job failed before a single check ran. A workflow that names
+/// a path the tree does not have is a red landing that reads like a broken
+/// change.
+///
+/// Only unquoted words are read. A path inside `echo "..."` is prose a person
+/// reads, not a file the step opens, and `$VAR/...` is built at run time, so
+/// neither is a claim this can check.
+fn missing_workflow_paths(root: &Path) -> Vec<String> {
+    const ROOTS: [&str; 9] = [
+        "crates/", "tests/", "fixtures/", "gates/", "docs/", "tools/", "examples/", "src/", ".github/",
+    ];
+    let mut out = Vec::new();
+    let dir = root.join(WORKFLOWS);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("yml") | Some("yaml")))
+        .collect();
+    paths.sort();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+        for (n, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            let mut bare = String::new();
+            let mut quote: Option<char> = None;
+            for c in line.chars() {
+                match quote {
+                    Some(q) if c == q => quote = None,
+                    Some(_) => {}
+                    None if c == '"' || c == '\'' => quote = Some(c),
+                    None => bare.push(c),
+                }
+            }
+            for word in bare.split_whitespace() {
+                // `d=crates/...` names the path on the right: the step opens it.
+                let word = word.rsplit('=').next().unwrap_or(word);
+                let word = word.trim_matches(|c: char| c == ',' || c == ';' || c == ')' || c == '(');
+                if !ROOTS.iter().any(|r| word.starts_with(r)) {
+                    continue;
+                }
+                if word.contains('$') || word.contains('*') || word.contains('{') || word.contains('}') {
+                    continue;
+                }
+                let candidate = word.trim_end_matches('/');
+                if candidate.is_empty() || candidate.contains(':') {
+                    continue;
+                }
+                if !root.join(candidate).exists() {
+                    out.push(format!("{name}:{} names `{candidate}`, which the tree does not have", n + 1));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The verdict: which `--check` modes no workflow runs, and every disagreement
 /// between that set and the declared reasons.
 ///
@@ -179,7 +307,9 @@ pub fn run(args: &[String]) -> i32 {
         reasons.push((f[0].to_string(), f[1].to_string()));
     }
 
-    let (missing, failures) = verdict(&checks, &text, &reasons);
+    let (missing, mut failures) = verdict(&checks, &text, &reasons);
+    failures.extend(missing_test_targets(&root));
+    failures.extend(missing_workflow_paths(&root));
     println!(
         "wiring: {} subcommands with a `--check` mode, {} called by a workflow, {} declared unwired",
         checks.len(),
