@@ -562,6 +562,9 @@ crates/sigha-codecs/src/media/video/color.rs::yuv_pixel | [rr as u8, gg as u8, b
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o + 1] = gg as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o + 2] = bb as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/color.rs::yuv_to_rgb24 | out[o] = rr as u8;	legacy: not examined
+crates/sigha-codecs/src/media/video/h264/transform.rs::dequantise_8x8_matches_the_reference_tables | *v = (i as i32) * 3 - 90;	cannot: the loop is `for (i, v) in levels.iter_mut().enumerate()` over the sixty-four entries of one block, so `i` is below 64 and the arithmetic is exact
+crates/sigha-codecs/src/media/video/h264/transform.rs::inverse_transform_8x8 | mid[y * 8 + x] = f[y] as i32;	limit: dequantise_8x8 clips every coefficient to the sixteen bits 8.5.12.2 states, and eight of those through one butterfly stay inside twenty-four bits, which an i32 holds
+crates/sigha-codecs/src/media/video/h264/transform.rs::inverse_transform_8x8 | out[y * 8 + x] = (f[x] >> 6).clamp(-32768, 32767) as i32;	limit: the clamp bounds the residual to the sixteen bits a sample offset can be, which is the range 8.5.13.2 leaves it in
 crates/sigha-codecs/src/media/video/hevc/cabac.rs::init_contexts | ctx[base + i] = Ctx { state: state as u8, mps: mps as u8 };	legacy: not examined
 crates/sigha-codecs/src/media/video/hevc/ctu.rs::add_residual | let v = (pred[y * n + x] + res[y * n + x]).clamp(0, max) as u8;	legacy: not examined
 crates/sigha-codecs/src/media/video/hevc/ctu.rs::decode_coding_unit | self.intra_mode[c] = mode as u8;	legacy: not examined
@@ -1369,14 +1372,15 @@ src/video.rs::framed | out.push(((channels & 3) << 6) | ((len >> 11) as u8 & 0x0
 src/video.rs::framed | out.push((len >> 3) as u8);	legacy: not examined
 src/video.rs::gif_frames | ((span * real_fps).round() as usize).max(1)	legacy: not examined
 src/video.rs::gif_rate | let delay_cs = ((100.0 / fps as f64).round() as u16).max(1);	legacy: not examined
-src/video.rs::out_time_fraction | Some(((us as f64 / 1_000_000.0) / expected).clamp(0.0, 0.999) as f32)	legacy: not examined
 src/video.rs::priming_ns | (f64::from(priming) * 1e9 / f64::from(sample_rate)).round() as u64	legacy: not examined
+src/video.rs::remux | let fps = (1_000_000_000.0 / default_ns as f64).round().max(1.0) as u32;	limit: default_ns is a frame duration in nanoseconds and is at least 1, so the quotient is at most one thousand million and a u32 holds it; the f64 holds that value exactly because it is far below 2^53
+src/video.rs::remux | scaled.clamp(i64::MIN as i128, i64::MAX as i128) as i64	limit: the clamp holds the value inside the i64 range on the line before the cast, which is what the multiplication by a billion in i128 was there to make checkable
 src/video.rs::to_gif | (((sh as f64) * (w as f64) / (sw as f64)).round() as usize).max(1),	legacy: not examined
 src/video.rs::to_gif | let pix = crate::pix::Rgb8::from_raw(dw as u32, dh as u32, buf.clone()).ok_or_else(|| {	legacy: not examined
 src/video.rs::transcode_ours | (((1.0 / (times[1] - times[0])).round().max(1.0)) as u32, FpsBasis::TwoFrames)	legacy: not examined
 src/video.rs::transcode_ours | ((t - prev_t) * 90000.0).round() as u32	legacy: not examined
 src/video.rs::transcode_ours | ((times[idx + 1] - t) * 90000.0).round() as u32	legacy: not examined
-src/video.rs::transcode_ours | Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32 })	legacy: not examined
+src/video.rs::transcode_ours | Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32, remuxed: false })	legacy: not examined
 src/video.rs::transcode_ours | default_duration_ns: (1_000_000_000.0 / fps.max(1) as f64).round() as u64,	legacy: not examined
 src/video.rs::transcode_ours | h as u32,	legacy: not examined
 src/video.rs::transcode_ours | height: h as u32, x2	legacy: not examined
