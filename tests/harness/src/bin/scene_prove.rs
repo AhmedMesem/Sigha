@@ -32,7 +32,7 @@
 //!   with the renderer.
 //! * **polygon** — faces read from a file by the tree's own reader, drawn, and
 //!   held to the polygon itself: a point is on the face or it is not, and no
-//!   triangle takes part in that answer. The pinned n-gon fixtures are drawn, and
+//!   triangle takes part in that answer. The two generated n-gon cases are drawn, and
 //!   so is a solid whose faces are polygons, once with its faces left for the
 //!   reader to fan and once with them cut up already. The reader fans an n-gon
 //!   "assuming it is convex", which is a sentence in a loss report; these cases
@@ -2023,10 +2023,15 @@ fn triangle_sum_area(face: &Face, positions: &[V3], triangles: &[[u32; 3]]) -> f
 
 fn run_polygon_cases(report: &mut String) -> Vec<String> {
     let mut failures: Vec<String> = Vec::new();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/mesh");
-
-    // The two pinned n-gon fixtures, drawn. The convex one is the control that the
-    // check can come out clean through the same reader and the same camera.
+    // The two n-gon cases, generated into a scratch directory by
+    // `harness::mesh_cases` rather than carried in the repository. The convex one
+    // is the control that the check can come out clean through the same reader and
+    // the same camera.
+    let fixtures = harness::tempdir::unique("scene-prove-mesh");
+    if let Err(e) = harness::mesh_cases::materialise(&fixtures) {
+        failures.push(format!("polygon cases: {e}"));
+        return failures;
+    }
     for (name, corners, distance) in [
         ("ngon-convex", convex_hexagon(), 2.9),
         ("ngon-concave", notched_pentagon(), 2.6),

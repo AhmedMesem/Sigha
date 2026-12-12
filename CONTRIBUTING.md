@@ -128,28 +128,43 @@ comparison, and `webp/lossy.rs`, whose guard is a `let` with a saturating add. T
 walk does not read a `let`-bound guard yet; that is work still to do, not a thing
 this file can fix.
 
-### The fixtures
+### Real files: recorded, not committed
 
-`cargo xtask fixtures --check` fails when a format this build reads or writes
-has no real fixture in the tree. A real fixture is a file git has, whose bytes
-are the bytes `fixtures/SHA256SUMS` records, that is long enough to be a sample,
-and whose bytes name the format when the tree's own table can name it from
-bytes. The formats with none are in
-`gates/fixtures/no-real-fixture.tsv`, checked both ways and under a ceiling, and
-the command prints the declared count, the covered count and the count decided
-by extension alone on every run.
+**The repository is code.** A file a test needs from the outside world is not
+code, so its bytes are not in git - not a sample, not a copy, not a small one.
+What git carries is `gates/fixtures/sources.tsv`: one line per sample with its
+sha256, its length, where it came from and what it is.
+
+`cargo xtask fixtures --fetch` downloads every recorded sample into `fixtures/`
+(git ignores that directory) and deletes anything whose bytes are not the
+recorded bytes. `cargo xtask fixtures` with no argument prints the state: the
+bytes of fixture git carries - the rule is zero, and that line is the
+measurement - how many samples the record holds, how many are on this machine
+with the recorded digest, and which declared formats have no recorded sample at
+all.
+
+Nothing in CI opens a real file. The suite is unit tests over inputs built in
+code, so a green run says something about the code and nothing about a file
+nobody in that run had. Real files are measured by a person on a machine: fetch
+them, run the program on them, and put the numbers where the work is reported.
+A test that needs a sample and skips itself when it is missing is a green light
+wired to nothing, and this tree has none.
+
+The mesh cases in `tests/harness` are the shape to copy: they were seven `.obj`
+files in git, they are now `harness::mesh_cases`, generated into a scratch
+directory at run time and read back from it.
 
 ### Pushing: the gates run in the command, not in a hook
 
 `cargo xtask push [git push arguments]` runs `laws --check`, `matrix --check`,
-`fixtures --check`, `checks-wired --check` and `warnings`, refuses on any
+`checks-wired --check`, `warnings`, `casts` and `claims --check`, refuses on any
 failure, and pushes only when they pass. On success it prints the line a
 `Gates:` trailer cites:
 
-    Gates: laws,matrix,fixtures,checks-wired,warnings,casts
+    Gates: laws,matrix,checks-wired,warnings,casts,claims
 
 **A hook in this repository does not run for an agent.** `tools/hooks/pre-push`
-holds the same five gates and `cargo xtask hooks install` puts it in
+holds four of the same gates and `cargo xtask hooks install` puts it in
 `.git/hooks`, but the environment the agents run in sets `GIT_CONFIG_PARAMETERS`
 with `core.hookspath=/dev/null`, so git never calls it. Measured on 11 December:
 a push that should have been gated went through in 1.8 seconds with no hook

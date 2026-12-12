@@ -1,11 +1,6 @@
-# A fixture pinned by sha256 is read back as bytes, so git must not rewrite it in
-# transit: this DXF is ASCII, and git am strips the CR from CRLF lines and the
-# trailing space from value lines unless it is told the file is binary.
-# Every fixture is compared at the last bit, so git must not rewrite any of them
-# in transit. This is the whole directory, not a list of names: the four audio
-# files that used to be named here read as full coverage, and `ogg.ogg` sat
-# outside it. `tests/fixtures_are_what_was_committed.rs` checks the bytes against
-# `fixtures/SHA256SUMS`, so a checkout that rewrites one is caught by name.
-fixtures/** binary
+# No fixture bytes are in this repository: the samples a person measures are
+# fetched by `cargo xtask fixtures --fetch` into `fixtures/`, which git ignores,
+# and held to the sha256 in `gates/fixtures/sources.tsv`. A `.gitattributes` rule
+# for a directory git does not carry was a rule about nothing.
 # The fallback witness's input: a High-profile MP4 this build refuses, copied
 # byte for byte by the tool stand-in in tests/fallback_output_reopens.rs.

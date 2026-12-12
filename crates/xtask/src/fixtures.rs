@@ -1,120 +1,77 @@
-//! A declared format with no real fixture is a format nobody has ever opened.
+//! The real samples this build is checked against, recorded by hash and fetched
+//! on demand instead of stored.
 //!
-//! The tree says which formats it opens and writes in two lists (`INPUT_EXTS` in
-//! `src/matrix.rs` and `TARGET_EXTS` in `src/lib.rs`). A format on either list
-//! is an offer to the person using the build. An offer with no file behind it is
-//! code that has never been run on its own format, and at the size this tree is
-//! headed for, "never run" is the whole of the risk.
+//! ## The rule this command exists for
 //!
-//! ## What counts as declared
+//! On 12 December 2026 the owner of this tree drew the line: **the repository is
+//! code**. A file a test needs from the outside world is not code, and it does
+//! not go in git - not the bytes, not a copy, not "just a small one". What stays
+//! in the repository is the record: one line per sample with its sha256, its
+//! length, where it came from and what it is. `gates/fixtures/sources.tsv` is
+//! that record, and it is the only thing about a real file that git carries.
 //!
-//! A **format**, not a row, and not an extension spelling. The format set is
-//! derived from the tree and nothing here is written down twice:
+//! Two consequences, both of them the point:
 //!
-//! - the names come from `INPUT_EXTS` and `TARGET_EXTS`;
-//! - a name is a spelling, so `jpg`/`jpeg` and `tif`/`tiff` are one format, and
-//!   the alias map is read out of `canon_ext` in `src/lib.rs` rather than copied;
-//! - an input with no reader is not declared *here*. It is a name with no code
-//!   behind it: `gates/caps/declared-but-unread.tsv` is where it lives, and its
-//!   fixture arrives with the reader that needs it. The count is printed beside
-//!   the number so the exclusion is visible on every run.
+//! - **CI opens no real file.** The suite is unit tests over inputs built in
+//!   code, so a green run says something about the code and nothing about a file
+//!   nobody in that run had. A test that needed a sample and quietly skipped
+//!   itself was a green light wired to nothing, and this tree no longer has one.
+//! - **the real work is measured by a person, on this machine.** `--fetch`
+//!   downloads every recorded sample into `fixtures/` (which git ignores) and
+//!   refuses any byte that is not the recorded byte. The program is then run on
+//!   those files and the numbers are reported where the work is reported: the
+//!   conversation and the todo, not the repository.
 //!
-//! ## What counts as a real fixture
+//! ## What the command does
 //!
-//! A file under `fixtures/` whose extension names the format, and which passes
-//! all four of these:
+//! - `cargo xtask fixtures` prints the state: how many bytes of fixture git
+//!   carries (the answer is zero), how many samples the record holds, which of
+//!   them are on this machine with the recorded digest, and which declared
+//!   formats have no recorded sample at all.
+//! - `cargo xtask fixtures --fetch` downloads the ones that are missing.
+//! - `cargo xtask fixtures --explain` prints a line per recorded sample.
 //!
-//! 1. **git has it.** A file that exists only in the working tree is a test that
-//!    passes on one machine. `git ls-files` decides, not the directory walk.
-//! 2. **its bytes are the recorded bytes.** The path is a line in
-//!    `fixtures/SHA256SUMS` and the digest of the file on disk is the one the
-//!    line holds. The record already exists and the suite already checks it
-//!    (`tests/fixtures_are_what_was_committed.rs`); a format whose only sample
-//!    is unrecorded has a sample that a checkout can rewrite without anything
-//!    noticing.
-//! 3. **it is a sample and not a placeholder.** At least `MIN_SAMPLE` bytes.
-//!    The smallest real sample in the tree is 53 bytes, so the floor filters a
-//!    file somebody `touch`ed and does not judge how much content a format
-//!    needs.
-//! 4. **the bytes name the format**, when the tree's own table can name it from
-//!    bytes. `fileconv::kinds::sniff` is the table the sniffer, the matrix and the
-//!    fuzz corpus already read, so the check is the build's own answer to "what
-//!    is this file" and not a second magic table. A zip document is named by
-//!    the part names `ZIP_PARTS` holds. A format the table cannot name from
-//!    bytes (`csv`, `txt`, `obj`, `gltf`, `dxf`, ...) is counted by extension
-//!    alone, and the number of formats counted that way is printed on every run.
+//! It is a report, not a barrier. Nothing here refuses a push, and the flags are
+//! the same ones the old checker took so a muscle memory still works. The exit
+//! code is 2 when the record itself cannot be read or is malformed, 1 when a
+//! file that is on this machine does not match its recorded digest (a copy that
+//! drifted is worth knowing about before it is measured), and 0 otherwise.
 //!
-//! What this gate does **not** decide: whether a test opens the file. That is a
-//! different question with a weaker signal (a path can be built at run time and
-//! a corpus can be a directory scan), and the number of covered formats whose
-//! sample no source names is printed beside the rest for the next patch.
+//! ## Why the format list is still derived
 //!
-//! ## The list, and the ceiling
-//!
-//! `gates/fixtures/no-real-fixture.tsv` holds the declared formats that have no
-//! real fixture, one line each with the reason. It is checked in both
-//! directions: a format with no real fixture and no row fails, and a row whose
-//! format gained one fails. The count has a ceiling, so the list can shrink and
-//! cannot grow: a format arrives with a sample, or it arrives with a row
-//! somebody wrote on purpose.
-//!
-//! A zero measurement is a failure, not a pass. Zero declared formats, zero
-//! files under `fixtures/`, zero lines in the record or an empty alias map all
-//! mean this command read nothing, and a check that read nothing has not
-//! checked anything.
+//! A sample is only interesting for a format this build claims. The declared set
+//! comes from the tree and nothing here is written down twice: `INPUT_EXTS` in
+//! `src/matrix.rs` and `TARGET_EXTS` in `src/lib.rs`, with the alias map read out
+//! of `canon_ext` so `jpg`/`jpeg` are one format. A format with no recorded
+//! sample is printed by name on every run, because a format nobody has a real
+//! file for is the gap worth seeing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const LIST: &str = "gates/fixtures/no-real-fixture.tsv";
-const MANIFEST: &str = "fixtures/SHA256SUMS";
+/// The record: `<sha256> <TAB> <bytes> <TAB> <path> <TAB> <url> <TAB> <what it is>`.
+const RECORD: &str = "gates/fixtures/sources.tsv";
+/// Where `--fetch` puts the samples. Ignored by git; see `.gitignore`.
 const FIXTURES: &str = "fixtures";
 const MATRIX: &str = "src/matrix.rs";
 const LIB: &str = "src/lib.rs";
 const IMGCONV: &str = "src/imgconv.rs";
-/// The capabilities matrix, when this tree has it. Its format set is derived
-/// from the same two lists, and the two derivations are checked against each
-/// other rather than trusted to agree.
-const CAPS_ROWS: &str = "gates/caps/rows.tsv";
-
-/// A sample shorter than this is a placeholder. The smallest real sample in the
-/// tree is 53 bytes (an m3u8 playlist), so this is below it on purpose.
-const MIN_SAMPLE: u64 = 16;
-
-/// A ceiling, not a pin: the number of declared formats with no real fixture
-/// may fall and may not rise.
-///
-/// 15 -> 37 on 12 December, and the reason is one decision: the 219 files the
-/// tree did not write were removed, so every declared format lost its sample at
-/// once and there is no real fixture left for any of them. The 22 formats that
-/// were covered by one now carry an `absent` row instead. The ceiling can fall
-/// again from here only by a format gaining a sample this tree can build.
-// 37 -> 39 on 12 December: `txt` and `md` lost their samples when the fixtures directory's
-// own README.md files were removed with the non-code sweep - a README was the
-// only .txt or .md file a format could point at, and a format covered by a
-// document about itself was covered by nothing.
-const CEILING: usize = 39;
-
-/// Why a declared format has no real fixture. The reasons are closed: a row
-/// with any other word is a failure, so the list cannot describe a gap in a
-/// way nothing checks.
-const REASONS: [&str; 6] = [
-    "absent",
-    "untracked",
-    "unrecorded",
-    "changed",
-    "short",
-    "wrong-bytes",
-];
 
 /// The document kinds whose formats this build reads, from `kind_of` in
 /// `src/matrix.rs`. The `office` kind is not in this list: it is named and
-/// refused. This is the same predicate `crates/xtask/src/caps.rs` derives its
-/// rows with, and `caps_rows` below fails when the two disagree.
-const DOC_KINDS: [&str; 12] = [
-    "docx", "odt", "epub", "xlsx", "pptx", "pdf", "md", "rtf", "csv", "tsv", "html", "txt",
-];
+/// refused.
+const DOC_KINDS: [&str; 12] =
+    ["docx", "odt", "epub", "xlsx", "pptx", "pdf", "md", "rtf", "csv", "tsv", "html", "txt"];
+
+/// One recorded sample.
+struct Sample {
+    sha256: String,
+    bytes: u64,
+    path: PathBuf,
+    url: String,
+    what: String,
+}
 
 /// The string list a `const NAME: &[&str] = &[ ... ]` holds. The `:` in the
 /// needle is what keeps a doc comment that mentions the name from being read as
@@ -180,8 +137,8 @@ fn quoted(bytes: &[u8]) -> Vec<String> {
 }
 
 /// The alias map, read out of `canon_ext` in `src/lib.rs`: every arm that maps
-/// one quoted name to another. A hand-written copy of this map is the drift
-/// this command exists to stop, so it is parsed rather than written again.
+/// one quoted name to another. A hand-written copy of this map is the drift this
+/// command exists to stop, so it is parsed rather than written again.
 fn aliases(text: &str) -> BTreeMap<String, String> {
     let Some(at) = text.find("fn canon_ext") else {
         return BTreeMap::new();
@@ -197,7 +154,6 @@ fn aliases(text: &str) -> BTreeMap<String, String> {
         let left = quoted(&line.as_bytes()[..arrow]);
         let right = quoted(&line.as_bytes()[arrow..]);
         // An arm can name several spellings: `"markdown" | "mdown" => "md"`.
-        // Every one of them is the same format.
         if let Some(b) = right.first() {
             for a in left {
                 out.insert(a, b.clone());
@@ -207,40 +163,93 @@ fn aliases(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// A format is a format, not a spelling: `jpeg` is `jpg` under the tree's own
-/// map.
+/// A format is a format, not a spelling: `jpeg` is `jpg` under the tree's own map.
 fn canonical(map: &BTreeMap<String, String>, ext: &str) -> String {
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     map.get(&ext).cloned().unwrap_or(ext)
 }
 
-/// Every file under `fixtures/`, sorted so a run is reproducible.
-fn every_fixture(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![root.join(FIXTURES)];
-    while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else {
-                out.push(p);
-            }
-        }
-    }
-    out.sort();
-    out
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The paths git has, from the index. `git ls-files` and not the directory
-/// walk: a fixture that only exists on the machine that made it is a test that
-/// passes there and nowhere else.
-fn tracked(root: &Path) -> Result<BTreeSet<PathBuf>, String> {
+/// The record, validated as it is read. A line that is not five fields, a digest
+/// that is not sixty-four hex characters, a path outside `fixtures/`, a repeated
+/// path or a length of zero is an error and not a row to skip: a record nothing
+/// checks is a record that says whatever the last edit wanted it to say.
+fn read_record(root: &Path) -> Result<Vec<Sample>, String> {
+    let path = root.join(RECORD);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out: Vec<Sample> = Vec::new();
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 5 {
+            return Err(format!(
+                "{}:{}: a row is `<sha256><TAB><bytes><TAB><path><TAB><url><TAB><what it is>`, and this line has {} field(s)",
+                path.display(),
+                n + 1,
+                f.len()
+            ));
+        }
+        let (sha, bytes, rel, url, what) = (f[0].trim(), f[1].trim(), f[2].trim(), f[3].trim(), f[4].trim());
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("{}:{}: `{sha}` is not a sha256 in sixty-four hex characters", path.display(), n + 1));
+        }
+        let Ok(bytes) = bytes.parse::<u64>() else {
+            return Err(format!("{}:{}: `{bytes}` is not a byte count", path.display(), n + 1));
+        };
+        if bytes == 0 {
+            return Err(format!("{}:{}: a zero-byte sample is not a sample", path.display(), n + 1));
+        }
+        let rel = PathBuf::from(rel);
+        if !rel.starts_with(FIXTURES) {
+            return Err(format!(
+                "{}:{}: `{}` is not under {FIXTURES}/, and that is the only place --fetch writes",
+                path.display(),
+                n + 1,
+                rel.display()
+            ));
+        }
+        if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("built:") {
+            return Err(format!(
+                "{}:{}: `{url}` is neither an http(s) address nor a `built:<recipe>` source",
+                path.display(),
+                n + 1
+            ));
+        }
+        if !seen.insert(rel.clone()) {
+            return Err(format!("{}:{}: `{}` is recorded twice", path.display(), n + 1, rel.display()));
+        }
+        out.push(Sample {
+            sha256: sha.to_ascii_lowercase(),
+            bytes,
+            path: rel,
+            url: url.to_string(),
+            what: what.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// The bytes of a file on this machine, as a sha256, or `None` when it is not
+/// there.
+fn digest_of(path: &Path) -> Option<(String, u64)> {
+    let bytes = std::fs::read(path).ok()?;
+    Some((hex(&sigha_base::hash::sha2::sha256(&bytes)), bytes.len() as u64))
+}
+
+/// The files git has under `fixtures/`, with their sizes, from the index.
+///
+/// This is the number the rule is about, and it is printed on every run rather
+/// than enforced: the repository carries no fixture bytes, and a run that says
+/// `0` is a run where that is still true.
+fn tracked(root: &Path) -> Result<Vec<(PathBuf, u64)>, String> {
     let out = Command::new("git")
-        .args(["ls-files", "-z", "--", FIXTURES])
+        .args(["ls-files", "-s", "-z", "--", FIXTURES])
         .current_dir(root)
         .output()
         .map_err(|e| format!("git ls-files: {e}"))?;
@@ -251,198 +260,88 @@ fn tracked(root: &Path) -> Result<BTreeSet<PathBuf>, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    Ok(text
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .collect())
-}
-
-/// The record of the fixture bytes: `path -> digest`.
-fn recorded(root: &Path) -> Result<BTreeMap<PathBuf, String>, String> {
-    let path = root.join(MANIFEST);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut out = BTreeMap::new();
-    for line in text.lines() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((hash, path)) = line.split_once("  ") else {
-            return Err(format!(
-                "{}: a line is not `<sha256>  <path>`: {line}",
-                path.display()
-            ));
-        };
-        out.insert(PathBuf::from(path), hash.to_string());
+    let mut files = Vec::new();
+    for entry in String::from_utf8_lossy(&out.stdout).split('\0').filter(|s| !s.is_empty()) {
+        // `<mode> <object> <stage>\t<path>`
+        let Some((_, path)) = entry.split_once('\t') else { continue };
+        let size = std::fs::metadata(root.join(path)).map(|m| m.len()).unwrap_or(0);
+        files.push((PathBuf::from(path), size));
     }
-    Ok(out)
+    Ok(files)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Whether the bytes name this format, from the tree's own table. `None` when
-/// the table cannot say, and then the extension is the only evidence there is.
-///
-/// A signature is a family, not a row: matroska audio (`mka`) and matroska
-/// video (`mkv`) are two rows over one signature, and the first row in the
-/// table wins the walk. So the test is that the sniffed row has the same
-/// signature as the format's row, not that it is the same row.
-///
-/// `None` when the sniffed bytes fit no row at all. A file the table cannot
-/// name is not a file proven to be something else: an MP3 behind an ID3v2 tag
-/// is the case that matters, and it is counted rather than failed.
-fn bytes_name(bytes: &[u8], format: &str) -> Option<bool> {
-    if let Some(kind) = fileconv::kinds::by_ext(format)
-        && kind.identifiable()
+/// Fetch one sample into place and hold it to its recorded digest. The download
+/// is a command a person could have typed; it is printed whether it worked or
+/// not, so a failure leaves the exact line to run by hand.
+fn fetch_one(root: &Path, s: &Sample) -> Result<(), String> {
+    let dest = root.join(&s.path);
+    if let Some(parent) = dest.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
     {
-        return fileconv::kinds::sniff(past_tag(bytes)).map(|named| named.magic == kind.magic);
+        return Err(format!("{}: {e}", parent.display()));
     }
-    // A zip document is named by the part names inside it, which the table
-    // holds as data for exactly this reason.
-    if let Some((part, _, _)) = fileconv::kinds::ZIP_PARTS
-        .iter()
-        .find(|(_, ext, _)| *ext == format)
-    {
-        return Some(contains(bytes, part.as_bytes()));
-    }
-    None
-}
-
-/// A file can carry an ID3v2 tag in front of its own bytes, and the tag header
-/// states its length in four seven-bit bytes, so the format starts after it.
-/// The same rule as `mpeg_audio_frame` in `src/sniff.rs`: a tagged MP3 is an
-/// MP3, and the table is applied to the frame rather than to the tag.
-fn past_tag(b: &[u8]) -> &[u8] {
-    if !b.starts_with(b"ID3") {
-        return b;
-    }
-    let Some(tag) = b.get(6..10) else {
-        return b;
-    };
-    if tag.iter().any(|byte| byte & 0x80 != 0) {
-        return b;
-    }
-    let size =
-        (tag[0] as usize) << 21 | (tag[1] as usize) << 14 | (tag[2] as usize) << 7 | tag[3] as usize;
-    b.get(10 + size..).unwrap_or(b)
-}
-
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
-    }
-    haystack.windows(needle.len()).any(|w| w == needle)
-}
-
-/// Why this file is not a real fixture, or `None` when it is one.
-fn verdict(path: &Path, root: &Path, format: &str, tracked: &BTreeSet<PathBuf>, recorded: &BTreeMap<PathBuf, String>) -> Option<&'static str> {
-    let rel = path.strip_prefix(root).unwrap_or(path).to_path_buf();
-    if !tracked.contains(&rel) {
-        return Some("untracked");
-    }
-    let Some(hash) = recorded.get(&rel) else {
-        return Some("unrecorded");
-    };
-    let Ok(bytes) = std::fs::read(path) else {
-        return Some("unrecorded");
-    };
-    if hex(&sigha_base::hash::sha2::sha256(&bytes)) != *hash {
-        return Some("changed");
-    }
-    if (bytes.len() as u64) < MIN_SAMPLE {
-        return Some("short");
-    }
-    match bytes_name(&bytes, format) {
-        Some(true) | None => None,
-        Some(false) => Some("wrong-bytes"),
-    }
-}
-
-/// The source text of everything that runs, for the "does anything name it"
-/// count. Comments are included: a name in a comment beside the test is still a
-/// claim a person made, and this number is printed, not enforced.
-fn sources(root: &Path) -> String {
-    let mut out = String::new();
-    let mut stack = vec![root.join("src"), root.join("crates"), root.join("tests")];
-    while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().and_then(|x| x.to_str()) == Some("rs")
-                && let Ok(t) = std::fs::read_to_string(&p)
-            {
-                out.push_str(&t);
-                out.push('\n');
+    let curl = Command::new("curl")
+        .args(["--fail", "--silent", "--show-error", "--location", "--output"])
+        .arg(&dest)
+        .arg(&s.url)
+        .status();
+    let got = match curl {
+        Ok(st) if st.success() => true,
+        Ok(_) => false,
+        Err(_) => {
+            // No curl: wget takes the same two arguments.
+            match Command::new("wget").args(["--quiet", "--output-document"]).arg(&dest).arg(&s.url).status() {
+                Ok(st) => st.success(),
+                Err(e) => {
+                    return Err(format!(
+                        "no curl and no wget ({e}): fetch {} yourself from {} and check it is {} ({} bytes)",
+                        s.path.display(),
+                        s.url,
+                        s.sha256,
+                        s.bytes
+                    ));
+                }
             }
         }
+    };
+    if !got {
+        let _ = std::fs::remove_file(&dest);
+        return Err(format!(
+            "{}: the download failed; run `curl -fL -o {} {}` and check the sha256 is {}",
+            s.path.display(),
+            s.path.display(),
+            s.url,
+            s.sha256
+        ));
     }
-    out
-}
-
-fn named(path: &Path, root: &Path, sources: &str) -> bool {
-    let rel = path.strip_prefix(root).unwrap_or(path);
-    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let parent = rel.parent().and_then(|p| p.to_str()).unwrap_or("");
-    (!name.is_empty() && sources.contains(name))
-        || sources.contains(&rel.display().to_string())
-        || (!parent.is_empty() && sources.contains(parent))
-}
-
-/// The format set the capabilities matrix declares, when this tree has one.
-fn caps_formats(root: &Path, map: &BTreeMap<String, String>) -> Option<BTreeSet<String>> {
-    let text = std::fs::read_to_string(root.join(CAPS_ROWS)).ok()?;
-    let mut out = BTreeSet::new();
-    for line in text.lines() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
+    match digest_of(&dest) {
+        Some((sha, bytes)) if sha == s.sha256 && bytes == s.bytes => Ok(()),
+        Some((sha, bytes)) => {
+            let _ = std::fs::remove_file(&dest);
+            Err(format!(
+                "{}: {} bytes with sha256 {sha}, and the record says {} bytes with {}; the copy was removed",
+                s.path.display(),
+                bytes,
+                s.bytes,
+                s.sha256
+            ))
         }
-        let Some(id) = line.split('\t').next() else {
-            continue;
-        };
-        if let Some((format, _)) = id.split_once('/') {
-            out.insert(canonical(map, format));
-        }
+        None => Err(format!("{}: fetched and then unreadable", s.path.display())),
     }
-    Some(out)
-}
-
-/// The rows of the list file: `format<TAB>reason`.
-fn read_list(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut out = BTreeMap::new();
-    for (n, line) in text.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 2 || !REASONS.contains(&f[1]) {
-            return Err(format!(
-                "{}:{}: a row is `<format><TAB><reason>`, and the reasons are {}; this line is `{line}`",
-                path.display(),
-                n + 1,
-                REASONS.join(", ")
-            ));
-        }
-        out.insert(f[0].to_string(), f[1].to_string());
-    }
-    Ok(out)
 }
 
 pub fn run(args: &[String]) -> i32 {
-    let mut check = false;
+    let mut fetch = false;
     let mut explain = false;
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--check" => check = true,
+            // Accepted because every habit and every note in this tree says
+            // `--check`. There is nothing to check: the report below is the same
+            // report, and no exit code from here refuses a push.
+            "--check" => {}
+            "--fetch" => fetch = true,
             "--explain" => explain = true,
             "--root" => {
                 i += 1;
@@ -456,7 +355,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("fixtures: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask fixtures [--check] [--explain] [--root DIR]");
+                eprintln!("usage: cargo xtask fixtures [--fetch] [--explain] [--check] [--root DIR]");
                 return 2;
             }
         }
@@ -495,24 +394,26 @@ pub fn run(args: &[String]) -> i32 {
     let mesh_reads = str_list(&matrix_text, "MESH_READS");
     let draw_reads = str_list(&matrix_text, "DRAWING_READS");
 
-    let mut failures: Vec<String> = Vec::new();
-    // A zero measurement is a failure: a parse that read nothing has not
-    // checked anything, and silence would read as a pass.
-    if map.is_empty() {
-        failures.push(format!(
-            "{LIB}: no alias map was read out of `canon_ext`, so every format is compared under its own spelling"
-        ));
-    }
-    for (what, empty) in [
-        ("INPUT_EXTS", inputs.is_empty()),
-        ("TARGET_EXTS", targets.is_empty()),
-        ("READ_EXTS", image_reads.is_empty()),
-    ] {
-        if empty {
-            failures.push(format!(
-                "the tree's {what} read as empty, so no format was declared"
-            ));
+    let record = match read_record(&root) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("fixtures: {e}");
+            return 2;
         }
+    };
+
+    // A zero measurement is printed as a zero, not read as a pass: a parse that
+    // found nothing has not checked anything, and silence would read as though
+    // it had.
+    if map.is_empty() || inputs.is_empty() || targets.is_empty() || image_reads.is_empty() {
+        eprintln!(
+            "fixtures: the tree's own lists did not parse (alias map {}, INPUT_EXTS {}, TARGET_EXTS {}, READ_EXTS {}), so the format coverage below is empty",
+            map.len(),
+            inputs.len(),
+            targets.len(),
+            image_reads.len()
+        );
+        return 2;
     }
 
     let readable: BTreeSet<String> = inputs
@@ -527,36 +428,17 @@ pub fn run(args: &[String]) -> i32 {
         })
         .map(|(ext, _)| canonical(&map, ext))
         .collect();
-    let declared_inputs: BTreeSet<String> = inputs.iter().map(|(e, _)| e.clone()).collect();
-    let unread: BTreeSet<String> = declared_inputs
-        .iter()
-        .filter(|ext| !readable.contains(&canonical(&map, ext)))
-        .map(|ext| canonical(&map, ext))
-        .collect();
     let written: BTreeSet<String> = targets.iter().map(|t| canonical(&map, t)).collect();
     let declared: BTreeSet<String> = readable.union(&written).cloned().collect();
 
-    if let Some(caps) = caps_formats(&root, &map) {
-        for format in caps.difference(&declared) {
-            failures.push(format!(
-                "`{format}`: {CAPS_ROWS} has a row for it, and {MATRIX} and {LIB} declare no such format"
-            ));
-        }
-        for format in declared.difference(&caps) {
-            failures.push(format!(
-                "`{format}`: {MATRIX} and {LIB} declare it, and {CAPS_ROWS} has no row for it"
-            ));
-        }
+    // Which declared format each recorded sample speaks for, from its own path.
+    let mut recorded_formats: BTreeSet<String> = BTreeSet::new();
+    for s in &record {
+        let ext = s.path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        recorded_formats.insert(canonical(&map, ext));
     }
+    let missing: Vec<String> = declared.difference(&recorded_formats).cloned().collect();
 
-    let list_path = root.join(LIST);
-    let list = match read_list(&list_path) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("fixtures: {e}");
-            return 2;
-        }
-    };
     let tracked = match tracked(&root) {
         Ok(t) => t,
         Err(e) => {
@@ -564,213 +446,80 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let recorded = match recorded(&root) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("fixtures: {e}");
-            return 2;
-        }
-    };
-    if recorded.is_empty() {
-        failures.push(format!(
-            "{MANIFEST} read as empty, so no fixture's bytes are recorded"
-        ));
-    }
+    let tracked_bytes: u64 = tracked.iter().map(|(_, n)| n).sum();
 
-    let files = every_fixture(&root);
-    if files.is_empty() {
-        failures.push(format!(
-            "no file was found under {FIXTURES}, so nothing was checked"
-        ));
-    }
-    let sources = sources(&root);
-
-    let mut by_format: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-    for path in &files {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| canonical(&map, e))
-            .unwrap_or_default();
-        by_format.entry(ext).or_default().push(path.clone());
-    }
-
-    let mut real: BTreeSet<String> = BTreeSet::new();
-    let mut by_bytes = 0usize;
-    let mut by_extension = 0usize;
-    let mut unnamed: Vec<String> = Vec::new();
-    let mut unopened: Vec<String> = Vec::new();
-    let mut gaps: BTreeMap<String, String> = BTreeMap::new();
-    for format in &declared {
-        let candidates = by_format.get(format).cloned().unwrap_or_default();
-        let mut found: Vec<&PathBuf> = Vec::new();
-        let mut why: Option<&'static str> = None;
-        for path in &candidates {
-            match verdict(path, &root, format, &tracked, &recorded) {
-                None => found.push(path),
-                Some(reason) => {
-                    // The first reason a candidate failed is the one reported;
-                    // a format whose every candidate fails reports the first.
-                    if why.is_none() {
-                        why = Some(reason);
-                    }
-                }
-            }
-        }
+    let mut fetched = 0usize;
+    let mut present = 0usize;
+    let mut absent = 0usize;
+    let mut disagreed: Vec<String> = Vec::new();
+    for s in &record {
+        let local = root.join(&s.path);
         if explain {
-            let verdicts: Vec<String> = candidates
-                .iter()
-                .map(|p| {
-                    let v = verdict(p, &root, format, &tracked, &recorded);
-                    format!(
-                        "{}: {}",
-                        p.strip_prefix(&root).unwrap_or(p).display(),
-                        v.unwrap_or("real")
-                    )
-                })
-                .collect();
             println!(
-                "fixtures: {format}: {} candidate(s){}",
-                candidates.len(),
-                if verdicts.is_empty() {
-                    String::new()
-                } else {
-                    format!(" [{}]", verdicts.join("; "))
-                }
+                "fixtures: {} <- {} ({} bytes, {}, {})",
+                s.path.display(),
+                s.url,
+                s.bytes,
+                &s.sha256[..12],
+                s.what
             );
         }
-        if found.is_empty() {
-            gaps.insert(format.clone(), why.unwrap_or("absent").to_string());
-            continue;
-        }
-        real.insert(format.clone());
-        match bytes_name(&std::fs::read(found[0]).unwrap_or_default(), format) {
-            Some(true) => by_bytes += 1,
-            None => {
-                by_extension += 1;
-                unnamed.push(format.clone());
-            }
-            Some(false) => by_extension += 1,
-        }
-        if !found.iter().any(|p| named(p, &root, &sources)) {
-            unopened.push(format.clone());
-        }
-    }
-
-    // Both directions, and the ceiling.
-    for (format, reason) in &gaps {
-        match list.get(format) {
-            Some(row) => {
-                if row != reason {
-                    failures.push(format!(
-                        "`{format}`: {LIST} says `{row}` and the tree says `{reason}`"
-                    ));
+        if fetch && !local.exists() && s.url.starts_with("built:") {
+            // A file an encoder wrote here has a recipe for a source, not an
+            // address: there is nothing to download, and the line says how to
+            // make it.
+            println!("fixtures: {} is built, not downloaded: {}", s.path.display(), &s.url["built:".len()..]);
+        } else if fetch && !local.exists() {
+            match fetch_one(&root, s) {
+                Ok(()) => {
+                    fetched += 1;
+                    println!("fixtures: fetched {} ({} bytes, digest matches)", s.path.display(), s.bytes);
+                }
+                Err(e) => {
+                    println!("fixtures: {e}");
+                    disagreed.push(s.path.display().to_string());
                 }
             }
-            None => failures.push(format!(
-                "`{format}`: declared and has no real fixture ({reason}), and {LIST} does not say so"
-            )),
         }
-    }
-    for format in list.keys() {
-        if !declared.contains(format) {
-            failures.push(format!(
-                "`{format}`: {LIST} names it and {MATRIX} and {LIB} do not declare it"
-            ));
-        } else if real.contains(format) {
-            failures.push(format!(
-                "`{format}`: {LIST} says it has no real fixture, and the tree has one"
-            ));
+        match digest_of(&local) {
+            Some((sha, bytes)) if sha == s.sha256 && bytes == s.bytes => present += 1,
+            Some((sha, bytes)) => {
+                disagreed.push(format!("{}: {bytes} bytes with {sha}", s.path.display()));
+            }
+            None => absent += 1,
         }
-    }
-    if list.len() > CEILING {
-        failures.push(format!(
-            "{} declared formats with no real fixture, and the ceiling is {CEILING}: a format arrived with no sample",
-            list.len()
-        ));
     }
 
-    let both = readable.intersection(&written).count();
     println!(
-        "fixtures: {} declared formats ({} with a reader, {} written, {both} both) from {} input extensions and {} targets; {} have a real fixture",
-        declared.len(),
-        readable.len(),
-        written.len(),
-        inputs.len(),
-        targets.len(),
-        real.len(),
+        "fixtures: git carries {tracked_bytes} bytes of fixture in {} file(s); the rule is 0, and this line is the measurement",
+        tracked.len()
+    );
+    let built = record.iter().filter(|s| s.url.starts_with("built:")).count();
+    println!(
+        "fixtures: the record holds {} sample(s) for {} of {} declared formats; {present} on this machine with the recorded digest, {absent} not fetched, {fetched} fetched now",
+        record.len(),
+        recorded_formats.len(),
+        declared.len()
     );
     println!(
-        "fixtures: {by_bytes} of the {} are named by their bytes, {by_extension} by extension alone; the table cannot name these from bytes: {}",
-        real.len(),
-        if unnamed.is_empty() {
-            "none".to_string()
-        } else {
-            unnamed.join(", ")
+        "fixtures: of the {} recorded, {} have an address to download and {built} are built here from a recipe",
+        record.len(),
+        record.len() - built
+    );
+    if !missing.is_empty() {
+        println!(
+            "fixtures: {} declared format(s) have no recorded sample: {}",
+            missing.len(),
+            missing.join(", ")
+        );
+    }
+    if !disagreed.is_empty() {
+        for line in &disagreed {
+            println!("fixtures: DISAGREES {line}");
         }
-    );
-    println!(
-        "fixtures: {} files under {FIXTURES}/ ({} tracked, {} recorded, {} with a digest that disagrees)",
-        files.len(),
-        files
-            .iter()
-            .filter(|p| tracked.contains(&p.strip_prefix(&root).unwrap_or(p).to_path_buf()))
-            .count(),
-        files
-            .iter()
-            .filter(|p| recorded.contains_key(&p.strip_prefix(&root).unwrap_or(p).to_path_buf()))
-            .count(),
-        files
-            .iter()
-            .filter(|p| {
-                let rel = p.strip_prefix(&root).unwrap_or(p).to_path_buf();
-                match (recorded.get(&rel), std::fs::read(p)) {
-                    (Some(h), Ok(b)) => hex(&sigha_base::hash::sha2::sha256(&b)) != *h,
-                    _ => false,
-                }
-            })
-            .count(),
-    );
-    let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
-    for reason in &gaps {
-        *reasons.entry(reason.1.as_str()).or_insert(0) += 1;
+        println!("fixtures: {} copy/copies do not match the record", disagreed.len());
+        return 1;
     }
-    println!(
-        "fixtures: {} declared formats have no real fixture ({}), ceiling {CEILING}; {} unread extensions are named and not counted",
-        gaps.len(),
-        if reasons.is_empty() {
-            "none".to_string()
-        } else {
-            reasons
-                .iter()
-                .map(|(r, n)| format!("{n} {r}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        },
-        unread.len(),
-    );
-    println!(
-        "fixtures: {} of {} covered formats have a sample no source names: {}",
-        unopened.len(),
-        real.len(),
-        if unopened.is_empty() {
-            "none".to_string()
-        } else {
-            unopened.join(", ")
-        }
-    );
-
-    if failures.is_empty() {
-        println!("fixtures: 0 failures");
-        return 0;
-    }
-    for f in &failures {
-        println!("fixtures: {f}");
-    }
-    println!("fixtures: {} failure(s)", failures.len());
-    // `--check` is the mode a workflow runs; a run without it prints the same
-    // verdict, because there is nothing here to write. The flag exists so the
-    // wiring check can see that this command has one.
-    let _ = check;
-    1
+    println!("fixtures: every copy on this machine matches the record");
+    0
 }

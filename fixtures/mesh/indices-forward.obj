@@ -1,8 +1,0 @@
-# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
-# indices-forward: a negative index that reaches past what has been defined
-o indices-forward
-v 0.000000 0.000000 0.000000
-v 1.000000 0.000000 0.000000
-v 1.000000 1.000000 0.000000
-v 0.000000 1.000000 0.000000
-f -5 -4 -3

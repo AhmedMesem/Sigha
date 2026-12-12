@@ -1,4 +1,0 @@
-# Pinned bytes, not text: no line-ending conversion in or out, so what is on
-# disk is what the generator wrote. A fixture whose bytes can change under the
-# toolchain is not a witness.
-*.obj -text
