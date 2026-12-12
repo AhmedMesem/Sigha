@@ -372,3 +372,26 @@ The queue applies each patch and refuses when the head is not a descendant of th
 main it fetched. A commit that is already on main is never rewritten. It does not
 run the checks: there is no gate, and a lane that says what it ran is the record
 of what ran.
+
+## One test binary at the root, and eight that stay their own
+
+`cargo test` links one binary per file under `tests/`, and the root package had
+seventy-one of them. They are one binary now: `tests/main.rs` holds one `mod` per
+file, so a test that was `foo` in the binary `pdf_type3` is now
+`pdf_type3::foo` in the binary `main`. Cargo.toml carries `autotests = false` and
+one `[[test]]` block for `main`; both are needed and neither is enough on its
+own.
+
+Eight files stay their own binaries because they set environment variables,
+change the working directory, or hold process-global state, and `cargo test` runs
+one binary's tests on threads of one process. They are named in the same
+`[[test]]` blocks, so a file added to `tests/` is not built until someone decides
+which side it belongs on.
+
+The rule for a move like this: every test that existed before exists after, under
+`<old file>::<old name>`, with the same count and the same ignored flag. It was
+checked with two throwaway scripts kept out of the tree — one listing every test
+from `cargo test --no-run --message-format=json`, one comparing the before and
+after lists — because a tool that runs four times and then stays in the repository
+is a cost, not an asset. The measurement on the root package, `cargo clean -p
+sigha` then `cargo test --no-run -p sigha --tests`: 40 s before, 24 s after.
