@@ -407,7 +407,7 @@ const RULE_LANDED: &str = "e587eb2262e3b2a906126570faaeeff21543e2ff";
 /// A shallow clone cannot answer, and an answer nobody can read is not a pass: the
 /// commit is treated as the rule's business and the error is printed with it, so
 /// the failure is a red gate rather than 91 exemptions nobody checked.
-fn predates_rule(root: &Path, sha: &str) -> Result<bool, String> {
+pub(crate) fn predates_rule(root: &Path, sha: &str) -> Result<bool, String> {
     let out = Command::new("git")
         .args(["merge-base", "--is-ancestor", RULE_LANDED, sha])
         .current_dir(root)
@@ -426,7 +426,7 @@ fn predates_rule(root: &Path, sha: &str) -> Result<bool, String> {
     }
 }
 
-fn short(sha: &str) -> &str {
+pub(crate) fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 

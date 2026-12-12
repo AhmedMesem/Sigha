@@ -8,6 +8,7 @@ mod graph;
 mod guard;
 mod git_identity;
 mod hooks;
+mod prepush;
 mod push;
 #[allow(dead_code)]
 mod json;
@@ -147,6 +148,7 @@ fn main() {
         Some("thread-sweep") => std::process::exit(thread_sweep::run(&args[1..])),
         Some("queue") => std::process::exit(queue::run(&args[1..])),
         Some("hooks") => std::process::exit(hooks::run(&args[1..])),
+        Some("prepush") => std::process::exit(prepush::run(&args[1..])),
         Some("push") => std::process::exit(push::run(&args[1..])),
         Some("git-identity") => std::process::exit(git_identity::run(&args[1..])),
         Some("mutate") => std::process::exit(mutate::run(&args[1..])),
@@ -173,6 +175,7 @@ fn main() {
             eprintln!("       cargo xtask shot OUT.png [--demo NAME] [-- args...]");
             eprintln!("       cargo xtask thread-sweep [MODEL.gguf MMPROJ.gguf] [--threads 1,2,4] [--tokens N]");
             eprintln!("       cargo xtask queue --order FILE [--batch N] [--dry-run] [--remote NAME] [--base SHA]");
+            eprintln!("       cargo xtask prepush [--check] [--range A..B] [--remote NAME]");
             eprintln!("       cargo xtask git-identity [--check | --trailers [--range A..B]]");
             eprintln!("       cargo xtask mutate [--list] [--sample N] [--only FILE] [--check [FILE]]");
             eprintln!("       cargo xtask harness-checks");
