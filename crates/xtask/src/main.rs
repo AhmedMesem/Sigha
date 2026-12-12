@@ -1,6 +1,7 @@
 mod build;
 mod casts;
 mod clippy;
+mod claims;
 mod clippy_sites;
 mod gates;
 mod fixtures;
@@ -134,6 +135,7 @@ fn main() {
         Some("casts") => std::process::exit(casts::run(&args[1..])),
         Some("tables") => std::process::exit(tables::run(&args[1..])),
         Some("clippy") => std::process::exit(clippy::run(&args[1..])),
+        Some("claims") => std::process::exit(claims::run(&args[1..])),
         Some("lanes") => std::process::exit(lanes::run(&args[1..])),
         Some("generated") => std::process::exit(generated::run(&args[1..])),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
@@ -195,6 +197,7 @@ fn main() {
             eprintln!("       cargo xtask tables --check");
             eprintln!("       cargo xtask clippy --check");
             eprintln!("       cargo xtask clippy-sites [--by-file] [--exclude PATH]... [--log FILE]");
+            eprintln!("       cargo xtask claims [--check] [--list] [--root DIR] | --self-test");
             eprintln!("       cargo xtask clippy-pin-scan");
             eprintln!("       cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]");
             eprintln!("       cargo xtask matrix [--check] [--root DIR]");
