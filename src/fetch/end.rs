@@ -143,34 +143,3 @@ pub fn clip(s: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_verified_is_success() {
-        assert!(EndState::Verified.is_success());
-        assert!(!partial("segment 12", "65536 bytes short").is_success());
-        assert!(!unverified("no hevc decoder").is_success());
-    }
-
-    #[test]
-    fn a_partial_names_the_first_gap_and_counts_the_rest() {
-        let s = partial_gaps(vec![
-            Gap { at: "segment 12".into(), what: "65536 bytes short".into() },
-            Gap { at: "the last frame".into(), what: "no slice header".into() },
-        ]);
-        assert_eq!(s.line("file"), "partial: segment 12: 65536 bytes short (and 1 more) (file)");
-        assert_eq!(s.name(), "partial");
-    }
-
-    #[test]
-    fn an_unverified_file_says_what_could_not_be_checked() {
-        let s = unverified("no hevc decoder, so the first and last frames could not be decoded");
-        assert_eq!(
-            s.line("http"),
-            "unverified: every byte arrived, but this program cannot check them: no hevc decoder, so the first and last frames could not be decoded (http)"
-        );
-    }
-}

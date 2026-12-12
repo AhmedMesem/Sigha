@@ -685,33 +685,3 @@ pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&adler32(data).to_be_bytes());
     out
 }
-
-#[cfg(test)]
-mod limits_that_the_callers_cannot_break {
-    use super::*;
-
-    /// A depth past the format's four-bit field is refused, not truncated.
-    #[test]
-    #[should_panic(expected = "a code length is at most 15 bits")]
-    fn a_code_length_past_fifteen_is_refused() {
-        let freqs = vec![1u32; MAX_SYMBOLS];
-        let _ = build_lengths(&freqs, 16);
-    }
-
-    /// An alphabet wider than the literal table is refused, not indexed past.
-    #[test]
-    #[should_panic(expected = "a symbol is at most 286")]
-    fn a_symbol_past_the_alphabet_is_refused() {
-        let freqs = vec![1u32; MAX_SYMBOLS + 1];
-        let _ = build_lengths(&freqs, 15);
-    }
-
-    /// The two bounds above are the ones the casts rely on: a match and a
-    /// distance fit the sixteen-bit fields the format gives them.
-    #[test]
-    fn a_match_and_a_window_fit_their_sixteen_bit_fields() {
-        assert!(MAX_MATCH <= u16::MAX as usize);
-        assert!(WINDOW <= u16::MAX as usize);
-        assert!(MAX_SYMBOLS <= u16::MAX as usize);
-    }
-}

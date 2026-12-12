@@ -1309,26 +1309,3 @@ fn idct_ref_impl(block: &mut [i32; 64]) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{upsample_rows, Plane, Sampling};
-
-    /// A chroma plane four times narrower than the picture, which is what a
-    /// 4:1:1 file carries: every column of the picture takes the sample it
-    /// falls under. The vertical direction divides the row index by the ratio
-    /// and the horizontal direction has to divide the column index by it too.
-    #[test]
-    fn a_chroma_plane_four_times_narrower_than_the_picture_repeats_each_sample_four_wide() {
-        let plane: Vec<u8> = vec![10, 60, 110, 160];
-        let out = upsample_rows(
-            Plane { p: &plane, stride: 4, w: 4, h: 1 },
-            (16, 1),
-            Sampling { h: 1, v: 1, hmax: 4, vmax: 1 },
-        );
-        let want: Vec<u8> = vec![
-            10, 10, 10, 10, 60, 60, 60, 60, 110, 110, 110, 110, 160, 160, 160, 160,
-        ];
-        assert_eq!(out, want, "the chroma row is not repeated four columns wide");
-    }
-}

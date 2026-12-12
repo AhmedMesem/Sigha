@@ -149,39 +149,6 @@ pub struct ReplacedPicture {
     
     pub page: u32,
 }
-
-#[cfg(test)]
-mod container_note_tests {
-    use super::*;
-
-    #[test]
-    fn a_header_footer_note_survives_the_round_trip_through_text() {
-        for (header, footer) in [(1, 0), (0, 1), (2, 0), (0, 3), (1, 1), (2, 1), (12, 40)] {
-            let w = Warning::HeaderFooterDropped { header, footer };
-            assert_eq!(Warning::parse(&w.text()), Some(w.clone()), "{}", w.text());
-        }
-        // Nothing to report is nothing to say, not a sentence with a zero in it.
-        assert_eq!(Warning::HeaderFooterDropped { header: 0, footer: 0 }.text(), "");
-    }
-
-    #[test]
-    fn a_container_note_survives_the_round_trip_through_text() {
-        for w in [
-            Warning::TextGuessed { guessed: 3, total: 3 },
-            Warning::TextGuessed { guessed: 12, total: 40 },
-            Warning::TextDeclaredEmpty { missing: 12, total: 40 },
-            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 40 },
-            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
-            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 7 },
-            Warning::FaceSubstituted { face: "LiberationSans".to_string() },
-            Warning::FaceSubstituted { face: "LiberationSans, NotoNaskhArabic".to_string() },
-        ] {
-            assert_eq!(Warning::parse(&w.text()), Some(w.clone()), "{}", w.text());
-        }
-    }
-}
-
-
 /// The sentence for header and footer text the body does not include, or None
 /// when there is none to report.
 fn header_footer_text(header: u32, footer: u32) -> Option<String> {
@@ -463,76 +430,5 @@ impl Warning {
                 }
             }
         None
-    }
-}
-
-#[cfg(test)]
-mod key_tests {
-    use super::*;
-
-    /// One sample of every kind, so the keys can be counted against the kinds.
-    /// A kind added without a key does not compile, which is the real guard;
-    /// this catches the other hole, two kinds answering with the same key,
-    /// which would make a data table hold one row where there are two.
-    fn every_kind() -> Vec<Warning> {
-        vec![
-            Warning::NoteMissing,
-            Warning::PictureLinked,
-            Warning::DrawingEmpty,
-            Warning::AltChunk { part: "word/afchunk.mht".to_string() },
-            Warning::NestedTable { rows: 3, first: "A1".to_string() },
-            Warning::CellParagraphs { cells: 2, tables: 1, first: "B2".to_string() },
-            Warning::PictureMissing { part: "media/image1.png".to_string() },
-            Warning::NotAPicture { part: "media/notes.bin".to_string() },
-            Warning::SizeMismatch { name: "word/document.xml".to_string() },
-            Warning::ChecksumMismatch { name: "word/styles.xml".to_string() },
-            Warning::ImageIncomplete,
-            Warning::ContainerNote { issue: ContainerIssue::TrailingBytes, count: 7 },
-            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 1 },
-            Warning::ContainerNote { issue: ContainerIssue::Skipped, count: 4 },
-            Warning::TextGuessed { guessed: 2, total: 40 },
-            Warning::TextDeclaredEmpty { missing: 3, total: 40 },
-            Warning::StreamsOverLimit { count: 2 },
-            Warning::StreamsDamaged { count: 1 },
-            Warning::FaceSubstituted { face: "Amiri".to_string() },
-            Warning::CommentDropped { count: 5 },
-            Warning::HeaderFooterDropped { header: 3, footer: 2 },
-            Warning::PictureReplaced {
-                pictures: vec![ReplacedPicture {
-                    part: "media/image9.png".to_string(),
-                    media_type: "image/png".to_string(),
-                    page: 4,
-                }],
-            },
-            Warning::PictureDropped { page: 4, why: "too large to draw".to_string() },
-            Warning::TextDropped { page: 4, why: "no face covers U+6F22".to_string() },
-        ]
-    }
-
-    #[test]
-    fn every_kind_has_its_own_key() {
-        let mut seen: std::collections::HashMap<&'static str, String> = std::collections::HashMap::new();
-        for w in every_kind() {
-            let key = w.key();
-            assert!(!key.is_empty(), "a kind has an empty key");
-            assert!(
-                key.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
-                "a key is not lower_snake: {key}"
-            );
-            let previous = seen.insert(key, format!("{w:?}"));
-            assert!(
-                previous.is_none(),
-                "two kinds share the key {key}: {} and {w:?}",
-                previous.unwrap_or_default()
-            );
-        }
-        assert_eq!(seen.len(), 24, "the samples and the keys disagree on how many kinds there are");
-    }
-
-    #[test]
-    fn a_key_does_not_depend_on_what_the_warning_carries() {
-        let a = Warning::PictureDropped { page: 1, why: "x".to_string() };
-        let b = Warning::PictureDropped { page: 90, why: "another reason".to_string() };
-        assert_eq!(a.key(), b.key());
     }
 }

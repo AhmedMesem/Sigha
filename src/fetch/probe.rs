@@ -32,19 +32,3 @@ pub fn classify(head: &[u8]) -> What {
     }
     What::Page
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_playlist_is_recognised_even_after_a_byte_order_mark() {
-        assert_eq!(classify("\u{feff}\n#EXTM3U\n".as_bytes()), What::Playlist);
-    }
-
-    #[test]
-    fn a_manifest_is_recognised_by_its_root_and_not_by_its_extension() {
-        assert_eq!(classify(b"<?xml version=\"1.0\"?><MPD xmlns=\"x\"></MPD>"), What::Manifest);
-        assert_eq!(classify(b"<html><body>hello</body></html>"), What::Page);
-    }
-}

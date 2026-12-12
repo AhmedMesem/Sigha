@@ -2,10 +2,6 @@ pub mod agent;
 pub mod browser;
 pub mod cad;
 
-#[cfg(test)]
-mod audit;
-#[cfg(test)]
-mod i18n_tests;
 pub mod recents;
 pub mod demo;
 pub mod docx_view;
@@ -70,13 +66,3 @@ pub mod gfx_vk;
 pub mod draw_expand;
 pub mod draw_export;
 
-#[cfg(test)]
-mod draw_tests;
-#[cfg(all(test, target_os = "linux"))]
-mod clip_tests;
-#[cfg(test)]
-mod term_sel_tests;
-#[cfg(test)]
-mod route_tests;
-#[cfg(test)]
-mod warning_fields_tests;

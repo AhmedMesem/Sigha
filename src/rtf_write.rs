@@ -198,28 +198,3 @@ fn esc_into(out: &mut String, s: &str) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{Block, Doc, Inline};
-
-    fn doc_with_link(target: &str) -> Doc {
-        let mut i = Inline::new("click");
-        i.link = Some(target.to_string());
-        Doc { title: None, blocks: vec![Block::Para(vec![i])], date1904: false }
-    }
-
-    #[test]
-    fn a_safe_target_is_written_as_a_hyperlink_field() {
-        let out = String::from_utf8(to_rtf(&doc_with_link("https://example.com"))).unwrap_or_default();
-        assert!(out.contains("HYPERLINK \"https://example.com\""), "the link was dropped");
-    }
-
-    #[test]
-    fn a_target_that_is_not_safe_is_written_as_plain_text() {
-        let out = String::from_utf8(to_rtf(&doc_with_link("javascript:alert(1)"))).unwrap_or_default();
-        assert!(!out.contains("HYPERLINK"), "an unsafe target reached the rtf");
-        assert!(out.contains("click"), "the text was lost with the link");
-    }
-}

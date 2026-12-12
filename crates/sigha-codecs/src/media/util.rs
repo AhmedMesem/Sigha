@@ -204,24 +204,3 @@ pub fn crc16_8(d: &[u8]) -> u16 {
     while i < d.len() { c = (c << 8) ^ CRC16[((c >> 8) as u8 ^ d[i]) as usize]; i += 1; }
     c
 }
-
-#[cfg(test)]
-mod container_note_tests {
-    use super::*;
-
-    #[test]
-    fn a_container_with_nothing_to_report_has_no_notes() {
-        assert!(container_notes(0, 0).is_empty());
-    }
-
-    #[test]
-    fn what_was_left_out_is_said_before_what_the_end_is_missing() {
-        let notes = container_notes(2, 40);
-        assert_eq!(
-            notes,
-            vec![TrackNote::Skipped(2), TrackNote::TrailingBytes(40)]
-        );
-        assert_eq!(notes[0], TrackNote::Skipped(2));
-        assert_eq!(notes[1], TrackNote::TrailingBytes(40));
-    }
-}

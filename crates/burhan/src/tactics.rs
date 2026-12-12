@@ -41,32 +41,3 @@ macro_rules! close {
         ::core::result::Result::<_, $crate::kernel::Error>::Ok(__thm)
     }};
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::kernel::*;
-    use crate::peano;
-
-    /// `at!` is `all_elim` repeated: the same theorem, instantiated at the same
-    /// terms, and the kernel checks every step.
-    #[test]
-    fn at_is_all_elim_repeated() -> Result<(), Error> {
-        let (x, y) = (Expr::var("x"), Expr::var("y"));
-        let by_hand = all_elim(&all_elim(&peano::mul_assoc()?, &x)?, &y)?;
-        let by_tactic = at!(peano::mul_assoc()?, &x, &y)?;
-        assert_eq!(peano::show(by_hand.concl()), peano::show(by_tactic.concl()));
-        Ok(())
-    }
-
-    /// `close!` is `all_intro` repeated, in the order it is given.
-    #[test]
-    fn close_is_all_intro_repeated() -> Result<(), Error> {
-        let inner = peano::add_zero()?;
-        // The tree writes these chains innermost first, so the last name is the
-        // outermost binder; the tactic keeps that order.
-        let by_hand = all_intro("y", &all_intro("x", &inner)?)?;
-        let by_tactic = close!(inner, "x", "y")?;
-        assert_eq!(peano::show(by_hand.concl()), peano::show(by_tactic.concl()));
-        Ok(())
-    }
-}

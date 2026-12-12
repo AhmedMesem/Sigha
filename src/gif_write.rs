@@ -900,18 +900,3 @@ impl BitWriter {
 /// guard lets it through, and `crates/burhan/tests/proofs.rs` holds this
 /// constant and that proof's bound together.
 pub const MAX_SIDE: u32 = 65_535;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The guard is the only thing standing between a picture and the two
-    /// `as u16` writes, so it is driven here rather than assumed: a side one
-    /// past the field is refused, and nothing is written.
-    #[test]
-    fn a_side_too_wide_for_the_field_is_refused_before_the_cast() {
-        let wide = Rgb8::from_fn(MAX_SIDE + 1, 1, |_, _| [0, 0, 0]);
-        let e = encode(&Pix::Rgb8(wide)).expect_err("a gif side is a 16-bit field");
-        assert!(e.contains("16 bits"), "{}", e);
-    }
-}

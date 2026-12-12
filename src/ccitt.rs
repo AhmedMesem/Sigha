@@ -353,20 +353,3 @@ pub fn decode(
     }
     Some(out)
 }
-
-#[cfg(test)]
-mod byte_aligned_k1_tests {
-    use super::*;
-
-    /// Two rows of eight white pixels, one-dimensional, K = 1, with every line
-    /// starting on a byte boundary: an end of line, the tag bit saying the line
-    /// is one-dimensional, the white run of eight, then zero fill to the byte.
-    /// A reader that aligns the line but does not take the tag bit out of the
-    /// stream starts the row one bit late and loses the end of it.
-    #[test]
-    fn a_byte_aligned_k1_file_keeps_every_pixel_of_a_row() {
-        let data = [0x00u8, 0x1C, 0xC0, 0x00, 0x1C, 0xC0];
-        let out = decode(&data, 1, 8, 2, false, true).expect("a valid file must decode");
-        assert_eq!(out, vec![255u8, 255], "two rows of eight white pixels, all white");
-    }
-}

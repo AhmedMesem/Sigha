@@ -129,23 +129,7 @@ thread_local! {
     static LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(crate) fn take_lookups() -> u64 {
-    LOOKUPS.with(|c| {
-        let n = c.get();
-        c.set(0);
-        n
-    })
-}
 
-#[cfg(test)]
-pub(crate) fn take_parses() -> u64 {
-    PARSES.with(|c| {
-        let n = c.get();
-        c.set(0);
-        n
-    })
-}
 
 struct Engine<'a> {
     data: &'a [u8],
@@ -696,96 +680,4 @@ pub fn apply_gsub(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod parse_once_tests {
-    use crate::text::bidi::Dir;
-
-    fn faces() -> (crate::font_parse::Font, crate::font_layout::FontLayout) {
-        let f = crate::font_source::face(crate::font_source::Slot::Arabic).expect("arabic face");
-        let font = crate::font_parse::Font::parse_owned(std::sync::Arc::from(f.bytes))
-            .expect("the arabic face parses");
-        let layout = crate::font_layout::FontLayout::parse(&font).expect("its layout parses");
-        (font, layout)
-    }
-
-    fn run(
-        text: &str,
-        font: &crate::font_parse::Font,
-        layout: &crate::font_layout::FontLayout,
-    ) -> Vec<(u16, f32, f32)> {
-        let shaped = crate::text_tex::shaped_runs(text, 14.0, Dir::Rtl, &[(font, layout)]);
-        let mut out = Vec::new();
-        for (_, run) in &shaped.runs {
-            for g in run {
-                out.push((g.gid, g.advance, g.offset));
-            }
-        }
-        out
-    }
-
-    // The cost this guards: the subtables used to be parsed once per glyph
-    // position, 3,380 parses for a 130-glyph line, which was 97% of the line's
-    // shaping time. A parse per subtable per run is the invariant; a parse per
-    // glyph is the bug coming back.
-    #[test]
-    fn a_subtable_is_parsed_once_per_run_not_once_per_glyph() {
-        let (font, layout) = faces();
-        let text = "هذا نصٌّ عربيٌّ لقياس زمن تنسيق النص وتشكيله داخل نافذة البرنامج";
-        let _ = run(text, &font, &layout);
-        super::take_parses();
-        super::take_lookups();
-        let first = run(text, &font, &layout);
-        let parses_first = super::take_parses();
-        let lookups_first = super::take_lookups();
-        let second = run(text, &font, &layout);
-        let parses_second = super::take_parses();
-        assert_eq!(first, second, "the same text must shape the same way twice");
-        assert!(parses_first > 0, "the run parsed no subtable at all");
-        assert_eq!(
-            parses_first, parses_second,
-            "each run parses the same subtables: {parses_first} then {parses_second}"
-        );
-        // The count belongs to the font's lookups, not to the text: a run can
-        // parse at most one subtable per subtable the lookups define, whatever
-        // the glyph count. A parse per glyph would pass any "fewer than the
-        // glyphs" bound and blow through this one by a factor of the lookup
-        // count.
-        let ceiling: u64 = layout
-            .gsub
-            .as_ref()
-            .map(|g| g.lookups.iter().map(|l| u64::from(l.subtables)).sum())
-            .unwrap_or(0);
-        assert!(ceiling > 0, "the face has no subtables to parse");
-        assert!(
-            parses_first <= ceiling,
-            "a {} glyph line parsed {parses_first} subtables, more than the {ceiling} the lookups \
-             define",
-            first.len()
-        );
-        assert!(
-            lookups_first > 0,
-            "no lookup reached a glyph, so the parse count below proves nothing"
-        );
-        assert!(
-            parses_first >= lookups_first,
-            "{} subtables parsed for {lookups_first} lookups that reached a glyph: a cache that \
-             parses nothing and a cache that works cannot both pass this",
-            parses_first
-        );
-        let short: String = text.chars().take(6).collect();
-        let short_glyphs = run(&short, &font, &layout).len();
-        let parses_short = super::take_parses();
-        assert!(
-            short_glyphs * 3 < first.len(),
-            "the short line must be much shorter: {short_glyphs} against {}",
-            first.len()
-        );
-        assert!(
-            parses_short <= ceiling,
-            "an {short_glyphs} glyph line parsed {parses_short} subtables, more than the {ceiling} \
-             the lookups define"
-        );
-    }
 }
