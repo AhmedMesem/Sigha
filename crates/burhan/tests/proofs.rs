@@ -511,3 +511,65 @@ fn a_dividend_that_changed_by_an_equation_keeps_its_division() {
     );
     println!("{}", transported.measure_line());
 }
+
+/// The order on the integers survives adding the same integer to both sides: the
+/// witness is the one the premise carried, and the two sums are the same sum of
+/// five summands on each side.
+#[test]
+fn the_integer_order_survives_addition() {
+    use burhan::kernel::*;
+    let (a, b, c, d) = (Expr::var("a"), Expr::var("b"), Expr::var("c"), Expr::var("d"));
+    let (e, f) = (Expr::var("e"), Expr::var("f"));
+    let k = Expr::var("k");
+    let t = burhan::zorder::z_le_add(&a, &b, &c, &d, &e, &f, &k).expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "the premise is discharged into the arrow");
+    let mut current = t.concl().clone();
+    loop {
+        match current {
+            Prop::All(_, next) => current = (*next).clone(),
+            Prop::Imp(_, next) => current = (*next).clone(),
+            other => {
+                assert_eq!(
+                    other,
+                    burhan::zorder::zle(
+                        &(a.clone() + e.clone()),
+                        &(b.clone() + f.clone()),
+                        &(c.clone() + e.clone()),
+                        &(d.clone() + f.clone()),
+                        &k
+                    ),
+                    "the claim is: the order survives adding (e, f) to both sides"
+                );
+                break;
+            }
+        }
+    }
+    println!("{}", t.measure_line());
+}
+
+/// The order on the integers is total: one of the two directions holds, with the
+/// witness the naturals hand over, and nothing is decided.
+#[test]
+fn the_integer_order_is_total() {
+    use burhan::kernel::*;
+    let t = burhan::zorder::z_le_total().expect("the kernel accepts every step");
+    assert!(t.hyps().is_empty(), "nothing is assumed");
+    let (a, b, c, d) = (Expr::var("a"), Expr::var("b"), Expr::var("c"), Expr::var("d"));
+    let left = Prop::Exists("k".to_string(), Box::new(burhan::zorder::zle(&a, &b, &c, &d, &Expr::var("k"))));
+    let right = Prop::Exists("k".to_string(), Box::new(burhan::zorder::zle(&c, &d, &a, &b, &Expr::var("k"))));
+    let mut current = t.concl().clone();
+    loop {
+        match current {
+            Prop::All(_, next) => current = (*next).clone(),
+            other => {
+                assert_eq!(
+                    other,
+                    Prop::Or(Box::new(left), Box::new(right)),
+                    "the claim is: one of the two orders holds, with its witness"
+                );
+                break;
+            }
+        }
+    }
+    println!("{}", t.measure_line());
+}

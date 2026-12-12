@@ -918,6 +918,24 @@ fn expand(term: &Expr) -> Result<(Vec<Vec<Expr>>, Thm), Error> {
     }
 }
 
+/// `left = right` when both sides have the same polynomial normal form.
+///
+/// The order on the integers is written as `<=` between two sums, so a proof
+/// about it has to move summands around; this is the lemma that does it, and it
+/// is the same normal form the prover closes a goal with, not a second one.
+pub(crate) fn sum_equal(left: &Expr, right: &Expr) -> Result<Thm, Error> {
+    let (left_list, left_proof) = normalise(left)?;
+    let (right_list, right_proof) = normalise(right)?;
+    let left_term = nest(&left_list).ok_or(Error::Shape("sum_equal: an empty sum"))?;
+    let right_term = nest(&right_list).ok_or(Error::Shape("sum_equal: an empty sum"))?;
+    if key(&left_term) != key(&right_term) {
+        return Err(Error::Mismatch(
+            "sum_equal: the two sides have different normal forms",
+        ));
+    }
+    kernel::trans(&left_proof, &kernel::sym(&right_proof)?)
+}
+
 /// The polynomial normal form of a term: its monomials in order, and the proof
 /// that the term equals their sum.
 fn normalise(term: &Expr) -> Result<(Vec<Expr>, Thm), Error> {

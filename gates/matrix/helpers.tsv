@@ -12,6 +12,7 @@
 # function changed is a failure that names the function and the cells that lean on
 # it; a function with no row is a failure too, because a function nobody
 # fingerprinted can change and nothing is asked about it.
+derived	zorder.rs	572a99eec9d569f8
 mask_is_the_fields_top	bits.rs	d06eb3daf007e164
 shift_entry_is_a_bit	bits.rs	12d79866aa164302
 two_positions_are_two_bits	bits.rs	ba8fa6ba74f9716b
@@ -98,6 +99,9 @@ trans	kernel.rs	fc9b4f8f319020cd
 var	kernel.rs	faa85a39bc05f31c
 z_elim	kernel.rs	8edeb9d8f6c314ae
 z_intro	kernel.rs	e364a94c62f7036a
+z_le_antisym	zorder.rs	ed4a55ddb68ecbb5
+z_le_refl	zorder.rs	3dfb76d23b139c3f
+z_le_trans	zorder.rs	9487f9c2abdf1434
 zero_add_ax	kernel.rs	de6c6c489698f94b
 zero_mul_ax	kernel.rs	61493a2a8226d5b8
 auto_certify	machine.rs	4cdc5c229f745006
@@ -202,3 +206,4 @@ le_of_not_succ_le	total.rs	9241d1f0d7dfe6d5
 zero_or_succ_all	total.rs	bfbc76dd52dd99a5
 derived	z.rs	3414e567a6eb4594
 z_add_congr	z.rs	42ee58eaa10d8e34
+zle	zorder.rs	650c4daf3f8c040a

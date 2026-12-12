@@ -3,7 +3,8 @@
 # name<TAB>reason<TAB>file
 #
 # reasons:
-#   rule        a trusted rule, or the function behind one. Pinned by tests/trusted_lists.rs;
+#   rule        a trusted rule, or the function behind one. Pinned by the `trusted_lists`
+#               tests at the bottom of `src/kernel.rs`;
 #               a rule is not a property of an operation, so it is not a cell.
 #   structural  a rule about the shape of a proof (assume, refl, sym, trans, induction, the
 #               quantifier rules, the definition of negation), not about an operation.
@@ -89,6 +90,9 @@ trans	structural	kernel.rs
 z_add_congr	applied	z.rs
 z_elim	rule	kernel.rs
 z_intro	rule	kernel.rs
+z_le_refl	pending	zorder.rs
+z_le_antisym	pending	zorder.rs
+z_le_trans	pending	zorder.rs
 zero_add_ax	rule	kernel.rs
 zero_mul_ax	rule	kernel.rs
 # pending: forall k. k = 0 or exists j. k = S(j). It is a fact about Nat, not about any row or column of this matrix: no operation appears in it
