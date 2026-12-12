@@ -167,7 +167,7 @@ fn main() {
         _ => {
             eprintln!("usage: cargo xtask build [--release] [--cpu v2|v3] [-- CARGO ARGS]");
             eprintln!("       cargo xtask ra-diagnostics <workspace root> <captured file>");
-            eprintln!("       cargo xtask ra-baseline [--check]");
+            eprintln!("       cargo xtask ra-baseline");
             eprintln!("       cargo xtask ra-real [--fail|--fail-on-errors]");
             eprintln!("       cargo xtask regen-shaders [--translator PATH]");
             eprintln!("       cargo xtask shot OUT.png [--demo NAME] [-- args...]");

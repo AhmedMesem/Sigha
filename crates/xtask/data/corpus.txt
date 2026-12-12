@@ -2,12 +2,9 @@
 # Inputs are relative to the repo root; targets are extensions. A row belongs
 # here when it exits 0 on a clean tree, writes bytes, and is deterministic:
 # a row whose output is not stable cannot pin anything.
-fixtures/docx/header-and-footer.docx	pdf
-fixtures/docx/header-and-footer.docx	md
-fixtures/docx/footer-only.docx	odt
-fixtures/pdf/english-prose-cid-font-page1.pdf	png
-fixtures/pdf/arabic-prose-cid-font-page1.pdf	png
-fixtures/pdf-tables/grid-12x8-one-date.pdf	txt
-fixtures/audio/chirp_mp3.avi	wav
-fixtures/audio/chirp.wav	flac
+#
+# Eight rows left on 12 December with the 219 files the tree did not write: a
+# docx, two PDFs, two PDF-table and two audio fixtures, and one duplicate docx
+# row. Their inputs were those files. A row comes back the day an input the tree
+# writes itself can stand in for one of them.
 fixtures/mesh/ngon-convex.obj	stl

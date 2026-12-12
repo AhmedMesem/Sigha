@@ -184,7 +184,12 @@ const LAW_RATCHET: &[(&str, usize)] = &[
     // and a site nobody has classified is what this counts. The pin follows the
     // site count, and nothing else moves it up.
     ("limits-classes:sites with no class", 495),
-    ("readers:with no recorded foreign fixture", 50),
+    // 50 -> 57 on 12 December: the deliberate removal of the 219 foreign
+    // fixtures took the foreign sample from seven readers that had one -
+    // aac_dec (ts_aac.ts), flac (mp2.reference.flac), mp2 (ts_mp2.ts), mp3
+    // (chirp_tagged.mp3), opus (chirp_opus.opus), vorbis (chirp_vorbis.ogg)
+    // and sigha-squashfs/lib (v4-gzip-128k.sqfs) - and nothing replaced them.
+    ("readers:with no recorded foreign fixture", 57),
     ("limits-shared:consts written twice", 1),
     // Two rows name a guard the walk cannot see: the `pdf.rs` object map's
     // limit, which is compared inside `ObjectMap::write`, and the `webp` add,

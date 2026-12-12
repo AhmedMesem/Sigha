@@ -1,7 +1,6 @@
 # A fixture pinned by sha256 is read back as bytes, so git must not rewrite it in
 # transit: this DXF is ASCII, and git am strips the CR from CRLF lines and the
 # trailing space from value lines unless it is told the file is binary.
-fixtures/draw/floorplan.dxf binary
 # Every fixture is compared at the last bit, so git must not rewrite any of them
 # in transit. This is the whole directory, not a list of names: the four audio
 # files that used to be named here read as full coverage, and `ogg.ogg` sat
@@ -10,5 +9,3 @@ fixtures/draw/floorplan.dxf binary
 fixtures/** binary
 # The fallback witness's input: a High-profile MP4 this build refuses, copied
 # byte for byte by the tool stand-in in tests/fallback_output_reopens.rs.
-fixtures/h264/refused_high.mp4 binary
-fixtures/h264/p8x8_partition_neighbour.264 binary
