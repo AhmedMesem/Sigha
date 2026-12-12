@@ -215,18 +215,16 @@ crates/lawha/src/x11.rs::query_extension | req.extend_from_slice(&(name.len() as
 crates/lawha/src/x11.rs::read_xft_scale | Ok(dpi_from_resources(&text).map(|dpi| (dpi / 96.0) as f32))	legacy: not examined
 crates/lawha/src/x11.rs::xi_select_touch_request | let len = (req.len() / 4) as u16;	legacy: not examined
 crates/lawha/src/x11.rs::xi_select_touch_request | req.extend_from_slice(&(mask.len() as u16 / 4).to_le_bytes());	legacy: not examined
-crates/sigha-base/src/audio.rs::new | Ok(StreamAudio { format, layout, sample_rate, source_bits: format.bits() as u8, total_frames: None })	legacy: not examined
-crates/sigha-base/src/audio.rs::samples_left_i32 | if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	legacy: not examined
-crates/sigha-base/src/audio.rs::samples_left_i32 | v.iter().map(|&s| ((s as i64) << sh) as i32).collect()	legacy: not examined
-crates/sigha-base/src/audio.rs::with_mask | if mask.count_ones() as u16 != channels {	legacy: not examined
-crates/sigha-base/src/base64.rs::decode | if padding as u32 > owed.unwrap_or(0) / 2 {	not-a-cast-risk: constant or widening
-crates/sigha-base/src/base64.rs::decode | out.push((acc >> bits) as u8);	legacy: not examined
+crates/sigha-audio/src/lib.rs::new | Ok(StreamAudio { format, layout, sample_rate, source_bits: format.bits() as u8, total_frames: None })	legacy: not examined
+crates/sigha-audio/src/lib.rs::samples_left_i32 | if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	legacy: not examined
+crates/sigha-audio/src/lib.rs::samples_left_i32 | v.iter().map(|&s| ((s as i64) << sh) as i32).collect()	legacy: not examined
+crates/sigha-audio/src/lib.rs::with_mask | if mask.count_ones() as u16 != channels {	legacy: not examined
 crates/sigha-base/src/bits.rs::peek_bits | Ok(self.peek_wide(n)? as u32)	legacy: not examined
 crates/sigha-base/src/bits.rs::read_se | Ok(v as i32)	legacy: not examined
 crates/sigha-base/src/bits.rs::read_ue | Ok(tail) => Ok(((1u64 << zeros) - 1 + u64::from(tail)) as u32),	legacy: not examined
-crates/sigha-base/src/json.rs::usize | Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),	legacy: not examined
-crates/sigha-base/src/model.rs::shown_number | let magnitude = v.abs().log10().floor() as i32;	legacy: not examined
 crates/sigha-base/src/scale.rs::whole | self.px(points).round() as i32	legacy: not examined
+crates/sigha-base64/src/lib.rs::decode | if padding as u32 > owed.unwrap_or(0) / 2 {	not-a-cast-risk: constant or widening
+crates/sigha-base64/src/lib.rs::decode | out.push((acc >> bits) as u8);	legacy: not examined
 crates/sigha-codecs/src/enc/h264/bits.rs::avcc | out.extend_from_slice(&(n.len() as u32).to_be_bytes());	legacy: not examined
 crates/sigha-codecs/src/enc/h264/bits.rs::se | self.ue(v as u32);	legacy: not examined
 crates/sigha-codecs/src/enc/h264/cavlc_enc.rs::write_coeff_token | let want = (total_coeff as u32, trailing_ones as u32);	legacy: not examined
@@ -840,6 +838,8 @@ crates/sigha-fuzz/src/mutate.rs::input | _ => rng.next() as u32,	legacy: not exa
 crates/sigha-fuzz/src/mutate.rs::input | b[p] = b[p].wrapping_add(1 + rng.below(4) as u8);	legacy: not examined
 crates/sigha-fuzz/src/target.rs::inflate_seeds | (lcg >> 33) as u8	legacy: not examined
 crates/sigha-ipc/src/json.rs::write_number | out.push_str(&(n as i64).to_string());	not-a-cast-risk: constant or widening
+crates/sigha-json/src/lib.rs::usize | Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),	legacy: not examined
+crates/sigha-model/src/lib.rs::shown_number | let magnitude = v.abs().log10().floor() as i32;	legacy: not examined
 crates/sigha-net/src/crypto/bignum.rs::add | put(&mut out, i, s as u64);	legacy: not examined
 crates/sigha-net/src/crypto/bignum.rs::mont_mul | put(&mut t, j, sum as u64); x2	legacy: not examined
 crates/sigha-net/src/crypto/bignum.rs::mont_mul | put(&mut t, n, sum as u64); x2	legacy: not examined
