@@ -1,0 +1,152 @@
+# The fingerprint of every function a proof is built out of that no cell names.
+#
+# A cell names a theorem and carries that theorem's fingerprint in the declaration.
+# Everything else in `crates/burhan/src` is a helper: a step, a rewrite, a bridge,
+# and it is where most of the edges in a proof actually are. This file is the same
+# fingerprint for those, so a change to one is a change something can see.
+#
+# kind: name<TAB>file<TAB>fingerprint, in the order `cargo xtask matrix
+#   --print-digests --all` prints them.
+# 
+# Written by that command, checked by `cargo xtask matrix --check`. A row whose
+# function changed is a failure that names the function and the cells that lean on
+# it; a function with no row is a failure too, because a function nobody
+# fingerprinted can change and nothing is asked about it.
+
+mask_is_the_fields_top	bits.rs	d06eb3daf007e164
+shift_entry_is_a_bit	bits.rs	12d79866aa164302
+two_positions_are_two_bits	bits.rs	ba8fa6ba74f9716b
+top	bounds.rs	282058177b68a46e
+sum_fits_from	bounds.rs	497afb1fbdf04a7e
+mul_fits_from	bounds.rs	942b5351f5504f7e
+shift_fits_from	bounds.rs	3268236ae2c98897
+sum_fits	bounds.rs	53cd71dceb680b97
+mul_fits	bounds.rs	3c1a8f22f80ef2e7
+shift_fits	bounds.rs	de6488284ab40856
+cast_fits	bounds.rs	546beb8831383add
+report	bridge.rs	8381b59e1be19637
+rule_table	chain.rs	6d190a8cc7841cf1
+check_file	chain.rs	eba194d9a4219183
+check_text	chain.rs	eefb69aa0a54714b
+claim_term	chain.rs	93616a620228c682
+parse	defs.rs	087d47d255293761
+read	defs.rs	4fa011fad265c284
+get	defs.rs	e1839f3e1faa65df
+names	defs.rs	c5c63fbfa4e7afe0
+expand	defs.rs	cfc9474552e468cb
+expand_prop	defs.rs	8a1870e4d6633a0a
+term	defs.rs	0e776a3a3b503161
+equation	defs.rs	f58090690fc90e2e
+le_add_right	divmod.rs	a91e88e4d3518121
+remainder_le_one	divmod.rs	6e3225b048813007
+ceil_costs_one	divmod.rs	215f9c03671c8e21
+luma_fits_budget	divmod.rs	9512652c7f4e85bb
+picture_fits_budget	divmod.rs	4f9e69b8f7ed7df7
+derived	divmod.rs	74033e8b69ee1ed0
+var	kernel.rs	faa85a39bc05f31c
+lit	kernel.rs	6d75299c706722ff
+hyps	kernel.rs	b8a44290f4794057
+concl	kernel.rs	1247ef5402a106ad
+assume	kernel.rs	d586ddfda27ed150
+refl	kernel.rs	a3038ca531b62f87
+sym	kernel.rs	48354207cc85876a
+trans	kernel.rs	fc9b4f8f319020cd
+le_intro	kernel.rs	4e62dc4df2e0b91c
+le_elim	kernel.rs	5e7c21257812df23
+divmod_intro	kernel.rs	5e8becf236913e72
+ceil_intro	kernel.rs	e9692ea0b022db84
+ceil_up	kernel.rs	45d5a537a1cc9b91
+ceil_down	kernel.rs	1c58c5b6b488412b
+divmod_eq	kernel.rs	5e622835df47d02c
+divmod_lt	kernel.rs	4e07b85afc7d04f7
+z_intro	kernel.rs	e364a94c62f7036a
+z_elim	kernel.rs	8edeb9d8f6c314ae
+imp_intro	kernel.rs	57054de29ac635c1
+imp_elim	kernel.rs	1da2c85bca4b0cf9
+or_intro_left	kernel.rs	01cb00a88353bea8
+or_intro_right	kernel.rs	581b6b19d44e2a79
+or_elim	kernel.rs	f55c47b785fff0ed
+and_intro	kernel.rs	bbe08e47fc0c2ff2
+and_elim_left	kernel.rs	400d031f2403a155
+and_elim_right	kernel.rs	cd9b6b4f15a87573
+false_elim	kernel.rs	4d8c231d254fd86d
+succ_ne_zero	kernel.rs	ddec7147d9e3ec8b
+exists_intro	kernel.rs	c4ef4c3f4633958b
+exists_elim	kernel.rs	2cd3bb2d335322fa
+lit_ne	kernel.rs	d1ed58fcd98f152a
+pow_zero	kernel.rs	206f0d853f05e021
+pow_succ	kernel.rs	5b7cdb508734330d
+pow_zero_inv	kernel.rs	d031e8a36e9543e1
+pow_succ_inv	kernel.rs	ea1532e73d6a3c33
+eval_lit	kernel.rs	4d6184a912fa4381
+zero_mul_ax	kernel.rs	61493a2a8226d5b8
+succ_mul_ax	kernel.rs	7c43cc8c3add1d97
+succ_congr	kernel.rs	c4c0de5b24d60eb8
+succ_inj	kernel.rs	d386c877297bfd2c
+succ_lit	kernel.rs	9e2ace5292d8ed4e
+zero_add_ax	kernel.rs	de6c6c489698f94b
+succ_add_ax	kernel.rs	4420384088e7087e
+mentions	kernel.rs	a71ce7f701aa3291
+subst	kernel.rs	f8fa6b0895e4e75d
+all_elim	kernel.rs	a5572d70e4aea47f
+all_intro	kernel.rs	5d4df530f0b3c5f6
+induction	kernel.rs	66a279ee478e643c
+double_plus_one	machine.rs	67af516226de17c7
+rgba_bytes	machine.rs	08cf6b9a0f9a673a
+render_rgb_bytes	machine.rs	1f660e24b5475843
+eval_math	machine.rs	fecdb7efcab269ed
+eval_u64	machine.rs	5e826543ab17b856
+certify_no_overflow	machine.rs	b7b375bf71e48e63
+prove_double_plus_one	machine.rs	7c894c0c2a727174
+prove_raster_bytes	machine.rs	3fa113b0ffbf845d
+prove_rgba_bytes	machine.rs	b47a93f9e12a91bf
+prove_render_rgb_bytes	machine.rs	61acbb20d6f348f4
+field_value	machine.rs	db390450ca601d76
+gif_side_field	machine.rs	551500ec9fea003d
+mp4_side_field	machine.rs	d017262a5410275e
+prove_field_is_exact	machine.rs	3310e23700d839e9
+prove_field_is_exact_at	machine.rs	c40120e08c4ac088
+prove_field_is_exact_from	machine.rs	a667d3e1c003a350
+prove_len_is_exact	machine.rs	ff420fe64bd6c924
+prove_field_is_exact_under_guard	machine.rs	40f6ee9971cfe963
+prove_gif_side_is_exact	machine.rs	cd2e9205330cca9f
+prove_gif_side_is_exact_at	machine.rs	61a8802e56f34868
+prove_u32_field_is_exact	machine.rs	7dfd8e8180c95482
+prove_u16_field_is_exact	machine.rs	7588291a55c676a0
+not	neg.rs	9f446016deafd6b1
+not_intro	neg.rs	2192e30923d5e542
+not_elim	neg.rs	a461e0e306241eb0
+lit_le	order.rs	9ac09fe2c881373f
+le_of_eq	order.rs	643dcb72d2c7ab43
+derived	order.rs	b60d667113ccd408
+add_comm_at	peano.rs	cf6465519077e3b0
+add_assoc_at	peano.rs	ea8c12430dee1498
+add4_at	peano.rs	40eda4ced901ec69
+add_succ_at	peano.rs	0cd2b2b5b74fbb94
+mul_comm_at	peano.rs	82cdc4e47f05bc18
+distrib_at	peano.rs	7dbc0a4645dcc13c
+mul_zero_at	peano.rs	fde12a812b4fe2e7
+mul_succ_at	peano.rs	f77ad0704d8c7a8d
+add_zero_at	peano.rs	7313fefc0147cacf
+add_succ	peano.rs	ab62574c5e51f931
+mul_succ	peano.rs	1567eded8d705561
+mul_assoc_at	peano.rs	eb089f9fc77d2f2e
+add_cancel_at	peano.rs	6cd5f8cf68f2c4dc
+derived	peano.rs	b3dabcc3409edc9d
+show	peano.rs	fdd932373a545499
+show_term	peano.rs	e053c9f709039bab
+free_vars	peano.rs	63445ada8c861d2d
+report	peano.rs	13fd6ded6c873553
+zero_sum_all	peano.rs	9cd212c331c9506a
+zero_sum_at	peano.rs	ac2ff4bbb4384af4
+no_self_successor	peano.rs	abed7c20ad23ffc5
+pow_at	pow.rs	3496235d93700008
+derived	pow.rs	072b70036615b863
+pow_add_all	pow.rs	e4f7fd2948aadcc9
+pow_add_at	pow.rs	6707cfc77581cfde
+ceil_by_eight_exists	tiff.rs	76d83c730e6e25c8
+zero_or_succ_all	total.rs	bfbc76dd52dd99a5
+le_of_not_succ_le	total.rs	9241d1f0d7dfe6d5
+derived	total.rs	0319e46702362606
+z_add_congr	z.rs	42ee58eaa10d8e34
+derived	z.rs	3414e567a6eb4594
