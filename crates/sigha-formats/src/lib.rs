@@ -33,6 +33,7 @@ pub mod pptx;
 pub mod rtf;
 pub mod symbol_fonts;
 pub mod sniff;
+mod tables;
 pub mod threemf;
 pub mod xlsx;
 pub mod warn;

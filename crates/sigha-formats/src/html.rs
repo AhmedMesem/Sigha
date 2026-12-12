@@ -482,7 +482,7 @@ fn named(name: &str) -> Option<char> {
     })
 }
 
-use sigha_base::model::{text_of, Block, Doc, Inline, TableBuf};
+use sigha_base::model::{text_of, Block, Doc, Inline};
 
 enum Ev<'a> {
     Start(&'a El),
@@ -525,10 +525,12 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
     let mut list_stack: Vec<(bool, u64)> = Vec::new();
     let mut heading: Option<u8> = None;
 
-    let mut tbl: Option<TableBuf> = None;
+    let mut tbl: Option<crate::tables::Grid> = None;
+    let mut tbl_header: Option<Vec<sigha_base::model::Cell>> = None;
     let mut tbl_rtl = false;
-    let mut row: Vec<String> = Vec::new();
     let mut cell: Option<String> = None;
+    let mut cell_span = 1u32;
+    let mut cell_down = 1u32;
     let mut row_is_header = false;
 
     fn flush_para(doc: &mut Doc, cur: &mut Vec<Inline>, quote_depth: i32) {
@@ -602,25 +604,28 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                     }
                     "a" => link = None,
                     "table" => {
-                        if let Some((h, r)) = tbl.take() {
-                            doc.push(Block::table_in(h, r, tbl_rtl));
+                        if let Some(grid) = tbl.take() {
+                            doc.push(Block::table_of(tbl_header.take(), grid.finish(), tbl_rtl));
                             tbl_rtl = false;
                         }
                     }
                     "tr" => {
-                        if row_is_header {
-                            if let Some(t) = tbl.as_mut() {
-                                t.0 = Some(row.clone());
+                        if let Some(grid) = tbl.as_mut() {
+                            grid.end();
+                            // The first row of headings is the table's heading;
+                            // a later one is a row like any other, because
+                            // dropping it would lose its cells.
+                            if row_is_header && tbl_header.is_none() {
+                                tbl_header = grid.last_row();
                             }
-                        } else if !row.is_empty()
-                            && let Some(t) = tbl.as_mut() {
-                                t.1.push(row.clone());
-                            }
-                        row.clear();
+                        }
+                        row_is_header = false;
                     }
                     "td" | "th" => {
-                        if let Some(c) = cell.take() {
-                            row.push(sigha_text::script::tidy_spaces(&c));
+                        if let Some(c) = cell.take()
+                            && let Some(grid) = tbl.as_mut()
+                        {
+                            grid.cell(sigha_text::script::tidy_spaces(&c), cell_span, cell_down);
                         }
                     }
                     _ => {}
@@ -739,17 +744,26 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
                             t.contains("direction:rtl")
                         })
                         .unwrap_or(false);
-                tbl = Some((None, Vec::new()));
+                tbl = Some(crate::tables::Grid::new());
+                tbl_header = None;
             }
             "tr" => {
-                row.clear();
+                if let Some(grid) = tbl.as_mut() {
+                    grid.begin();
+                }
                 row_is_header = false;
             }
             "th" => {
                 row_is_header = true;
                 cell = Some(String::new());
+                cell_span = crate::tables::span_of(attr_of(attrs, "colspan"));
+                cell_down = crate::tables::span_of(attr_of(attrs, "rowspan"));
             }
-            "td" => cell = Some(String::new()),
+            "td" => {
+                cell = Some(String::new());
+                cell_span = crate::tables::span_of(attr_of(attrs, "colspan"));
+                cell_down = crate::tables::span_of(attr_of(attrs, "rowspan"));
+            }
             _ => {}
         }
     }
