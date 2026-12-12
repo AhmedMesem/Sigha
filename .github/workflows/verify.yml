@@ -280,7 +280,6 @@ jobs:
             echo "mutate --check: not run here - it runs nightly on main (.github/workflows/mutate.yml) and on a pull request that carries the \`mutate\` label"
           fi
           cargo xtask fuzz
-          cargo xtask sweeps
           cargo xtask harness-checks
           cargo xtask warnings
           # memory-graph --check compares the diagram in MEMORY.md against the
@@ -382,7 +381,7 @@ jobs:
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the doctests nextest does not run (cargo test --doc). The workspace suite is not here: it runs in the suite job, five shards, and this job does not run it a second time."
-            echo "- ran: the checks the gate used to aggregate (cargo xtask tables --check for laws, matrix, fixtures, checks-wired, lanes and generated; then fuzz, sweeps, harness-checks, warnings, git-identity --trailers). There is no gate: nothing has to pass before a push."
+            echo "- ran: the checks the gate used to aggregate (cargo xtask tables --check for laws, matrix, fixtures, checks-wired, lanes and generated; then fuzz, harness-checks, warnings, git-identity --trailers). There is no gate: nothing has to pass before a push."
             echo "- ran: the three checks that read clippy, in one pass (cargo xtask clippy --check: clippy-sites, casts, clippy-pin-scan), with a verdict line each in this summary"
             echo "- ran or asked for: mutate --check, 181 s of the 218 s this step took in run 48923751606. It runs nightly on main (`.github/workflows/mutate.yml`), and on a pull request that carries the `mutate` label; a push to main does not pay for it."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"

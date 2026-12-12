@@ -20,7 +20,6 @@ check names the command and the tree it ran on.
 | the clippy count against `CLIPPY_PIN`, the proven narrowing casts in `gates/laws/casts.txt`, and the documents that must not restate the count | `cargo xtask clippy --check` |
 | the mutation run: five deliberate changes, and the mutants the suite missed (nightly on `main`, and on a pull request that carries the `mutate` label) | `cargo xtask mutate --check` |
 | every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
-| the root crate's slow corpus targets | `cargo xtask sweeps` |
 | the harness binaries, which are programs and not `#[test]` cases | `cargo xtask harness-checks` |
 | distinct warnings across every target, against `WARNING_PIN` | `cargo xtask warnings` |
 | the trailers on the commits ahead of main | `cargo xtask git-identity --trailers` |
@@ -47,8 +46,7 @@ count with the pin, which is the same set the default run produces - measured on
 `27bf695`, the stream with the cast rows removed is the pin, site for site.
 
 What is not merged: nothing that costs minutes. `mutate` (181 s), `fuzz`,
-`harness-checks` and `warnings` stay commands of their own, and so does
-`sweeps`. Each check still prints its own lines under its own name and still
+`harness-checks` and `warnings` stay commands of their own. Each check still prints its own lines under its own name and still
 exits with its own code; both commands write one verdict line per check to
 `$GITHUB_STEP_SUMMARY`, so a red one names itself in the run's summary the way a
 red step used to. `cargo xtask checks-wired --check` reads the calls between
@@ -550,32 +548,16 @@ main it fetched. A commit that is already on main is never rewritten. It does no
 run the checks: there is no gate, and a lane that says what it ran is the record
 of what ran.
 
-## One test binary at the root, and eight that stay their own
+## No tests at the root
 
-`cargo test` links one binary per file under `tests/`, and the root package had
-seventy-one of them. They are one binary now: `tests/main.rs` holds one `mod` per
-file, so a test that was `foo` in the binary `pdf_type3` is now
-`pdf_type3::foo` in the binary `main`. Cargo.toml carries `autotests = false` and
-one `[[test]]` block for `main`; both are needed and neither is enough on its
-own.
+The root package had seventy-one test binaries, merged into one (`tests/main.rs`)
+with eight that stayed their own, and `autotests = false` in `Cargo.toml` to stop
+cargo discovering the rest. On 12 December 2026 they all left with the tests no
+cell names (`6bf224d`: 1941 tests to 33), and `tests/` now holds only what
+outlived them - `tests/common/`, `tests/fixtures/`, `tests/fuzz/`, and
+`tests/harness/`, which is a crate of its own.
 
-Eight files stay their own binaries because they set environment variables,
-change the working directory, or hold process-global state, and `cargo test` runs
-one binary's tests on threads of one process. They are named in the same
-`[[test]]` blocks, so a file added to `tests/` is not built until someone decides
-which side it belongs on.
-
-The rule for a move like this: every test that existed before exists after, under
-`<old file>::<old name>`, with the same count and the same ignored flag. It was
-checked with two throwaway scripts kept out of the tree — one listing every test
-from `cargo test --no-run --message-format=json`, one comparing the before and
-after lists — because a tool that runs four times and then stays in the repository
-is a cost, not an asset. The measurement on the root package, `cargo clean -p
-sigha` then `cargo test --no-run -p sigha --tests`: 40 s before, 24 s after.
-
-A file added to `tests/` after this rule landed is not built until one of the two
-names it: a `mod` line in `tests/main.rs` for the merged binary, or a `[[test]]`
-block in `Cargo.toml` for a file that has to stay its own binary. `autotests =
-false` makes a file that is neither **dead in silence** — it compiles nowhere and
-no shard reports it — so `cargo xtask sweeps` refuses a file with a test or a
-`main` that neither list carries, and names it.
+`autotests = false` went with them. With no `[[test]]` block left to name, it
+would have made a file added to `tests/` **dead in silence** - compiling nowhere
+and reported by no shard - so cargo's default is back, and a file added there is
+discovered and built the way cargo does it.
