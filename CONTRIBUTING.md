@@ -154,6 +154,31 @@ reaches it. The list of commits this used to be - 91 shas of the pull requests t
 were open that night, in `gates/gates-trailer-legacy.txt` - was a copy of what git
 already holds, and it only shrank as those shas stopped matching.
 
+**Every lane commit names the main it was built on.** `Base: <sha>` is the tip of
+main at the moment the commit was written, and `cargo xtask push` refuses a commit
+whose `Base:` is not the tip main has now, before it runs a gate:
+
+    prepush: 9621cba says `Base: cbd5d29...` and main is <sha> now - rebase onto
+    <sha>, write that sha in the trailer, and the run is spent on the tree that lands
+
+The queue only finds a moved base at apply time, which is after the pull request's
+CI run has been paid for: on 12 December that was #271, #274 and #156, at about
+four minutes of a run each. The rule is `crates/xtask/src/prepush.rs`, and
+`cargo xtask prepush --check` is the same check on its own, with nothing compiled.
+
+A commit that carries `Lane:` or `Checked-by:` and no `Gates:` is refused by the
+same command. That is the `git-identity --trailers` rule, moved to the point where
+refusing it saves the run instead of reporting it after the run has been spent.
+
+Both are grandfathered by the tree and not by a sha. `RULE_LANDED` can name the
+commit that added the `Gates:` rule because that commit already existed when it was
+written; the boundary for this one is the commit that adds it, and a commit cannot
+name its own sha. So a commit whose tree does not have
+`crates/xtask/src/prepush.rs` was written before the rule existed and is passed,
+and every run prints how many it passed, so a rule that stopped judging says so
+instead of passing quietly. A commit rebased onto a main that has the file is this
+rule's business: its base really did change.
+
 **A rebase that reports a conflict may have landed anyway.** `git rebase` prints
 `CONFLICT` and "could not apply" for a commit it has already replayed, so that
 line is not the state of `main`. Measured on 11 December: a lane rebased, read
