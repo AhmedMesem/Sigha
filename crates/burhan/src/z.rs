@@ -258,5 +258,6 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("z_sym", z_sym(&first)?),
         ("z_add_congr", z_add_congr(&first, &other)?),
         ("z_trans", z_trans(&first, &second)?),
+        ("z_distinct", z_distinct()?),
     ])
 }
