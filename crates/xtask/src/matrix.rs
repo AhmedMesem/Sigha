@@ -33,6 +33,13 @@
 //!   file it is in; a `refuted` cell names a test, because a counterexample
 //!   nobody asserts is a claim and not a finding. A theorem that moved to
 //!   another line is not a failure - the line is printed and the cell stands.
+//! - A theorem's fingerprint must match the function it names. The evidence
+//!   carries the digest of that function's own text, comments and whitespace
+//!   removed, and the check recomputes it from the tree: a proof edited into
+//!   proving something else fails the cell that claimed it, by name. A name and
+//!   a line say a function is there; they say nothing about what it proves.
+//!   `--print-digests` prints the fingerprint the tree has, and it is the same
+//!   function the check compares with.
 //! - A theorem must have a cell or a reason. Every `pub fn` in
 //!   `crates/burhan/src` that returns a theorem is either a cell's evidence or
 //!   a row in `unclaimed.tsv`, and a row whose theorem is now a cell is a list
@@ -530,8 +537,26 @@ fn parse_cell(rel: &str, line: usize, body: &str) -> Result<Cell, String> {
                             None => return Err(at("a theorem's line is a number".to_string())),
                         };
                         f.trivia().map_err(at)?;
-                        f.expect(b')', "`)` after a theorem's line").map_err(at)?;
-                        evidence.push(format!("theorem {tname} {file}:{number}"));
+                        // The fingerprint is the fourth argument and it is read
+                        // here but judged in the rule below: a declaration that
+                        // predates the field still parses, so the tree can be
+                        // measured before every cell has one.
+                        let mut digest = String::from("-");
+                        if f.eat(b',') {
+                            f.trivia().map_err(at)?;
+                            digest = f.string().map_err(at)?;
+                            f.trivia().map_err(at)?;
+                        }
+                        f.expect(
+                            b')',
+                            "`)` after a theorem's line and its fingerprint",
+                        )
+                        .map_err(at)?;
+                        if digest == "-" {
+                            evidence.push(format!("theorem {tname} {file}:{number}"));
+                        } else {
+                            evidence.push(format!("theorem {tname} {file}:{number} {digest}"));
+                        }
                     }
                     "test" => {
                         f.trivia().map_err(at)?;
@@ -1163,6 +1188,229 @@ fn theorem_line(src: &str, name: &str) -> Option<usize> {
     None
 }
 
+/// The text of `pub fn <name>` in `src`, from the signature to the closing brace
+/// that ends its body, with comments dropped and every run of whitespace
+/// collapsed to one space.
+///
+/// This is the thing a cell's fingerprint is taken of, so it is the definition of
+/// "the proof changed": a comment does not change it, a line that was split does
+/// not change it, and one token inside the body does.
+///
+/// The scan knows the places a brace is not a brace. `burhan` formats into `{..}`
+/// inside string literals and carries raw strings, byte strings and character
+/// literals, so a scan over raw bytes would end a function at the first `}` of a
+/// message and call the rest of the file a body.
+fn theorem_text(src: &str, name: &str) -> Option<String> {
+    let b = src.as_bytes();
+    let needle = format!("pub fn {name}");
+    let mut at = 0;
+    let start = loop {
+        let p = src.get(at..)?.find(&needle)?;
+        let s = at + p;
+        let rest = &src[s + needle.len()..];
+        let line_start = src[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        if (rest.starts_with('(') || rest.starts_with('<'))
+            && src[line_start..s].trim().is_empty()
+        {
+            break s;
+        }
+        at = s + needle.len();
+    };
+
+    let mut out = String::new();
+    let mut depth: i32 = 0;
+    let mut opened = false;
+    let mut i = start;
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                out.push(' ');
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                let mut nest = 1;
+                while i < b.len() && nest > 0 {
+                    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                        nest += 1;
+                        i += 2;
+                    } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                        nest -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                out.push(' ');
+            }
+            b'r' if is_raw_string_start(b, i) => {
+                let mut hashes = 0;
+                let mut j = i + 1;
+                while b.get(j) == Some(&b'#') {
+                    hashes += 1;
+                    j += 1;
+                }
+                // `j` is the opening quote.
+                j += 1;
+                let mut closed = false;
+                while j < b.len() {
+                    if b[j] == b'"' {
+                        let mut k = 0;
+                        while k < hashes && b.get(j + 1 + k) == Some(&b'#') {
+                            k += 1;
+                        }
+                        if k == hashes {
+                            j += 1 + hashes;
+                            closed = true;
+                            break;
+                        }
+                    }
+                    j += 1;
+                }
+                out.push_str(&src[i..j.min(b.len())]);
+                if !closed {
+                    return None;
+                }
+                i = j;
+            }
+            b'"' => {
+                let mut j = i + 1;
+                let mut closed = false;
+                while j < b.len() {
+                    match b[j] {
+                        b'\\' => j += 2,
+                        b'"' => {
+                            j += 1;
+                            closed = true;
+                            break;
+                        }
+                        _ => j += 1,
+                    }
+                }
+                out.push_str(&src[i..j.min(b.len())]);
+                if !closed {
+                    return None;
+                }
+                i = j;
+            }
+            b'\'' => {
+                // A character literal is three bytes of payload at most; anything
+                // else is a lifetime and the quote stands for itself.
+                let escaped = b.get(i + 1) == Some(&b'\\');
+                let close = if escaped {
+                    let mut j = i + 2;
+                    while j < b.len() && b[j] != b'\'' {
+                        j += 1;
+                    }
+                    Some(j)
+                } else if b.get(i + 2) == Some(&b'\'') {
+                    Some(i + 2)
+                } else {
+                    None
+                };
+                match close {
+                    Some(j) if j < b.len() => {
+                        out.push_str(&src[i..=j]);
+                        i = j + 1;
+                    }
+                    _ => {
+                        out.push('\'');
+                        i += 1;
+                    }
+                }
+            }
+            b'{' => {
+                depth += 1;
+                opened = true;
+                out.push('{');
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                out.push('}');
+                i += 1;
+                if opened && depth == 0 {
+                    break;
+                }
+            }
+            c => {
+                out.push(c as char);
+                i += 1;
+            }
+        }
+    }
+    if !opened || depth != 0 {
+        return None;
+    }
+    Some(out.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Whether `b[i]` opens a raw string: an `r`, not the tail of an identifier,
+/// followed by any number of `#` and a `"`.
+fn is_raw_string_start(b: &[u8], i: usize) -> bool {
+    let before_is_ident = i > 0
+        && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+    if before_is_ident {
+        return false;
+    }
+    let mut j = i + 1;
+    while b.get(j) == Some(&b'#') {
+        j += 1;
+    }
+    b.get(j) == Some(&b'"')
+}
+
+/// The fingerprint of a function's text: FNV-1a over its bytes, sixteen
+/// lowercase hex digits.
+///
+/// One function computes every fingerprint in the tree, and the gate and the
+/// command that prints them both call it. Two implementations of the same sum
+/// would eventually disagree, and a gate that compares a value with a value
+/// computed differently is a gate that says green about nothing.
+fn digest_of(text: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.as_bytes() {
+        h ^= *byte as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// Every theorem a cell names, with the fingerprint the tree has for it, one
+/// `NAME<TAB>FILE<TAB>LINE<TAB>FINGERPRINT` line each.
+fn print_digests(root: &Path, cells: &[Cell]) {
+    let dir = root.join(SRC);
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    for cell in cells {
+        for piece in cell.evidence.split(';') {
+            let piece = piece.trim();
+            let Some(rest) = piece.strip_prefix("theorem ") else {
+                continue;
+            };
+            let mut it = rest.split_whitespace();
+            let (Some(tname), Some(where_)) = (it.next(), it.next()) else {
+                continue;
+            };
+            let (file, line) = match where_.rsplit_once(':') {
+                Some((f, l)) => (f, l),
+                None => (where_, ""),
+            };
+            if !seen.insert((tname.to_string(), file.to_string())) {
+                continue;
+            }
+            let Ok(src) = std::fs::read_to_string(dir.join(file)) else {
+                continue;
+            };
+            match theorem_text(&src, tname) {
+                Some(text) => println!("{tname}\t{file}\t{line}\t{}", digest_of(&text)),
+                None => println!("{tname}\t{file}\t{line}\t-"),
+            }
+        }
+    }
+}
+
 /// Every `pub fn` in this file whose return type is a theorem.
 fn theorems_in(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1320,11 +1568,13 @@ fn counts(
 pub fn run(args: &[String]) -> i32 {
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut write = false;
+    let mut print_digests_wanted = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--check" => {}
             "--write" => write = true,
+            "--print-digests" => print_digests_wanted = true,
             "--root" => {
                 i += 1;
                 match args.get(i) {
@@ -1337,7 +1587,9 @@ pub fn run(args: &[String]) -> i32 {
             }
             other => {
                 eprintln!("matrix: unknown argument `{other}`");
-                eprintln!("usage: cargo xtask matrix [--check | --write] [--root DIR]");
+                eprintln!(
+                    "usage: cargo xtask matrix [--check | --write | --print-digests] [--root DIR]"
+                );
                 return 2;
             }
         }
@@ -1351,6 +1603,10 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+    if print_digests_wanted {
+        print_digests(&root, &cells);
+        return 0;
+    }
     // The rules that need the whole set, before either mode does anything with
     // it: a cell declared twice, and a place in the grid nobody declared. A page
     // written from a broken grid is a page that says `undefined` where nobody
@@ -1528,11 +1784,11 @@ pub fn run(args: &[String]) -> i32 {
             let piece = piece.trim();
             if let Some(rest) = piece.strip_prefix("theorem ") {
                 let mut it = rest.split_whitespace();
-                let (tname, where_) = match (it.next(), it.next()) {
-                    (Some(a), Some(b)) => (a, b),
+                let (tname, where_, digest) = match (it.next(), it.next()) {
+                    (Some(a), Some(b)) => (a, b, it.next().unwrap_or("-")),
                     _ => {
                         failures.push(format!(
-                            "{name}: `{piece}` is not `theorem NAME file.rs:LINE`"
+                            "{name}: `{piece}` is not `theorem NAME file.rs:LINE FINGERPRINT`"
                         ));
                         continue;
                     }
@@ -1562,6 +1818,29 @@ pub fn run(args: &[String]) -> i32 {
                                     "{name}: `{tname}` is at {file}:{found}, the data says {file}:{said}"
                                 ));
                             }
+                        // The name says a function is there; the fingerprint says
+                        // it is still the function the cell was written about. A
+                        // proof edited into proving something else kept its cell
+                        // `proved` until this check existed.
+                        if digest == "-" {
+                            failures.push(format!(
+                                "{name}: `{tname}` carries no fingerprint; a theorem's evidence is `theorem NAME file.rs:LINE FINGERPRINT`, and `cargo xtask matrix --print-digests` prints the one the tree has"
+                            ));
+                        } else {
+                            match theorem_text(&src, tname) {
+                                None => failures.push(format!(
+                                    "{name}: `{tname}` is at {file}:{found}, and its body cannot be read from there"
+                                )),
+                                Some(text) => {
+                                    let now = digest_of(&text);
+                                    if now != digest {
+                                        failures.push(format!(
+                                            "{name}: `{tname}` changed since the cell was written: the declaration carries `{digest}` and {file} hashes to `{now}`. If the cell is still true of the new proof, write `{now}`; if it is not, the cell's state is what has to change"
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else if let Some(rest) = piece.strip_prefix("test ") {
@@ -2587,5 +2866,62 @@ pub fn subst(t: &Thm) -> Result<Thm, Error> { todo!() }
         assert!(failures[0].starts_with("add/commutative:"), "{failures:?}");
         assert!(failures[0].contains("declared 2 times"), "{failures:?}");
         assert!(failures[0].contains("peano.rs:9"), "{failures:?}");
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    /// The defect this pins: a cell's evidence named a theorem by file and line,
+    /// and nothing read the function. A proof edited into proving something else
+    /// kept its cell `proved`, which is the same shape as a gate that runs a
+    /// binary an older commit built.
+    #[test]
+    fn a_comment_does_not_move_the_fingerprint_and_a_token_does() {
+        let plain = "pub fn add_comm() -> Result<Thm, Error> {\n    let a = 1;\n    Ok(a)\n}\n";
+        let commented = "pub fn add_comm() -> Result<Thm, Error> {\n    // why\n    let a = 1;\n\n    Ok(a)\n}\n";
+        let changed = "pub fn add_comm() -> Result<Thm, Error> {\n    let a = 2;\n    Ok(a)\n}\n";
+        let d = |s: &str| digest_of(&theorem_text(s, "add_comm").expect("reads"));
+        assert_eq!(d(plain), d(commented), "a comment or a blank line moved it");
+        assert_ne!(d(plain), d(changed), "a token in the body did not move it");
+    }
+
+    /// A brace inside a string literal is not the end of a function. `burhan`
+    /// formats into `{..}` inside messages, so a scan over raw bytes ends the
+    /// body at the first `}` of a message and hashes the rest of the file.
+    #[test]
+    fn a_brace_in_a_message_is_not_the_end_of_the_body() {
+        let src = "pub fn le_total(t: &Thm) -> Result<Thm, Error> {\n    \
+                   let said = format!(\"not a numeral: {t:?}\");\n    \
+                   let _ = said;\n    Ok(t.clone())\n}\n\n\
+                   pub fn after() -> Result<Thm, Error> { Ok(()) }\n";
+        let text = theorem_text(src, "le_total").expect("reads");
+        assert!(text.ends_with("Ok(t.clone()) }"), "read past the body: {text}");
+        assert!(!text.contains("after"), "read into the next function: {text}");
+    }
+
+    /// A raw string and a byte string are one token each, and neither ends the
+    /// body at a brace inside it.
+    #[test]
+    fn raw_and_byte_strings_are_read_whole() {
+        let src = "pub fn x() -> Result<Thm, Error> {\n    \
+                   let r = r#\"a } b\"#;\n    let b = b\"c } d\";\n    \
+                   let _ = (r, b);\n    Ok(())\n}\n";
+        let text = theorem_text(src, "x").expect("reads");
+        assert!(text.contains("r#\"a } b\"#"), "the raw string was cut: {text}");
+        assert!(text.contains("b\"c } d\""), "the byte string was cut: {text}");
+        assert!(text.ends_with("Ok(()) }"), "read past the body: {text}");
+    }
+
+    /// The one place the sum is written: two runs over the same text agree, and
+    /// the value is sixteen hex digits.
+    #[test]
+    fn the_fingerprint_is_stable_and_hex() {
+        let a = digest_of("pub fn x() { 1 }");
+        assert_eq!(a, digest_of("pub fn x() { 1 }"));
+        assert_eq!(a.len(), 16);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, digest_of("pub fn x() { 2 }"));
     }
 }
