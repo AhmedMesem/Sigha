@@ -84,6 +84,40 @@ pub fn inverse_scan_4x4_ac(levels: &[i32; 16]) -> [i32; 16] {
     out
 }
 
+/// The positions of an `n`-by-`n` block in scan order: anti-diagonal by
+/// anti-diagonal, each taken in the opposite direction to the one before it.
+///
+/// This is the rule behind Table 8-13 (the 8x8 zigzag) and behind the 4x4 table
+/// above, so it is written once and checked against that table rather than
+/// typed out a second time as sixty-four pairs nothing would catch a slip in.
+fn zigzag_order(n: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::with_capacity(n * n);
+    for s in 0..(2 * n - 1) {
+        let lo = s.saturating_sub(n - 1);
+        let hi = s.min(n - 1);
+        if s % 2 == 0 {
+            for col in lo..=hi {
+                out.push((s - col, col));
+            }
+        } else {
+            for col in (lo..=hi).rev() {
+                out.push((s - col, col));
+            }
+        }
+    }
+    out
+}
+
+/// 8.5.4 for an eight-by-eight block: the levels arrive in scan order and this
+/// puts them where the transform reads them.
+pub fn inverse_scan_8x8(levels: &[i32; 64]) -> [i32; 64] {
+    let mut out = [0i32; 64];
+    for (scan, (row, column)) in zigzag_order(8).into_iter().enumerate() {
+        out[row * 8 + column] = levels[scan];
+    }
+    out
+}
+
 fn norm_adjust_4x4(m: usize, pos: usize) -> i32 {
     
     const V: [[i32; 4]; 6] = [
@@ -309,6 +343,37 @@ mod tests {
     /// residual this file's transforms return; the expected blocks are transposed
     /// here. A transpose moves values and rounds nothing, so the arithmetic is still
     /// the reference's, sample for sample.
+    /// The scan order generator reproduces the 4x4 table this file already
+    /// trusts, which is the check that the rule is the standard's and not one
+    /// that happens to look like it.
+    #[test]
+    fn zigzag_order_reproduces_the_4x4_scan() {
+        assert_eq!(zigzag_order(4), ZIGZAG_4X4.to_vec());
+    }
+
+    /// The 8x8 scan is a permutation of the sixty-four positions, it starts at
+    /// the DC coefficient and ends at the corner, and a block with one level in
+    /// it lands where the scan says.
+    #[test]
+    fn inverse_scan_8x8_places_every_level_once() {
+        let order = zigzag_order(8);
+        assert_eq!(order.len(), 64);
+        let mut seen = [false; 64];
+        for (row, column) in &order {
+            assert!(seen[row * 8 + column] == false, "a position is scanned twice");
+            seen[row * 8 + column] = true;
+        }
+        assert!(seen.iter().all(|s| *s), "a position is never scanned");
+        assert_eq!(order[0], (0, 0));
+        assert_eq!(order[63], (7, 7));
+        for (scan, (row, column)) in order.into_iter().enumerate() {
+            let mut levels = [0i32; 64];
+            levels[scan] = 7;
+            let block = inverse_scan_8x8(&levels);
+            assert_eq!(block[row * 8 + column], 7, "level {scan} landed in the wrong place");
+        }
+    }
+
     /// 8.5.12.2 against the reference decoder's own tables and expression.
     ///
     /// The multipliers below were produced on this machine by the reference
