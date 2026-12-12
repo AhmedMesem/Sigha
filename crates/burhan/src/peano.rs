@@ -1055,7 +1055,7 @@ cell! {
 cell! {
     row: "add",
     column: "distributive-left",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "second-operation",
@@ -1065,7 +1065,7 @@ cell! {
 cell! {
     row: "add",
     column: "distributive-right",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "second-operation",
@@ -1105,7 +1105,7 @@ cell! {
 cell! {
     row: "add",
     column: "total",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "order",
@@ -1225,7 +1225,7 @@ cell! {
 cell! {
     row: "mul",
     column: "total",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "order",

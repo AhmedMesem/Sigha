@@ -129,7 +129,12 @@ const TEST_REASONS: [&str; 7] = [
     "pending",
 ];
 
-const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "undefined"];
+// `undefined` was the fourth word and it read as "nobody has decided yet" where
+// the decision had been made: the property is not a property of that row. It is
+// `not-a-shape` now, and the word `undefined` is refused by name below, so a
+// branch that still writes it is told which word replaced it instead of being
+// told it is not a state.
+const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "not-a-shape"];
 
 /// The risks: the three a cell that is not proved can carry, and `-` on every
 /// cell that is not `unwritten`. A risk on a proved cell is a number nobody
@@ -140,6 +145,19 @@ const RISKS: [&str; 4] = ["1", "2", "3", "-"];
 /// what an estimate said before the proof read it, what a statement said, and the
 /// wording a proof has not yet had to read.
 const RECORD_KINDS: [&str; 3] = ["wrong-estimate", "wrong-statement", "wording-review"];
+
+/// The three answers a row gives about a bound: the tree proves one, has none, or
+/// the row produces no value for a bound to be about.
+const BOUNDS: [&str; 3] = ["proven", "none", "not-a-shape"];
+
+/// One row's bound, as a `row_bound!` declaration wrote it.
+#[derive(Debug)]
+struct RowBound {
+    row: String,
+    bound: String,
+    why: String,
+    at: String,
+}
 
 /// The three category errors a cell can be. An `undefined` cell that does not
 /// say which one it is has not been read, and a cell that is not `undefined`
@@ -413,6 +431,13 @@ fn past_string(bytes: &[u8], at: usize) -> usize {
 /// `cell!` in code with no braces after it is a failure and not a skip: it is a
 /// declaration somebody wrote that this reader could not see.
 fn invocations(text: &str) -> Result<Vec<(usize, String)>, String> {
+    invocations_of(text, "cell!")
+}
+
+/// The blocks of one macro invocation, by its keyword. `cell!` and `row_bound!`
+/// are read by the same brace reader, so a form the reader learns applies to
+/// both; a second reader would be a second set of edges.
+fn invocations_of(text: &str, keyword: &str) -> Result<Vec<(usize, String)>, String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -421,7 +446,7 @@ fn invocations(text: &str) -> Result<Vec<(usize, String)>, String> {
             b'/' if bytes.get(i + 1) == Some(&b'/') => i = past_line_comment(bytes, i),
             b'/' if bytes.get(i + 1) == Some(&b'*') => i = past_block_comment(bytes, i)?,
             b'"' => i = past_string(bytes, i),
-            b'c' if bytes[i..].starts_with(b"cell!") => {
+            _ if bytes[i..].starts_with(keyword.as_bytes()) => {
                 let before = if i == 0 { b' ' } else { bytes[i - 1] };
                 if before.is_ascii_alphanumeric() || before == b'_' {
                     i += 1;
@@ -429,11 +454,11 @@ fn invocations(text: &str) -> Result<Vec<(usize, String)>, String> {
                 }
                 let line = 1 + bytes[..i].iter().filter(|b| **b == b'\n').count();
                 let mut skip = Fields::new(text);
-                skip.at = i + 5;
+                skip.at = i + keyword.len();
                 skip.trivia().map_err(|e| format!("line {line}: {e}"))?;
                 if bytes.get(skip.at) != Some(&b'{') {
                     return Err(format!(
-                        "line {line}: `cell!` is not followed by `{{`, and the reader takes the braces that follow it"
+                        "line {line}: `{keyword}` is not followed by `{{`, and the reader takes the braces that follow it"
                     ));
                 }
                 let (body, after) = braced(text, skip.at).map_err(|e| format!("line {line}: {e}"))?;
@@ -473,7 +498,7 @@ fn braced(text: &str, at: usize) -> Result<(String, usize), String> {
             _ => i += 1,
         }
     }
-    Err("a `cell!` is never closed: the braces that follow it do not balance".to_string())
+    Err("an invocation is never closed: the braces that follow it do not balance".to_string())
 }
 
 /// One `cell!` body, as a `Cell`.
@@ -636,6 +661,11 @@ fn parse_cell(rel: &str, line: usize, body: &str) -> Result<Cell, String> {
             COLUMNS.join(", ")
         )));
     }
+    if state == "undefined" {
+        return Err(at(
+            "`undefined` is not a state: a cell that is not a property of its row says `not-a-shape` and names the category error, because `undefined` read as a cell nobody had decided".to_string(),
+        ));
+    }
     if !STATES.contains(&state.as_str()) {
         return Err(at(format!(
             "`{state}` is not a state; the four are {}",
@@ -654,14 +684,14 @@ fn parse_cell(rel: &str, line: usize, body: &str) -> Result<Cell, String> {
             SHAPES.join(", ")
         )));
     }
-    if state == "undefined" && shape == "-" {
+    if state == "not-a-shape" && shape == "-" {
         return Err(at(
-            "an `undefined` cell says which category error it is; this one says `-`".to_string(),
+            "a `not-a-shape` cell says which category error it is; this one says `-`".to_string(),
         ));
     }
-    if state != "undefined" && shape != "-" {
+    if state != "not-a-shape" && shape != "-" {
         return Err(at(format!(
-            "`{state}` carries the shape `{shape}`, and only an `undefined` cell has one"
+            "`{state}` carries the shape `{shape}`, and only a `not-a-shape` cell has one"
         )));
     }
     if state == "unwritten" && risk == "-" {
@@ -1117,6 +1147,14 @@ fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
             continue;
         }
         let text = git(root, &["show", &format!("origin/main:{path}")])?;
+        // `origin/main` is history, and history still carries the words the tree
+        // has renamed. A branch that renames a state has not moved a claim
+        // backwards, so the old word is read as the new one here rather than
+        // failing to read main at all - which is what the first version of this
+        // rename did: `parse_cell` refused `undefined`, `main_states` turned that
+        // refusal into "main could not be read", and the regression rule went
+        // quiet while the run still said one failure nobody could place.
+        let text = text.replace("state: \"undefined\"", "state: \"not-a-shape\"");
         for cell in cells_in_text(path, &text).ok()? {
             out.insert(cell.name(), cell.state);
         }
@@ -1827,7 +1865,26 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 
+    let bounds = match scan_bounds(&root) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+    // The owner's rule of 12 December: the matrix decides every cell. A cell
+    // nobody wrote is a cell that cannot fail, and a table of those is a review
+    // list wearing a detector's name.
     let mut failures: Vec<String> = Vec::new();
+    failures.extend(bound_failures(&bounds));
+    for cell in &cells {
+        if cell.state == "unwritten" {
+            failures.push(format!(
+                "{}: unwritten, and the matrix decides every cell: proved, refuted, or not-a-shape with the reason it is not one",
+                cell.name()
+            ));
+        }
+    }
     let mut rebounds: Vec<String> = Vec::new();
     // The cells that lean on a theorem whose fingerprint moved, and the index
     // that answers it. Built on the first mismatch and not before: it costs a
@@ -1895,7 +1952,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             continue;
         }
-        if cell.state == "unwritten" || cell.state == "undefined" {
+        if cell.state == "unwritten" || cell.state == "not-a-shape" {
             failures.push(format!(
                 "{name}: {} and carries evidence `{}`; one of the two is wrong",
                 cell.state, cell.evidence
@@ -2247,8 +2304,22 @@ pub fn run(args: &[String]) -> i32 {
             )
         })
         .collect();
+    // The counter the owner asked for: a cell the matrix cannot decide. It is the
+    // `unwritten` count, because every other state is a decision - proved, refuted,
+    // or not-a-shape - and `--check` refuses a table where it is not zero.
+    let undecided = cells.iter().filter(|c| c.state == "unwritten").count();
+    println!("matrix: undecided cells: {undecided}, and a cell the matrix cannot decide cannot fail");
+    // The bound column, one word per row: whether the operation the row is about
+    // has a bound the tree proves, has none, or produces no value for a bound to
+    // be about. The reasons for the rows that are not `proven` are printed under
+    // it, because `none` with nothing beside it is a shrug.
+    let column: Vec<String> = bounds.iter().map(|b| format!("{}={}", b.row, b.bound)).collect();
+    println!("matrix: bounded: {}", column.join(" "));
+    for b in bounds.iter().filter(|b| b.bound != "proven") {
+        println!("matrix: bounded {}: {} - {}", b.row, b.bound, b.why);
+    }
     println!(
-        "matrix: {} cells ({}; undefined by shape: {}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
+        "matrix: {} cells ({}; not-a-shape by shape: {}), {} theorems in {SRC} ({} unclaimed), {} tests in {TESTS} ({} unbound)",
         cells.len(),
         states.join(", "),
         shapes.join(", "),
@@ -2786,11 +2857,11 @@ fn render(
     out.push("- **refuted** - the property is false, and a test asserts the counterexample.".into());
     out.push("- **unwritten** - nobody wrote it: no theorem, no test, no counterexample. A claim".into());
     out.push("  that is false and unrecorded is also unwritten, and its note says so.".into());
-    out.push("- **undefined** - the property is not a property of that row, and no amount of work".into());
+    out.push("- **not-a-shape** - the property is not a property of that row, and no amount of work".into());
     out.push("  makes it one. `add/distributive-left` is the example: addition does not distribute".into());
     out.push("  over multiplication.".into());
     out.push(String::new());
-    out.push("`undefined` is a category error, not a missing proof: the law presupposes something".into());
+    out.push("`not-a-shape` is a category error, not a missing proof: the law presupposes something".into());
     out.push("the row does not have. Three shapes cover all of them, and every `undefined` cell carries".into());
     out.push("the shape it is in its note: a law that needs an order where the row has none (`z.rs`".into());
     out.push("has no `<=`), a law that needs an operation where the row is a relation (`DivMod` and".into());
@@ -2838,4 +2909,111 @@ fn render(
     out.push("a rebound and does not fail.".into());
     out.push(String::new());
     out.join("\n")
+}
+
+/// The `row_bound!` blocks in one file.
+fn bounds_in_text(rel: &str, text: &str) -> Result<Vec<RowBound>, String> {
+    let mut out = Vec::new();
+    for (line, body) in invocations_of(text, "row_bound!").map_err(|e| format!("{rel}: {e}"))? {
+        let at = |m: String| format!("{rel}:{line}: {m}");
+        let mut got: BTreeMap<String, String> = BTreeMap::new();
+        for line in body.lines() {
+            let line = line.trim().trim_end_matches(',').trim();
+            if line.is_empty() {
+                continue;
+            }
+            let Some((k, v)) = line.split_once(':') else {
+                return Err(at(format!("`{line}` is not `field: \"value\"`")));
+            };
+            let v = v.trim();
+            let Some(v) = v.strip_prefix('"').and_then(|r| r.strip_suffix('"')) else {
+                return Err(at(format!("`{}` is not a quoted string", k.trim())));
+            };
+            if got.insert(k.trim().to_string(), v.to_string()).is_some() {
+                return Err(at(format!("`{}` is written twice", k.trim())));
+            }
+        }
+        for key in got.keys() {
+            if !matches!(key.as_str(), "row" | "bound" | "why") {
+                return Err(at(format!(
+                    "`{key}` is not a field of a row's bound; the three are row, bound, why"
+                )));
+            }
+        }
+        let row = match got.get("row") {
+            Some(r) => r.clone(),
+            None => return Err(at("a row's bound has no `row`".to_string())),
+        };
+        let bound = match got.get("bound") {
+            Some(b) => b.clone(),
+            None => return Err(at(format!("`{row}` has no `bound`; the three are {}", BOUNDS.join(", ")))),
+        };
+        let why = match got.get("why") {
+            Some(w) => w.clone(),
+            None => return Err(at(format!("`{row}` says nothing beside its bound"))),
+        };
+        if !BOUNDS.contains(&bound.as_str()) {
+            return Err(at(format!(
+                "`{bound}` is not a bound; the three are {}",
+                BOUNDS.join(", ")
+            )));
+        }
+        if why.trim().is_empty() || why.trim() == "-" {
+            return Err(at(format!(
+                "`{row}`'s bound is `{bound}` and says nothing why: the lemma that proves it, or the reason there is none"
+            )));
+        }
+        out.push(RowBound { row, bound, why, at: format!("{rel}:{line}") });
+    }
+    Ok(out)
+}
+
+/// Every row's bound, read out of the crate.
+fn scan_bounds(root: &Path) -> Result<Vec<RowBound>, String> {
+    let mut files = Vec::new();
+    rs_files(&root.join(CELL_TREE), &mut files)?;
+    files.sort();
+    let mut out = Vec::new();
+    for path in &files {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.extend(bounds_in_text(&rel, &text)?);
+    }
+    let row_of = |name: &str| ROWS.iter().position(|r| *r == name).unwrap_or(ROWS.len());
+    out.sort_by_key(|b| row_of(&b.row));
+    Ok(out)
+}
+
+/// The rules the bound column needs the whole set for: one row, one answer, and
+/// no row without one.
+///
+/// A row with no declaration is a row whose bound nobody asked about, which is
+/// the state the column exists to end: the eleven defects of 12 December were all
+/// a value reaching a use before its bound was checked, and a matrix that does
+/// not ask the question cannot see them.
+fn bound_failures(bounds: &[RowBound]) -> Vec<String> {
+    let mut out = Vec::new();
+    for row in ROWS {
+        let n = bounds.iter().filter(|b| b.row == *row).count();
+        if n == 0 {
+            out.push(format!(
+                "{row}: no `row_bound!` declaration, and every row says whether its operation has a bound the tree proves, has none, or produces no value for one"
+            ));
+        } else if n > 1 {
+            out.push(format!("{row}: {n} bound declarations, and a row has one"));
+        }
+    }
+    for b in bounds {
+        if !ROWS.contains(&b.row.as_str()) {
+            out.push(format!(
+                "{}: `{}` is not a row, and the bound column is the rows'",
+                b.at, b.row
+            ));
+        }
+    }
+    out
 }

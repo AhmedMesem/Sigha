@@ -299,7 +299,7 @@ cell! {
 cell! {
     row: "z",
     column: "distributive-left",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -309,7 +309,7 @@ cell! {
 cell! {
     row: "z",
     column: "distributive-right",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -339,7 +339,7 @@ cell! {
 cell! {
     row: "z",
     column: "monotone",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "order",
@@ -349,7 +349,7 @@ cell! {
 cell! {
     row: "z",
     column: "total",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "order",

@@ -34,13 +34,16 @@
 /// `proved` - a theorem with that name is in the tree, at the file named.
 /// `refuted` - the property is false, and a test asserts the counterexample.
 /// `unwritten` - nobody wrote it: no theorem, no test, no counterexample.
-/// `undefined` - the property is not a property of that row.
+/// `not-a-shape` - the property is not a property of that row, and the cell says
+/// which category error it is. It was called `undefined`, which reads as "nobody
+/// has decided yet" where the decision had already been made: a word that sounds
+/// like a gap is a gap the next reader has to re-close.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
     Proved,
     Refuted,
     Unwritten,
-    Undefined,
+    NotAShape,
 }
 
 /// The operation a claim is about: the rows of the matrix.
@@ -146,10 +149,14 @@ pub const fn state(name: &'static str) -> State {
         State::Refuted
     } else if same(name, "unwritten") {
         State::Unwritten
+    } else if same(name, "not-a-shape") {
+        State::NotAShape
     } else if same(name, "undefined") {
-        State::Undefined
+        panic!(
+            "`undefined` is not a state: a cell that is not a property of its row says `not-a-shape` and names the category error, because `undefined` read as a cell nobody had decided"
+        )
     } else {
-        panic!("a cell's state is one of proved, refuted, unwritten, undefined")
+        panic!("a cell's state is one of proved, refuted, unwritten, not-a-shape")
     }
 }
 
@@ -289,3 +296,93 @@ macro_rules! cell {
 }
 
 pub(crate) use cell;
+
+/// Whether the row's operation has a bound, and what that rests on.
+///
+/// The column exists because of the eleven defects fixed on 12 December: every
+/// one was a value from the stream reaching a use - a shift, a sum, an index, a
+/// cast - before anything checked its bound. The matrix asked whether a law held
+/// and never asked whether the numbers the law is stated about fit where they are
+/// written, so the whole class was invisible to it.
+///
+/// `proven` names the lemma in `bounds` that states the bound; `none` says the
+/// tree has no such lemma, which is a finding about the tree and not a gap in the
+/// page; `not-a-shape` says the row produces no value for a bound to be about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bound {
+    Proven,
+    None,
+    NotAShape,
+}
+
+/// One row's bound, as `row_bound!` writes it.
+pub struct RowBound {
+    pub row: Row,
+    pub bound: Bound,
+    /// The lemma that proves the bound, or the reason there is none.
+    pub why: &'static str,
+}
+
+/// Write one row's bound, beside the row's cells.
+#[macro_export]
+macro_rules! row_bound {
+    (row: $row:literal, bound: $bound:literal, why: $why:literal $(,)?) => {
+        const _: $crate::cells::RowBound = $crate::cells::RowBound {
+            row: $crate::cells::row($row),
+            bound: $crate::cells::bound($bound),
+            why: $why,
+        };
+    };
+}
+
+/// The three answers a row can give about a bound.
+pub const fn bound(name: &'static str) -> Bound {
+    if same(name, "proven") {
+        Bound::Proven
+    } else if same(name, "none") {
+        Bound::None
+    } else if same(name, "not-a-shape") {
+        Bound::NotAShape
+    } else {
+        panic!("a row's bound is one of proven, none, not-a-shape")
+    }
+}
+
+// The six rows, and what the tree has for each. `why` is the lemma or the reason
+// there is none; `cargo xtask matrix` reads these and prints them with the rows.
+
+row_bound! {
+    row: "add",
+    bound: "proven",
+    why: "bounds::sum_fits: a sum of two values under their tops stays inside the field",
+}
+
+row_bound! {
+    row: "mul",
+    bound: "proven",
+    why: "bounds::mul_fits: a product of two values under their tops stays inside the field",
+}
+
+row_bound! {
+    row: "le",
+    bound: "not-a-shape",
+    why: "`Le(a, b, k)` is a relation with a witness: it produces no value, so no bound is a property of it",
+}
+
+row_bound! {
+    row: "divmod",
+    bound: "none",
+    why: "no lemma bounds the quotient or the remainder: `DivMod` fixes q and r and nothing in `bounds` states q <= a",
+}
+
+row_bound! {
+    row: "pow",
+    bound: "proven",
+    why: "bounds::shift_fits: the exponent a shift can take, which is the power's size",
+}
+
+row_bound! {
+    row: "z",
+    bound: "none",
+    why: "`ZEq(a, b, c, d)` is an equation between numerals and `z.rs` states no bound on their size",
+}

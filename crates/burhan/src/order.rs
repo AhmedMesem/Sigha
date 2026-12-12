@@ -243,7 +243,7 @@ cell! {
 cell! {
     row: "le",
     column: "associative",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -253,7 +253,7 @@ cell! {
 cell! {
     row: "le",
     column: "distributive-left",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -263,7 +263,7 @@ cell! {
 cell! {
     row: "le",
     column: "distributive-right",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -323,7 +323,7 @@ cell! {
 cell! {
     row: "le",
     column: "injective",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
