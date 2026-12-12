@@ -42,8 +42,8 @@ const POLL: Duration = Duration::from_millis(2);
 /// noise teaches people to ignore the sweep.
 const MS_FLOOR: f64 = 20.0;
 const RSS_FLOOR_KB: f64 = 4096.0;
-const BASELINE: &str = "perf/baseline.txt";
-const CORPUS: &str = "perf/corpus.txt";
+const BASELINE: &str = "crates/xtask/data/baseline.txt";
+const CORPUS: &str = "crates/xtask/data/corpus.txt";
 
 #[derive(Clone, PartialEq, Eq)]
 struct Spec {

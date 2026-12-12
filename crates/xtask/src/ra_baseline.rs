@@ -55,8 +55,8 @@ pub fn run(args: &[String]) -> i32 {
     let fresh = format!("{}\n", rows.join("\n"));
     eprintln!("{}", summary.line());
 
-    let baseline = root.join("data/ra-diagnostics.baseline");
-    let meta = root.join("data/ra-diagnostics.meta");
+    let baseline = root.join("crates/xtask/data/ra-diagnostics.baseline");
+    let meta = root.join("crates/xtask/data/ra-diagnostics.meta");
     if check {
         let was = std::fs::read_to_string(&baseline).unwrap_or_default();
         if was == fresh {
