@@ -214,6 +214,13 @@ jobs:
           # line per check to this run's summary, so a red one names itself there
           # the way a red step used to.
           cargo xtask tables --check
+          # The numeric guards `gates/contracts.tsv` states, read back out of the
+          # source and compared with what burhan prints. It is here rather than in
+          # `gates/wiring.tsv` because it is deterministic: it reads text and a
+          # binary's output, not a clock, so the answer is the same on this runner
+          # as on any machine. `cargo xtask contracts --check` runs the binary
+          # itself, so a fresh runner needs no build step in front of it.
+          cargo xtask contracts --check
           # The contract the tests carry: every test prints the numbers it measured
           # and `gates/test-measurements.tsv` records them. Without `--write` the
           # command compares and exits non-zero on a disagreement, a test that
