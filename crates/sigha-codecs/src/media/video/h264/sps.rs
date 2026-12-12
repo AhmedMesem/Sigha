@@ -228,3 +228,37 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
         has_vui_colour, scaling,
     })
 }
+
+/// The test build's zero value: an SPS with every field at its smallest. It is
+/// `#[cfg(test)]` and not a derived `Default` on purpose - a zero SPS is not a
+/// valid SPS, and a production caller that reached for one would be reaching
+/// for a trap.
+#[cfg(test)]
+impl Default for Sps {
+    fn default() -> Self {
+        Sps {
+            profile_idc: 0,
+            constraint_flags: 0,
+            level_idc: 0,
+            id: 0,
+            log2_max_frame_num: 0,
+            pic_order_cnt_type: 0,
+            log2_max_pic_order_cnt_lsb: 0,
+            delta_pic_order_always_zero: false,
+            offset_for_non_ref_pic: 0,
+            offset_for_top_to_bottom_field: 0,
+            offsets_for_ref_frame: Vec::new(),
+            max_num_ref_frames: 0,
+            gaps_in_frame_num_allowed: false,
+            pic_width_in_mbs: 0,
+            pic_height_in_map_units: 0,
+            direct_8x8_inference: false,
+            crop: (0, 0, 0, 0),
+            matrix_coefficients: None,
+            full_range: false,
+            has_video_signal_type: false,
+            has_vui_colour: false,
+            scaling: None,
+        }
+    }
+}

@@ -576,3 +576,108 @@ impl PocState {
         Ok((top, bottom))
     }
 }
+
+/// The test build's zero value: a header (or an SPS) with every field at its
+/// smallest. It is `#[cfg(test)]` and not a derived `Default` on purpose - a
+/// zero SPS is not a valid SPS, and a production caller that reached for one
+/// would be reaching for a trap.
+#[cfg(test)]
+impl Default for SliceHeader {
+    fn default() -> Self {
+        SliceHeader {
+            nal_unit_type: 0,
+            nal_ref_idc: 0,
+            idr: false,
+            first_mb_in_slice: 0,
+            slice_type: SliceType::P,
+            all_slices_same: false,
+            pps_id: 0,
+            frame_num: 0,
+            idr_pic_id: 0,
+            pic_order_cnt_lsb: 0,
+            delta_pic_order_cnt_bottom: 0,
+            delta_pic_order_cnt: [0; 2],
+            redundant_pic_cnt: 0,
+            marking: None,
+            direct_spatial_mv_pred: false,
+            num_ref_idx_l0: 0,
+            num_ref_idx_l1: 0,
+            list_modification: false,
+            list_mod_l0: Vec::new(),
+            weights: None,
+            cabac_init_idc: 0,
+            cabac_padding_nonconforming: false,
+            slice_qp_delta: 0,
+            sp_for_switch_flag: false,
+            slice_qs_delta: 0,
+            disable_deblocking_filter_idc: 0,
+            slice_alpha_c0_offset_div2: 0,
+            slice_beta_offset_div2: 0,
+            header_bits: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod picture_order_count_guards {
+    use super::*;
+
+    fn type_two_sps() -> Sps {
+        Sps {
+            pic_order_cnt_type: 2,
+            log2_max_frame_num: 16,
+            log2_max_pic_order_cnt_lsb: 16,
+            ..Sps::default()
+        }
+    }
+
+    fn header(frame_num: u32, nal_ref_idc: u8) -> SliceHeader {
+        SliceHeader { frame_num, nal_ref_idc, ..SliceHeader::default() }
+    }
+
+    /// Type 2 derives the count as twice a frame count, and the doubling is
+    /// checked: a frame count of 2^30 doubles to 2^31, which is not an i32.
+    #[test]
+    fn twice_a_frame_count_that_is_not_an_i32_is_refused() {
+        let sps = type_two_sps();
+        let mut state = PocState::new();
+        assert!(
+            state.picture_order_count(&header(1 << 30, 1), &sps).is_err(),
+            "2 * 2^30 does not fit an i32"
+        );
+
+        let mut state = PocState::new();
+        let (top, bottom) = state
+            .picture_order_count(&header(1 << 29, 1), &sps)
+            .expect("2 * 2^29 is an i32");
+        assert_eq!((top, bottom), (1 << 30, 1 << 30), "the count is twice the frame count");
+    }
+
+    /// The frame count is added to an offset that accumulates one frame-number
+    /// range per wrap, and the sum is checked.
+    #[test]
+    fn a_frame_count_added_to_its_offset_is_refused_past_an_i32() {
+        let sps = type_two_sps();
+        let mut state = PocState::new();
+        state.picture_order_count(&header(100, 1), &sps).expect("the first frame");
+        state
+            .picture_order_count(&header(50, 1), &sps)
+            .expect("a frame number below the last wraps the offset");
+
+        assert!(
+            state.picture_order_count(&header(i32::MAX as u32, 1), &sps).is_err(),
+            "2^16 + (2^31 - 1) does not fit an i32"
+        );
+
+        let mut state = PocState::new();
+        state.picture_order_count(&header(100, 1), &sps).expect("the first frame");
+        state.picture_order_count(&header(50, 1), &sps).expect("the wrap");
+        // The count is doubled after the sum, so the control keeps the sum at
+        // half the top: one range below that is the largest frame number whose
+        // count is still an i32.
+        let (top, _) = state
+            .picture_order_count(&header((i32::MAX / 2 - (1 << 16)) as u32, 1), &sps)
+            .expect("a frame number whose doubled count is still an i32");
+        assert_eq!(top, i32::MAX - 1, "twice the sum, one below the largest i32");
+    }
+}
