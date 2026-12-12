@@ -35,6 +35,45 @@ fn site(path: &str) -> String {
     std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
+/// The body of a function in `text`, from its `fn` line to the first `}` that
+/// starts a line.
+fn fn_body<'a>(text: &'a str, name: &str) -> &'a str {
+    let start = text
+        .find(&format!("fn {name}("))
+        .unwrap_or_else(|| panic!("no fn {name} in the tree"));
+    let rest = &text[start..];
+    let end = rest.find("\n}").map(|i| i + 2).unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// The largest value a `minus4`/`plus` field can make, read from the helper that
+/// bounds it: the guard refuses the raw field above `max` and the addition is
+/// `+ add`, so the value the reader produces is at most `max + add`.
+///
+/// Both are read from the helper's own body and the guard has to come first,
+/// which is the claim: a bound that runs after the addition is the overflow it
+/// was supposed to prevent.
+fn plus_bound(text: &str, helper: &str, add: u128, max: u128) -> u128 {
+    let body = fn_body(text, helper);
+    // Two shapes, one claim: a helper that writes the bound as a literal
+    // (`minus4 > 12`) or one that takes it as a parameter (`v > max`), where the
+    // call site names the number. Either way the comparison has to come before
+    // the addition in the same function.
+    let guard_at = body
+        .find(&format!("> {max}"))
+        .or_else(|| body.find("> max"))
+        .unwrap_or_else(|| panic!("{helper} has no guard against {max}: {body}"));
+    let add_at = body
+        .find(&format!("+ {add}"))
+        .or_else(|| body.find("+ add"))
+        .unwrap_or_else(|| panic!("{helper} does not add {add}: {body}"));
+    assert!(
+        guard_at < add_at,
+        "{helper} adds {add} before it refuses {max}, so the addition is unguarded: {body}"
+    );
+    max + add
+}
+
 /// The one line of `text` that contains `needle`.
 fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
     text.lines()
@@ -58,39 +97,18 @@ fn number_in(line: &str, marker: &str) -> u128 {
         .unwrap_or_else(|_| panic!("no number after {marker:?} in {line:?}"))
 }
 
-/// The range a guard states, read out of `(4..=16)`. The guard's text is the
-/// bound; nothing here retypes it.
-fn range_in(line: &str) -> (u128, u128) {
-    let at = line
-        .find("..=")
-        .unwrap_or_else(|| panic!("no `..=` range in {line:?}"));
-    let low: String = line[..at]
-        .chars()
-        .rev()
-        .take_while(|c| c.is_ascii_digit() || *c == '_')
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    let high: String = line[at + 3..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '_')
-        .collect();
-    let parse = |s: String| s.replace('_', "").parse::<u128>().unwrap_or_else(|_| panic!("no number in {line:?}"));
-    (parse(low), parse(high))
-}
-
 /// `1u32 << n` is `2^n`, and a shift that stays inside u32 is a shift whose
 /// exponent is at most 31. The SPS states the exponent's range, and the theorem
 /// is built at the top of that range.
 #[test]
 fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
     let sps = site(H264_SPS);
-    let read = line_with(&sps, "let log2_max_frame_num = r.ue()? + 4;");
-    assert_eq!(number_in(read, "+"), 4, "the width is the field plus four: {read}");
-    let guard = line_with(&sps, ".contains(&log2_max_frame_num)");
-    let (low, high) = range_in(guard);
-    assert_eq!((low, high), (4, 16), "the guard's range is read from its text: {guard}");
+    // The bound moved into `log2_from_minus4`, which refuses the field above 12
+    // and then adds the 4. Reading both from that function is stronger than the
+    // `(4..=16).contains` it used to read: 12 on the field before the addition
+    // cannot overflow, and 16 after it could.
+    let high = plus_bound(&sps, "log2_from_minus4", 4, 12);
+    assert_eq!(high, 16, "the guard admits 12 on the field, so the width is at most 16");
 
     let (pre, t) = shift_fits(32, high).expect("the kernel accepts every step");
     assert_eq!(pre.len(), 2, "the guard and the power, and nothing else");
@@ -111,11 +129,8 @@ fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
 #[test]
 fn h264_sps_the_poc_lsb_width_is_a_shift_an_i32_can_take() {
     let sps = site(H264_SPS);
-    let read = line_with(&sps, "log2_max_pic_order_cnt_lsb = r.ue()? + 4;");
-    assert_eq!(number_in(read, "+"), 4, "the width is the field plus four: {read}");
-    let guard = line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)");
-    let (low, high) = range_in(guard);
-    assert_eq!((low, high), (4, 16), "the guard's range is read from its text: {guard}");
+    let high = plus_bound(&sps, "log2_from_minus4", 4, 12);
+    assert_eq!(high, 16, "the guard admits 12 on the field, so the width is at most 16");
 
     let (pre, t) = shift_fits(31, high).expect("the kernel accepts every step");
     assert_eq!(t.hyps(), &pre[..]);
@@ -135,7 +150,7 @@ fn h264_slice_the_frame_num_shift_is_the_one_the_sps_bounds() {
     assert!(read.contains("r.u(sps.log2_max_frame_num)"), "{read}");
 
     let sps = site(H264_SPS);
-    let (_, high) = range_in(line_with(&sps, ".contains(&log2_max_frame_num)"));
+    let high = plus_bound(&sps, "log2_from_minus4", 4, 12);
     let (_, t) = shift_fits(32, high).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Exists(_, _)));
 }
@@ -148,7 +163,7 @@ fn h264_slice_the_poc_lsb_shift_is_the_one_the_sps_bounds() {
     assert!(shift.contains("1i32 <<"), "the shift is the site: {shift}");
 
     let sps = site(H264_SPS);
-    let (_, high) = range_in(line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)"));
+    let high = plus_bound(&sps, "log2_from_minus4", 4, 12);
     let (_, t) = shift_fits(31, high).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Exists(_, _)));
     assert!(shift_fits(31, 31).is_err());
@@ -164,7 +179,7 @@ fn h264_slice_the_pic_order_count_fits_the_i32_it_is_converted_to() {
     assert!(conversion.contains("try_from"), "the conversion is the site: {conversion}");
 
     let sps = site(H264_SPS);
-    let (_, width) = range_in(line_with(&sps, ".contains(&log2_max_pic_order_cnt_lsb)"));
+    let width = plus_bound(&sps, "log2_from_minus4", 4, 12);
     // The largest value `width` bits can carry.
     let largest = (1u128 << width) - 1;
 
@@ -259,14 +274,15 @@ fn h264_cavlc_the_level_ceiling_is_inside_the_i32_it_is_converted_to() {
 #[test]
 fn hevc_sps_the_bit_depths_do_not_wrap_a_u32() {
     let sps = site(HEVC_SPS);
-    let luma = line_with(&sps, "s.bit_depth_luma = b.ue()? + 8;");
-    let chroma = line_with(&sps, "s.bit_depth_chroma = b.ue()? + 8;");
-    assert_eq!(number_in(luma, "+"), 8, "{luma}");
-    assert_eq!(number_in(chroma, "+"), 8, "{chroma}");
-    let guard = line_with(&sps, ".contains(&s.bit_depth_luma)");
-    let (low, high) = range_in(guard);
-    assert_eq!((low, high), (8, 16), "the guard's range is read from its text: {guard}");
-    assert_eq!(low, 8, "the guard's floor is the constant the sum adds");
+    let luma = line_with(&sps, "s.bit_depth_luma = plus_checked(b.ue()?, 8, 8");
+    let chroma = line_with(&sps, "s.bit_depth_chroma = plus_checked(b.ue()?, 8, 8");
+    assert!(luma.contains("\"bit_depth_luma_minus8\""), "{luma}");
+    assert!(chroma.contains("\"bit_depth_chroma_minus8\""), "{chroma}");
+    // `plus_checked` refuses the stream value above 8 and then adds 8, so the
+    // depth is at most 16 and the addition cannot wrap.
+    let low = 8;
+    let high = plus_bound(&sps, "plus_checked", 8, 8);
+    assert_eq!((low, high), (8, 16), "the guard admits 8 on the field, so the depth is at most 16");
 
     // The stream value is at most `high - 8`, and the sum is at most `high`.
     let (pre, t) = sum_fits(32, high - 8, 8).expect("the kernel accepts every step");
@@ -287,11 +303,11 @@ fn hevc_sps_the_log2_sizes_do_not_wrap_a_u32() {
     let sps = site(HEVC_SPS);
 
     // log2_min_cb_size = ue + 3, guarded to 3..=6.
-    let min_cb = line_with(&sps, "s.log2_min_cb_size = b.ue()? + 3;");
-    assert_eq!(number_in(min_cb, "+"), 3, "{min_cb}");
-    let min_guard = line_with(&sps, ".contains(&s.log2_min_cb_size)");
-    let (low, high) = range_in(min_guard);
-    assert_eq!((low, high), (3, 6), "{min_guard}");
+    let min_cb = line_with(&sps, "s.log2_min_cb_size = plus_checked(b.ue()?, 3, 3");
+    assert!(min_cb.contains("\"log2_min_luma_coding_block_size_minus3\""), "{min_cb}");
+    let low = 3;
+    let high = plus_bound(&sps, "plus_checked", 3, 3);
+    assert_eq!((low, high), (3, 6), "the guard admits 3 on the field, so the size is at most 6");
     let (_, t) = sum_fits(32, high - 3, 3).expect("the kernel accepts every step");
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 
@@ -305,8 +321,10 @@ fn hevc_sps_the_log2_sizes_do_not_wrap_a_u32() {
     assert!(matches!(t.concl(), Prop::Le(_, Expr::Lit(_), _)));
 
     // log2_max_tb_size = log2_min_tb_size + tb_diff, the same shape.
-    let tb_guard = line_with(&sps, ".contains(&s.log2_min_tb_size)");
-    let (_, tb_high) = range_in(tb_guard);
+    // log2_min_tb_size = ue + 2, refused above 3 before the 2 is added.
+    let tb_read = line_with(&sps, "s.log2_min_tb_size = plus_checked(b.ue()?, 2, 3");
+    assert!(tb_read.contains("\"log2_min_luma_transform_block_size_minus2\""), "{tb_read}");
+    let tb_high = plus_bound(&sps, "plus_checked", 2, 3);
     let tb_diff_guard = line_with(&sps, "if tb_diff > 3 {");
     let tb_diff_top = number_in(tb_diff_guard, ">");
     let max_tb = line_with(&sps, "s.log2_max_tb_size = s.log2_min_tb_size + tb_diff;");
@@ -331,8 +349,10 @@ fn hevc_sps_the_pcm_sizes_do_not_wrap_a_u32() {
 
     // log2_min_pcm_cb_size = ue + 3, refused above the CTB size, which is at
     // most the CTB's own guard top.
-    let min_pcm = line_with(&sps, "s.log2_min_pcm_cb_size = b.ue()? + 3;");
-    assert_eq!(number_in(min_pcm, "+"), 3, "{min_pcm}");
+    let min_pcm = line_with(&sps, "s.log2_min_pcm_cb_size = plus_checked(b.ue()?, 3, 2");
+    assert!(min_pcm.contains("\"log2_min_pcm_luma_coding_block_size_minus3\""), "{min_pcm}");
+    // `plus_checked` refuses the stream value above 2 and then adds 3.
+    assert_eq!(plus_bound(&sps, "plus_checked", 3, 2), 5, "{min_pcm}");
     let ctb_guard = line_with(&sps, "if s.log2_min_pcm_cb_size > s.log2_ctb_size {");
     assert!(ctb_guard.contains("> s.log2_ctb_size"), "{ctb_guard}");
     let ctb_top = 6u128; // log2_ctb_size's own guard, read in the test above
