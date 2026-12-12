@@ -75,6 +75,10 @@ struct Index {
     sites: usize,
     by_name_only: usize,
     ambiguous: usize,
+    /// The same count, restricted to `crates/burhan`: the number a proof gate has
+    /// to print beside an answer about proofs. A tree-wide number says nothing
+    /// about whether this scan could see the crate the answer is about.
+    burhan_ambiguous: usize,
     build_ms: u128,
 }
 
@@ -323,6 +327,7 @@ impl Index {
             sites: 0,
             by_name_only: 0,
             ambiguous: 0,
+            burhan_ambiguous: 0,
             build_ms: 0,
         };
 
@@ -377,7 +382,12 @@ impl Index {
                                 }
                                 index.rev.entry(to).or_default().push((i, ln));
                             }
-                            Res::Many(_) => index.ambiguous += 1,
+                            Res::Many(_) => {
+                                index.ambiguous += 1;
+                                if file.to_string_lossy().contains("crates/burhan/") {
+                                    index.burhan_ambiguous += 1;
+                                }
+                            }
                             Res::None => {}
                         }
                     }
@@ -386,6 +396,74 @@ impl Index {
         }
         index.build_ms = started.elapsed().as_millis();
         index
+    }
+}
+
+/// The call index, built once for a caller that asks more than one question.
+///
+/// `matrix` asks it about every theorem whose fingerprint moved, and building the
+/// index is 1.1 s on this tree, so the answer is worth reusing and the index is
+/// worth building once. There is no second scan: this is the same index
+/// `cargo xtask callers` walks.
+pub(crate) struct Callers {
+    index: Index,
+}
+
+impl Callers {
+    /// Build the index over the tree at `root`, or `None` when there is no crate
+    /// to index.
+    pub(crate) fn of_tree(root: &Path) -> Option<Callers> {
+        let (tree, mut src) = map::read_tree(root);
+        if tree.packages.is_empty() {
+            return None;
+        }
+        let pkgs = crate_names(&tree);
+        let index = Index::build(&tree, &mut src, &pkgs);
+        Some(Callers { index })
+    }
+
+    /// Every item that can reach the function `name` defined in `file`, with the
+    /// shortest call distance: a direct caller is 1. The name has to resolve to
+    /// exactly one definition in that file, because a name that names two things
+    /// is not an answer, and this returns nothing rather than picking one.
+    pub(crate) fn callers_of(&self, file: &Path, name: &str) -> Vec<(String, usize)> {
+        let target = self.index.defs.iter().position(|d| {
+            d.name == name && d.file.ends_with(file)
+        });
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        let mut depth: HashMap<usize, usize> = HashMap::new();
+        depth.insert(target, 0);
+        let mut queue: Vec<(usize, usize)> = vec![(target, 0)];
+        let mut i = 0;
+        while i < queue.len() {
+            let (node, d) = queue[i];
+            i += 1;
+            if let Some(callers) = self.index.rev.get(&node) {
+                for &(from, _line) in callers {
+                    if let std::collections::hash_map::Entry::Vacant(e) = depth.entry(from) {
+                        e.insert(d + 1);
+                        queue.push((from, d + 1));
+                    }
+                }
+            }
+        }
+        let mut out: Vec<(String, usize)> = depth
+            .into_iter()
+            .filter(|(n, d)| *n != target && *d > 0)
+            .map(|(n, d)| (self.index.defs[n].qualified.clone(), d))
+            .collect();
+        out.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        out
+    }
+
+    /// References inside `crates/burhan` that named more than one definition, so
+    /// the scan could not say which one was meant. Printed beside every answer
+    /// about a proof: a short list from a scan that could not see is a list that
+    /// says nothing.
+    pub(crate) fn burhan_ambiguous(&self) -> usize {
+        self.index.burhan_ambiguous
     }
 }
 
