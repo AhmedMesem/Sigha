@@ -88,7 +88,7 @@ enum Surface {
 /// no longer has fails. That is what keeps a hand-kept list honest, and it is
 /// the difference between a decision and a list nobody maintains: a new crate
 /// with a reader in it cannot arrive without somebody saying which it is.
-const CRATES: [(&str, Surface, &str); 24] = [
+const CRATES: [(&str, Surface, &str); 22] = [
     (
         ".",
         Surface::ByName,
@@ -96,11 +96,9 @@ const CRATES: [(&str, Surface, &str); 24] = [
     ),
     ("crates/sigha-formats", Surface::Whole, "the document formats, a reader and a writer for each"),
     ("crates/sigha-codecs", Surface::Whole, "the media decoders, the containers and the OCR tables"),
-    ("crates/sigha-inflate", Surface::Whole, "DEFLATE and zlib, decompressed from somebody else's stream"),
     ("crates/sigha-squashfs", Surface::Whole, "the squashfs v4 read half, an AppImage's payload"),
     ("crates/sigha-net", Surface::Whole, "the bytes that come back: HTTP, TLS, DER, PEM, X.509, a URL"),
     ("crates/sigha-ocr", Surface::Whole, "the OCR runner: a model file and a page image"),
-    ("crates/sigha-kinds", Surface::Whole, "the byte matcher that names a format from its first bytes"),
     ("crates/sigha-text", Surface::Whole, "the fonts a document names: CFF, charstring, the OpenType tables"),
     ("crates/sigha-scene", Surface::Whole, "the mesh formats: obj, stl, ply, gltf"),
     ("crates/sigha-base", Surface::Whole, "the byte-level base: base64, LZW, JSON, endian, the hashes"),
