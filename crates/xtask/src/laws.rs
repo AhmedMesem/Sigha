@@ -494,7 +494,14 @@ fn tokenize(code: &str) -> Vec<Tok> {
 }
 
 pub(crate) fn test_spans(src: &str) -> Vec<(usize, usize)> {
-    let lines: Vec<&str> = src.split('\n').collect();
+    // The scan reads the source with its comments and string contents blanked. A
+    // comment that names the attribute is prose about the code, and read from the
+    // raw source it opened a test module at the comment and closed it at the first
+    // brace below, so every limit in between was skipped while the list went on
+    // saying those sites were covered. `blank` keeps the newlines, so the line
+    // numbers it produces are the ones the callers index with.
+    let blanked = blank(src);
+    let lines: Vec<&str> = blanked.split('\n').collect();
     let mut out = Vec::new();
     for (i, l) in lines.iter().enumerate() {
         if !l.contains("#[cfg(test)]") {
@@ -3684,6 +3691,29 @@ mod tests {
         assert!(
             !sites.iter().any(|s| s.label.contains("assert")),
             "an assert inside the test module became a row: {:?}",
+            sites.iter().map(|s| &s.label).collect::<Vec<_>>()
+        );
+    }
+
+    /// A comment that names the attribute is prose about the code, not a module.
+    /// Read from the raw source, the line below opened a test module at the
+    /// comment and closed it at the end of `fits`, so the comparison inside it was
+    /// skipped and the law went on saying it had read the file.
+    #[test]
+    fn a_comment_that_names_the_attribute_does_not_hide_the_limit_below_it() {
+        let src = r#"
+// Pinned with a `const` assertion outside #[cfg(test)], so a plain cargo check
+// reads the number and a test run is not the gate.
+pub const MAX_CANVAS_PIXELS: u64 = 1_000_000;
+
+pub fn fits(w: u64, h: u64) -> bool {
+    w * h <= MAX_CANVAS_PIXELS
+}
+"#;
+        let sites = limit_sites(&[("src/canvas.rs".to_string(), src.to_string())]);
+        assert!(
+            sites.iter().any(|s| s.label.contains("MAX_CANVAS_PIXELS")),
+            "the comparison below a comment that names the attribute was not read: {:?}",
             sites.iter().map(|s| &s.label).collect::<Vec<_>>()
         );
     }
