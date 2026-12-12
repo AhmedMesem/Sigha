@@ -4,7 +4,7 @@
 //! one binary per file, and 194 binaries in a suite run spent 40.6 s of the
 //! suite's compile time on link steps alone. The module path is the file name,
 //! so a test that was `foo` in the binary `pdf_type3` is now `pdf_type3::foo` in
-//! this one - the check in `.github/scripts/nextest-merge-check.py` is what says
+//! this one - the check in `.github/scripts/test-binary-merge-check.py` is what says
 //! every one of them is still here under that name.
 //!
 //! Eight files stay their own binaries on purpose: they set environment
@@ -12,7 +12,6 @@
 //! `cargo test` runs one binary's tests on threads of one process. nextest runs
 //! one process per test and would make them safe; the Windows job is `cargo
 //! test`, so they stay out until that changes.
-
 mod common;
 
 mod audio_progress;
