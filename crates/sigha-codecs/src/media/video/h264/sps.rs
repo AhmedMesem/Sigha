@@ -235,6 +235,9 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
 /// for a trap.
 #[cfg(test)]
 impl Default for Sps {
+    /// no-claim: it writes zero into every field and reads nothing, and it exists only
+    /// in the test build; what it holds is the shape of the struct, not a fact about the
+    /// format, so there is nothing here a stream could refute.
     fn default() -> Self {
         Sps {
             profile_idc: 0,
