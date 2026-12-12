@@ -306,7 +306,7 @@ pub(crate) const CLIPPY_PIN: usize = 189;
 /// Measured on `3cbe2ef`: `sigha-inflate` and `sigha-kinds` left the workspace in
 /// #281, and their functions left the surface with them - 4727 on the tree the
 /// patch was written on, 4682 here. The number is the count this tree prints.
-pub(crate) const CLAIM_PIN: usize = 4681;
+pub(crate) const CLAIM_PIN: usize = 4680;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is
