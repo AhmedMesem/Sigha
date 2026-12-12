@@ -80,3 +80,15 @@ fn a_wrong_value_for_a_power_collapses_to_a_false_equation() {
     assert_eq!(tied.concl(), &Prop::Eq(lit(1), lit(2)));
     println!("{}", tied.measure_line());
 }
+
+/// A power whose value does not fit the numeral is refused, not wrapped: the
+/// step that would multiply past `u128::MAX` fails, and the kernel says so
+/// instead of handing back a number the power is not.
+#[test]
+fn a_power_that_overflows_is_refused() {
+    use burhan::pow::pow_at;
+    assert!(pow_at(2, 128).is_err(), "2^128 does not fit a u128");
+    let top = pow_at(2, 127).expect("2^127 is the last power of two a u128 holds");
+    assert!(top.hyps().is_empty(), "it is a theorem, not a conditional");
+    assert!(pow_at(3, 81).is_err(), "3^81 is past a u128 too");
+}
