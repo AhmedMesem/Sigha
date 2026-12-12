@@ -21,8 +21,8 @@
 //!   an inventory in this paragraph was wrong twice, and a list of servers is a
 //!   fact that drifts every time one is added, while the rule above cannot.
 //!
-//!   cargo run -p harness --bin net_check
-//!   cargo run -p harness --bin net_check -- --real
+//!   cargo run -p harness --features checks --bin net_check
+//!   cargo run -p harness --features checks --bin net_check -- --real
 //!
 //! Live checks are third-party endpoints, so they sit behind the flag: the
 //! default run must not need a network to be green.
@@ -540,7 +540,7 @@ fn start_server() -> Option<Child> {
     let server = std::env::current_exe().ok()?.with_file_name(if cfg!(windows) { "netsrv.exe" } else { "netsrv" });
     if !server.is_file() {
         eprintln!(
-            "net_check: {} is missing; build it with `cargo build -p harness --bin netsrv`",
+            "net_check: {} is missing; build it with `cargo build -p harness --features checks --bin netsrv`",
             server.display()
         );
         return None;

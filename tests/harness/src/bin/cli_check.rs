@@ -24,7 +24,7 @@
 //! Each case prints how many bytes it compared, because a check that prints "ok" over
 //! an empty file is the failure this harness exists to catch.
 //!
-//!   cargo build --bin sigha --bin cli_check && cargo run -p harness --bin cli_check
+//!   cargo build --bin sigha --bin cli_check && cargo run -p harness --features checks --bin cli_check
 //!
 //! Exit code is 1 when any check failed, 0 when they all passed.
 
@@ -135,7 +135,7 @@ fn main() {
     let mut server = match start_server() {
         Some(child) => child,
         None => {
-            eprintln!("cli_check: netsrv is missing beside this binary or did not start; build it with `cargo build -p harness --bin netsrv`");
+            eprintln!("cli_check: netsrv is missing beside this binary or did not start; build it with `cargo build -p harness --features checks --bin netsrv`");
             std::process::exit(1);
         }
     };

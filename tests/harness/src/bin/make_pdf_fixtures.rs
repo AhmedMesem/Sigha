@@ -1,6 +1,6 @@
 //! Write the table fixtures this tree generates itself.
 //!
-//! `cargo run -p harness --bin make_pdf_fixtures`
+//! `cargo run -p harness --features checks --bin make_pdf_fixtures`
 //!
 //! The files it writes are committed, so determinism is a requirement and not an
 //! accident: a run on the tree must produce the bytes already in it, and

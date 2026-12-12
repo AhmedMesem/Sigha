@@ -12,7 +12,7 @@
 //! takes, and a body whose bits do not fill a whole number of bytes. Each one
 //! would otherwise produce bytes nobody encoded.
 //!
-//!   cargo run -p harness --bin pem_check
+//!   cargo run -p harness --features checks --bin pem_check
 //!
 //! Exit code is 1 if anything failed.
 

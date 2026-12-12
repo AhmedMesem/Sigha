@@ -32,7 +32,7 @@
 //! comparison against what RSAVP1 recovers is a check of the modular
 //! exponentiation against an independent construction, byte for byte.
 //!
-//!   cargo run -p harness --bin bn_check
+//!   cargo run -p harness --features checks --bin bn_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

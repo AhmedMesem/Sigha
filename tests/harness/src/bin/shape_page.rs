@@ -1,6 +1,6 @@
 //! Times a page of Arabic lines and prints the mark-attachment counters.
 //!
-//! Run with `cargo run -p harness --features devtools --bin shape_page`.
+//! Run with `cargo run -p harness --features devtools,checks --bin shape_page`.
 //! Without the feature the counters are empty and only the timing prints.
 
 use lawha::text::{Font, Fonts, TextEngine};

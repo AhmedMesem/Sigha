@@ -12,7 +12,7 @@
 //! points would catch, and with the same scalar against a good point, which must
 //! still work, proving the refusal is about the answer and not the key.
 //!
-//!   cargo run -p harness --bin curve_check
+//!   cargo run -p harness --features checks --bin curve_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

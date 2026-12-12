@@ -14,7 +14,7 @@
 //! fixtures/audio are made from this file by that tool once, and their SOURCES
 //! entries name the exact command.
 //!
-//! Usage: cargo run -p harness --bin make_chirp -- /tmp/chirp.wav
+//! Usage: cargo run -p harness --features checks --bin make_chirp -- /tmp/chirp.wav
 
 use std::f64::consts::TAU;
 

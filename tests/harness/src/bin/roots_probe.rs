@@ -16,7 +16,7 @@
 //! which does not stop them being anchors but does stop anything they signed with
 //! SHA-1 from verifying.
 //!
-//!   cargo run -p harness --bin roots_probe -- path/to/bundle.pem
+//!   cargo run -p harness --features checks --bin roots_probe -- path/to/bundle.pem
 
 use sigha_net::crypto::x509::{self, Key};
 

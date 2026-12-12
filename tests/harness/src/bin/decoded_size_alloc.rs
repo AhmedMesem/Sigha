@@ -6,8 +6,8 @@
 //! not the number: the planes are zero-filled pages and a reservation that is
 //! never touched does not move it.
 //!
-//!   cargo run -p harness --bin decoded_size_alloc -- alloc <pictures> <width> <height>
-//!   cargo run -p harness --bin decoded_size_alloc -- decode <file>
+//!   cargo run -p harness --features checks --bin decoded_size_alloc -- alloc <pictures> <width> <height>
+//!   cargo run -p harness --features checks --bin decoded_size_alloc -- decode <file>
 //!
 //! `alloc` builds the pictures through `Frame::new`, which is what the decoder
 //! allocates, and prints the plane bytes beside the formula. `decode` opens a

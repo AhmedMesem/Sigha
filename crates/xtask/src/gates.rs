@@ -129,7 +129,7 @@ const HARNESS_NOT_RUN: [(&str, &str); 31] = [
     ("enc", "takes a raw stream and writes an encode"),
     (
         "make_chirp",
-        "takes an output path, and its own usage line says so: `cargo run -p harness --bin make_chirp -- /tmp/chirp.wav`",
+        "takes an output path, and its own usage line says so: `cargo run -p harness --features checks --bin make_chirp -- /tmp/chirp.wav`",
     ),
     (
         "make_pdf_fixtures",

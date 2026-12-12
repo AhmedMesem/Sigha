@@ -15,7 +15,7 @@
 //! what one pseudorandom key can produce. A primitive that matched every vector
 //! and accepted those would still be broken.
 //!
-//!   cargo run -p harness --bin crypto_check
+//!   cargo run -p harness --features checks --bin crypto_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

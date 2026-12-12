@@ -28,7 +28,7 @@
 //! plus two whose digests are special values, which is where the reduction of the
 //! digest modulo the order is exercised.
 //!
-//!   cargo run -p harness --bin ecdsa_check
+//!   cargo run -p harness --features checks --bin ecdsa_check
 //!
 //! Exit code is 1 if anything failed, so a gate can read it.
 

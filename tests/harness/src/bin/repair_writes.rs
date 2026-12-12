@@ -14,7 +14,7 @@
 //! copy has to still be there. That is the case a person meets, and it is the
 //! one where the copy is the only thing the run produced.
 //!
-//!   cargo run -p harness --bin repair_writes
+//!   cargo run -p harness --features checks --bin repair_writes
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

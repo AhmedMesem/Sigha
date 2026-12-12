@@ -23,7 +23,7 @@
 //! The last one is also counted over the set itself: exactly one of the bundled
 //! roots has a key this build refuses, and it is the P-521 one.
 //!
-//!   cargo run -p harness --bin roots_check
+//!   cargo run -p harness --features checks --bin roots_check
 //!
 //! Exit code is 1 if anything failed.
 
