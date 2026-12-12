@@ -1361,8 +1361,10 @@ mod tests {
     #[test]
     fn a_server_name_past_255_bytes_is_refused_before_the_hello_is_built() {
         let long = "a".repeat(256);
-        let e = client_hello(&long, &[0u8; 32])
-            .expect_err("a 256-byte name does not fit the encoding");
+        let e = match client_hello(&long, &[0u8; 32]) {
+            Err(e) => e,
+            Ok(_) => panic!("a 256-byte name does not fit the encoding"),
+        };
         assert!(
             e.to_string().contains("not a name a hello can carry"),
             "the refusal names the name: {e}"
