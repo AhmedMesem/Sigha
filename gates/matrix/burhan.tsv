@@ -24,40 +24,35 @@
 # wrong-estimate z/total said a proof was missing; `z.rs` has no order and no proof can exist
 # wrong-statement pow/associative said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
 # wrong-statement pow/monotone said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
-# wording-review pow/identity: `a^1 = a` is not a term: the cell has to be `Pow(a, 1, c) -> c = a`
 # wording-review pow/commutative: `a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
-# wording-review z/distinct: no statement is written, only `no consumer`
-# wording-review z/injective: no statement is written, only `no consumer`
-# wording-review z/associative: the statement is implied by the note and never written
-# wording-review z/cancellation: the statement is implied by the note and never written
-add	commutative	proved	theorem add_comm peano.rs:251	-	-	-
-add	associative	proved	theorem add_assoc peano.rs:271	-	-	-
+add	commutative	proved	theorem add_comm peano.rs:250	-	-	-
+add	associative	proved	theorem add_assoc peano.rs:270	-	-	-
 add	distributive-left	undefined	-	-	distributivity is one operation over another, and the law belongs to the row that distributes: `*` distributes over `+`, which is `mul/distributive-*`	second-operation
 add	distributive-right	undefined	-	-	same: the law is `*`'s, not `+`'s	second-operation
-add	identity	proved	theorem add_zero peano.rs:210	-	-	-
-add	cancellation	proved	theorem add_cancel peano.rs:440; test crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	-	-	-
+add	identity	proved	theorem add_zero peano.rs:209	-	-	-
+add	cancellation	proved	theorem add_cancel peano.rs:438; test crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	-	-	-
 add	monotone	proved	theorem add_le_right order.rs:54; theorem add_le_left divmod.rs:25	-	-	-
 add	total	undefined	-	-	comparability is a property of `<=`, not of `+`; it is `le/total`	order
-add	distinct	unwritten	-	3	a + 1 is not a: `add_cancel_at` turns `a + 1 = a + 0` into `1 = 0`, and `succ_ne_zero` refuses it	-
-add	injective	proved	theorem add_cancel peano.rs:440	-	-	-
-add	transport	proved	theorem add_congr kernel.rs:211	-	-	-
-mul	commutative	proved	theorem mul_comm peano.rs:335	-	-	-
-mul	associative	proved	theorem mul_assoc peano.rs:361; test crates/burhan/tests/mul_assoc.rs::the_theorem_is_what_it_says	-	-	-
-mul	distributive-left	proved	theorem distrib peano.rs:401	-	a * (c + d) = a * c + a * d, the left direction only	-
-mul	distributive-right	unwritten	-	2	(a + b) * c = a * c + b * c: four rewrites with `mul_comm` and `distrib`, and `mul_distrib_right` on #112 does the same	-
-mul	identity	proved	theorem mul_one divmod.rs:127; theorem mul_zero peano.rs:294	-	-	-
-mul	cancellation	proved	theorem mul_cancel peano.rs:791; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
+add	distinct	proved	theorem add_distinct peano.rs:514; test crates/burhan/tests/proofs.rs::adding_one_is_not_adding_nothing	-	-	-
+add	injective	proved	theorem add_cancel peano.rs:438	-	-	-
+add	transport	proved	theorem add_congr kernel.rs:232	-	-	-
+mul	commutative	proved	theorem mul_comm peano.rs:334	-	-	-
+mul	associative	proved	theorem mul_assoc peano.rs:360; test crates/burhan/tests/mul_assoc.rs::the_theorem_is_what_it_says	-	-	-
+mul	distributive-left	proved	theorem distrib peano.rs:399	-	a * (c + d) = a * c + a * d, the left direction only	-
+mul	distributive-right	proved	theorem distrib_right peano.rs:491; test crates/burhan/tests/proofs.rs::distrib_right_states_the_right_distribution	-	-	-
+mul	identity	proved	theorem mul_one divmod.rs:127; theorem mul_zero peano.rs:293	-	-	-
+mul	cancellation	proved	theorem mul_cancel peano.rs:833; test crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	-	-	-
 mul	monotone	proved	theorem mul_le_left order.rs:67; theorem mul_le_right divmod.rs:139	-	-	-
 mul	total	undefined	-	-	comparability is a property of `<=`, not of `*`; it is `le/total`	order
-mul	distinct	proved	theorem mul_distinct peano.rs:836; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
-mul	injective	proved	theorem mul_injective peano.rs:861; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
-mul	transport	proved	theorem mul_congr kernel.rs:218	-	-	-
+mul	distinct	proved	theorem mul_distinct peano.rs:878; test crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	-	-	-
+mul	injective	proved	theorem mul_injective peano.rs:903; test crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	-	-	-
+mul	transport	proved	theorem mul_congr kernel.rs:238	-	-	-
 le	commutative	unwritten	-	2	false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal	-
 le	associative	undefined	-	-	`<=` is a relation, not an operation: there is nothing to associate	operation
 le	distributive-left	undefined	-	-	a relation does not distribute over an operation	operation
 le	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
 le	identity	proved	theorem le_refl order.rs:19; theorem zero_le order.rs:25	-	-	-
-le	cancellation	unwritten	-	3	a + c <= b + c |- a <= b: five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`, and no new lemma	-
+le	cancellation	proved	theorem le_cancel_right order.rs:123; test crates/burhan/tests/proofs.rs::a_term_cancels_on_the_right_of_an_inequality	-	-	-
 le	monotone	proved	theorem le_trans order.rs:104	-	-	-
 le	total	proved	theorem le_total total.rs:119; test crates/burhan/tests/total.rs::every_two_naturals_are_comparable	-	-	-
 le	distinct	unwritten	-	1	le_antisym: `add_cancel_at` on the two witness equations gives `k + j = 0`, and the step from there needs no new lemma - this line said `zero_sum_at` and the proof found otherwise	-
@@ -75,24 +70,24 @@ divmod	distinct	proved	theorem remainder_under_two divmod.rs:56	-	the divisor is
 divmod	injective	undefined	-	-	same: injectivity presupposes the function the relation does not give	operation
 divmod	transport	unwritten	-	1	no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists	-
 pow	commutative	unwritten	-	3	false: 2^3 = 8 and 3^2 = 9; no test asserts it	-
-pow	associative	proved	theorem pow_associative pow.rs:242; test crates/burhan/tests/proofs.rs::a_power_of_a_power_multiplies_the_exponents	-	-	-
+pow	associative	proved	theorem pow_associative pow.rs:253; test crates/burhan/tests/proofs.rs::a_power_of_a_power_multiplies_the_exponents	-	-	-
 pow	distributive-left	undefined	-	-	a relation does not distribute over an operation	operation
 pow	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
-pow	identity	unwritten	-	3	a^1 = a: `pow_zero` then `pow_succ` with `mul_comm` and `mul_one`, and no induction	-
+pow	identity	proved	theorem pow_identity pow.rs:21; test crates/burhan/tests/proofs.rs::the_first_power_of_a_base_is_the_base	-	-	-
 pow	cancellation	undefined	-	-	cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel	operation
-pow	monotone	proved	theorem pow_monotone pow.rs:358; test crates/burhan/tests/proofs.rs::a_power_grows_with_its_exponent	-	-	-
-pow	total	proved	theorem pow_total pow.rs:464; test crates/burhan/tests/proofs.rs::every_power_has_a_value	-	-	-
+pow	monotone	proved	theorem pow_monotone pow.rs:369; test crates/burhan/tests/proofs.rs::a_power_grows_with_its_exponent	-	-	-
+pow	total	proved	theorem pow_total pow.rs:471; test crates/burhan/tests/proofs.rs::every_power_has_a_value	-	-	-
 pow	distinct	undefined	-	-	distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function	operation
-pow	injective	proved	theorem pow_unique pow.rs:15; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
-pow	transport	proved	theorem pow_congr kernel.rs:633; test crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	-	-	-
-z	commutative	unwritten	-	2	`ZEq(a, b, c, d)` is `a + d = c + b`, so this is `add_comm` twice through `z_intro` and `z_elim`	-
-z	associative	unwritten	-	2	`add_assoc` through `z_intro` and `z_elim`	-
+pow	injective	proved	theorem pow_unique pow.rs:32; test crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent; test crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together; test crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation	-	-	-
+pow	transport	proved	theorem pow_congr kernel.rs:661; test crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation; test crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	-	-	-
+z	commutative	proved	theorem z_add_comm z.rs:65; test crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_order	-	-	-
+z	associative	proved	theorem z_add_assoc z.rs:82; test crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_bracketing	-	-	-
 z	distributive-left	undefined	-	-	a relation does not distribute over an operation	operation
 z	distributive-right	undefined	-	-	a relation does not distribute over an operation	operation
-z	identity	proved	theorem z_refl z.rs:29	-	-	-
-z	cancellation	unwritten	-	3	`add_cancel` through `z_intro` and `z_elim`	-
+z	identity	proved	theorem z_refl z.rs:44	-	-	-
+z	cancellation	proved	theorem z_cancel_right z.rs:116; test crates/burhan/tests/proofs.rs::an_integer_cancels_out_of_a_sum	-	-	-
 z	monotone	undefined	-	-	`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and monotonicity needs a `<=` on the integers	order
 z	total	undefined	-	-	`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and 'total' is a property of `<=`	order
-z	distinct	unwritten	-	3	no consumer	-
-z	injective	unwritten	-	3	no consumer	-
-z	transport	proved	theorem z_trans z.rs:74; theorem z_sym z.rs:35; test crates/burhan/tests/integers.rs::two_integer_equalities_compose; test crates/burhan/tests/integers.rs::symmetry_is_reversible	-	-	-
+z	distinct	proved	theorem z_distinct z.rs:161; test crates/burhan/tests/proofs.rs::two_different_integers_are_different	-	-	-
+z	injective	proved	theorem z_injective z.rs:144; test crates/burhan/tests/proofs.rs::writing_a_natural_as_an_integer_loses_nothing	-	-	-
+z	transport	proved	theorem z_trans z.rs:205; theorem z_sym z.rs:50; test crates/burhan/tests/integers.rs::two_integer_equalities_compose; test crates/burhan/tests/integers.rs::symmetry_is_reversible	-	-	-
