@@ -615,3 +615,4 @@ src/xlsx_write.rs|cmp|if cols > MAX_COLS {	none: unrecorded
 src/xlsx_write.rs|cmp|if rows > MAX_ROWS {	none: unrecorded
 src/xlsx_write.rs|cmp|} else if z + 25_569 <= 60 {	none: unrecorded
 src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
+src/video.rs|checked|.checked_add(len)	witness: start is a sample's offset in the file and len its size, both read from the file's own sample table; the checked add is the guard that the sample lies inside the bytes that were read, and a file whose sample points past its own end is refused by name instead of read

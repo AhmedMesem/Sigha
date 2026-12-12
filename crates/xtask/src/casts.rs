@@ -58,7 +58,11 @@ const LIST: &str = "gates/laws/casts.txt";
 /// cast the tree no longer has went with them. #233 lowered the pin to 1755 on the
 /// tree it measured; the removal lowers it further, and the number here is the
 /// count `--write` measured on this tree, not an arithmetic of the two.
-const LEGACY_PIN: usize = 1473;
+///
+/// The same day, the external video tool went and the reader that parsed its
+/// progress line went with it, which took one legacy row off the list: the pin
+/// follows that row down to 1472.
+const LEGACY_PIN: usize = 1472;
 
 const USAGE: &str = "usage: cargo xtask casts [--check] [--write] [--log FILE]";
 
