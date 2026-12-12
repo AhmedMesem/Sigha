@@ -1,0 +1,65 @@
+# The real samples this build is measured against, one line each, recorded here
+# instead of stored in git.
+#
+# The rule, from the owner of this tree on 12 December 2026: the repository is
+# code. A file a test needs from outside is not code, so the bytes stay out and
+# this file carries what git keeps about them - the digest, the length, where
+# they came from, and what each one is.
+#
+#   <sha256> <TAB> <bytes> <TAB> <path> <TAB> <source> <TAB> <what it is>
+#
+# `path` is where `cargo xtask fixtures --fetch` writes it, always under
+# `fixtures/`, which git ignores. The digest is checked on every fetch: a copy
+# that is not the recorded bytes is deleted rather than measured.
+#
+# A source is either an http(s) URL or `built:<program and input>`, for the
+# samples an encoder or an office suite wrote here. `--fetch` downloads the
+# first kind and prints the recipe for the second, because a recipe is the
+# honest source for a file nobody published.
+#
+# A `built:` digest is the bytes measured on one machine, not a reproduction:
+# measured on 12 December, two runs of ffmpeg 8.1.3's libvorbis encoder over the
+# same wav produced the same length and two different digests. So a person who
+# rebuilds a `built:` sample gets a different digest, and the honest move is to
+# measure that copy and record it - the digest is a witness to the file that was
+# opened, not a claim that the recipe is deterministic.
+#
+# Nothing in CI reads these. They are fetched and opened on a machine where a
+# person is doing the measuring, and the numbers that come out go in the report,
+# not in this repository.
+dbdcb9a9f8ec2c54ff99e99636059bbd57194ed84e2cca5e53853aef293faf42	30605	fixtures/images/hopper.png	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.png	Pillow's test image: 128x128 RGB, png
+ffe89a0ab0e94114e10777e7313d7fa83d634e34ebc2ea7479085cffa504c920	6412	fixtures/images/hopper.jpg	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.jpg	the same picture, jpeg
+3ad1cd060bff97c8090ca68efe9e25724e830bf5383397ffe7f448d5b825c6ad	3282	fixtures/images/hopper.webp	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.webp	the same picture, lossy webp
+f1a94f3add0a2e54365dc94b51da099bd0de8289b955fc8304a8627b7b0d6aea	49290	fixtures/images/hopper.bmp	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.bmp	the same picture, 24-bit bmp
+eec7740ad708ec31de3f64e9106de1123508d801ee96056eed30b0900d5ee1e1	49597	fixtures/images/hopper.tif	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.tif	the same picture, tiff
+19b8e092eee2eab632a36ee5644e362cb751cecaadb40bf4615334f3ffc6f1a5	15305	fixtures/images/hopper.gif	https://raw.githubusercontent.com/python-pillow/Pillow/main/Tests/images/hopper.gif	the same picture, gif
+3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113	1016315	fixtures/docs/tracemonkey.pdf	https://raw.githubusercontent.com/mozilla/pdf.js/master/web/compressed.tracemonkey-pldi-09.pdf	the PDF.js sample paper: 14 pages, 1 MB, a real text layer
+cf672f85411575de7e6996f11bf300f0c747749f0c6a288b0c931af0c324655c	9834	fixtures/docs/readme.md	https://raw.githubusercontent.com/mozilla/pdf.js/master/README.md	pdf.js's README, markdown with headings, lists and links
+9cc1c345c71bcc9b486b74cbf6063fa66f4bb5e0f603a4b3c3471ec2e5e8e355	3858	fixtures/docs/iris.csv	https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv	the iris data set, comma separated, 150 rows
+fa83229d18c854c2e2832f15902a1c100ebc97086aa25625e13cd7815cdbdda1	74702	fixtures/docs/viewer.html	https://raw.githubusercontent.com/mozilla/pdf.js/master/web/viewer.html	the pdf.js viewer page: a real html document
+0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594	10174	fixtures/docs/LICENSE.txt	https://raw.githubusercontent.com/mozilla/pdf.js/master/LICENSE	the pdf.js licence, plain text
+bee59f78664e1aa92d135a854f3410f25217525685ebb5a2fa15467e27fb05c8	9976	fixtures/docs/viewer.odt	built:libreoffice-7.3.7.2 from docs/viewer.html	LibreOffice wrote the viewer page as odt
+d0791b0f0f54596347b4fef7a05af7d82c830701024fa1ad6bd67df03088b0cb	6854	fixtures/docs/viewer.docx	built:libreoffice-7.3.7.2 from docs/viewer.odt	LibreOffice wrote it as docx
+92cd29447d7c06d735e13abf91dc347a55ac38e9560f60bce978b588c1f162b7	32590	fixtures/docs/viewer.rtf	built:libreoffice-7.3.7.2 from docs/viewer.odt	LibreOffice wrote it as rtf
+c72a70db81870a47b2d0d72b7816ab4f1fb5e697c585801dfbb85ea6fd3c6322	2299	fixtures/docs/viewer.epub	built:libreoffice-7.3.7.2 from docs/viewer.odt	LibreOffice wrote it as epub
+2fb1aadc091412f2fc154e9d016449e11f21386f4e8b8a5017a008e5b691ec92	8647	fixtures/docs/iris.xlsx	built:libreoffice-7.3.7.2 from docs/iris.csv	LibreOffice wrote the data set as xlsx
+bcd88dc8bd077bbde88be23f2c22dc34639b5a1c46458506a07590b1f62c2bce	3858	fixtures/docs/iris.tsv	built:python3 csv module from docs/iris.csv	the same rows, tab separated
+e3bacf2d9c9b058a423d96ec1ae7c686da7e71699f66c2dd5e2cf121610ec044	2293	fixtures/mesh/cornell_box.obj	https://raw.githubusercontent.com/tinyobjloader/tinyobjloader/master/models/cornell_box.obj	a real Wavefront obj: the Cornell box
+c4ebcc17156642a8e4df8564a09f730b54db236e783320d71af3e51de17e8315	50084	fixtures/mesh/pr2_head_pan.stl	https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/stl/binary/pr2_head_pan.stl	a real binary stl: the PR2 head pan
+4a0d69eecfce0672a50b71dc218cbacec6c53fe2445040c235c6314b1b2c41b9	2898	fixtures/mesh/Box.gltf	https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF/Box.gltf	Khronos's sample box, gltf with an external buffer
+3266a8e39b9f425b3341cbe5eec7849f44310256bfa651e6b8b40c85ce0ccafb	648	fixtures/mesh/Box0.bin	https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF/Box0.bin	the buffer Box.gltf names, which has to sit beside it
+ed52f7192b8311d700ac0ce80644e3852cd01537e4d62241b9acba023da3d54e	1664	fixtures/mesh/Box.glb	https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF-Binary/Box.glb	the same box as one glb
+7cbaaedb577ec71bb201f0d4b9d62020b941978e2bfa90c7c2e77af09087ffa8	105780	fixtures/drawing/sample.dxf	https://raw.githubusercontent.com/filestar/File-Type-Sample-Repository/master/dxf/sample.dxf	a real AutoCAD R12 (AC1009) drawing, 105 KB
+65ad024dba6f3028a5ac63e9c46e894592acfa91b0bf07640effd8c44e6e65e1	44178	fixtures/audio/tone.wav	built:ffmpeg-8.1.3-instinct sine 440 Hz 0.5 s, -c:a pcm_s16le	a real encoder's wav
+1ca0cf93cdb7e1e87e7077af52399ac8b446c6c189cd263fdb8dadbf1e4d9118	14279	fixtures/audio/tone.flac	built:ffmpeg-8.1.3-instinct from audio/tone.wav, -c:a flac	flac
+68ce1c97ac040200759fadf241fa0bc0d4734e942382c22c60c9c5aad420efec	9239	fixtures/audio/tone.mp3	built:ffmpeg-8.1.3-instinct from audio/tone.wav, -c:a libmp3lame -b:a 128k	mp3
+7ffcba238825d0cd1bab71d590b64596ba5155ff7955bc966097224758b2f9cb	6675	fixtures/audio/tone.aac	built:ffmpeg-8.1.3-instinct from audio/tone.wav, -c:a aac -b:a 96k -f adts	aac in adts
+031df41eeedb669cf883318f58af9f04558ddd343724d5c2bf6d9d4c1492c736	4556	fixtures/audio/tone.ogg	built:ffmpeg-8.1.3-instinct from audio/tone.wav, -c:a libvorbis -q:a 4	ogg vorbis
+02ab51c310e3301c8a06c55802b1cc75a52d57eb26308b0cbdd9ea30fa7c55af	7413	fixtures/audio/tone.m4a	built:ffmpeg-8.1.3-instinct from audio/tone.wav, -c:a aac -b:a 96k	aac in mp4
+f0f735df82e59698bec9ac03d3745475feff2c58078206240b350f374a0993f1	8446	fixtures/video/clip.mp4	built:ffmpeg-8.1.3-instinct testsrc 320x240 1 s, -c:v libx264 (High profile)	H.264 High: the picture this build refuses
+29d37458ed9610d1aadb3a0b4c3bd065071d6b84a589528b1a5c9a977bc3a56c	8166	fixtures/video/clip-main.mp4	built:ffmpeg-8.1.3-instinct testsrc 320x240 1 s, -c:v libx264 -profile:v main	H.264 Main: B slices, refused by name
+13673e26b4befb4efabbe4a4d59a190fb35255bdfcbb162ca4946ae0fd9afc53	10462	fixtures/video/clip-baseline.mp4	built:ffmpeg-8.1.3-instinct testsrc 320x240 1 s, -c:v libx264 -profile:v baseline	H.264 Baseline: the one this build decodes
+894cbb00e8f7a6c9cd37ca482dcf2cf8a2842a4074bf75fa4936439f436abcec	8211	fixtures/video/clip.mkv	built:ffmpeg-8.1.3-instinct -c copy of video/clip.mp4	the same stream in matroska
+20000bf93d5464c3a96036e5fa547eb17363f2a0d7ca57be67a64723e42877f9	56710	fixtures/video/clip.avi	built:ffmpeg-8.1.3-instinct from video/clip.mp4, -c:v mpeg4	MPEG-4 Part 2 in avi: decodes
+f483517b3e7e0c0b4e9685277a84553499e1b35db5e6f2faf7bc8ef6b0f04127	8393	fixtures/video/clip.mov	built:ffmpeg-8.1.3-instinct -c copy of video/clip.mp4	the same stream in quicktime
+27f87b5f155be74a8aea75de1db2f85097ec016fc0aa4050a9ce08174f5b43a3	14476	fixtures/video/clip.ts	built:ffmpeg-8.1.3-instinct -c copy -f mpegts of video/clip.mp4	the same stream as an MPEG transport stream
