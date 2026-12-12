@@ -67,3 +67,80 @@ mod tests {
         assert!(mask_is_the_fields_top(127).is_err(), "a field of 127 bits has no top");
     }
 }
+
+/// The bit a shift table puts at position `k`: `2^k`, the one number whose bit
+/// `k` is set and whose others are not.
+///
+/// `pow::pow_at` is the whole proof. What this adds is the name the site uses
+/// and the range the caller has to know: a table that covers positions `0..=k`
+/// builds each of its entries this way, and `two_positions_are_two_bits` says
+/// two of them never land on one bit.
+pub fn shift_entry_is_a_bit(k: u32) -> Result<Thm, Error> {
+    pow::pow_at(2, u128::from(k))
+}
+
+/// `2^k = 2^j -> False`: two positions in a shift table are two different bits.
+///
+/// The equation is assumed and `lit_ne` refuses it, because the two numerals
+/// differ whenever the positions do. No rule is added: `assume`, `lit_ne` and
+/// `imp_intro` are the kernel's own, and the numerals are computed here.
+pub fn two_positions_are_two_bits(k: u32, j: u32) -> Result<Thm, Error> {
+    if k == j {
+        return Err(Error::Shape(
+            "two_positions_are_two_bits: the two positions are the same position",
+        ));
+    }
+    if k >= 127 || j >= 127 {
+        return Err(Error::Numeral(
+            "two_positions_are_two_bits: a bit position of 127 or more has no numeral here",
+        ));
+    }
+    let (a, b) = (1u128 << k, 1u128 << j);
+    let hyp = Prop::Eq(Expr::lit(a), Expr::lit(b));
+    let assumed = assume(hyp.clone())?;
+    let no = lit_ne(&assumed)?;
+    imp_intro(&hyp, &no)
+}
+
+#[cfg(test)]
+mod shift_tests {
+    use super::*;
+
+
+    /// The number a Peano numeral stands for: `pow_at` steps the exponent, so
+    /// the exponent arrives as successors of zero rather than as one literal.
+    fn succ_count(e: &Expr) -> u128 {
+        match e {
+            Expr::Succ(inner) => 1 + succ_count(inner),
+            Expr::Lit(n) => *n,
+            other => panic!("not a numeral: {other:?}"),
+        }
+    }
+
+    /// Every position a table covers gives the bit the code's own shift gives.
+    #[test]
+    fn a_position_in_a_table_is_the_bit_the_shift_writes() -> Result<(), Error> {
+        for k in 0..=9u32 {
+            let t = shift_entry_is_a_bit(k)?;
+            match t.concl() {
+                Prop::Pow(base, exp, value) => {
+                    assert_eq!(base, &Expr::lit(2), "the base of a bit");
+                    assert_eq!(succ_count(exp), u128::from(k), "the position");
+                    assert_eq!(value, &Expr::lit(1u128 << k), "the bit at {k}");
+                }
+                other => panic!("the entry is not a power: {other:?}"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Two positions are two bits, and the same position is refused.
+    #[test]
+    fn two_positions_are_two_bits_and_one_position_is_refused() -> Result<(), Error> {
+        let t = two_positions_are_two_bits(1, 9)?;
+        assert_eq!(t.hyps().len(), 0, "the claim is closed");
+        assert!(two_positions_are_two_bits(4, 4).is_err(), "one position is not two");
+        assert!(two_positions_are_two_bits(0, 127).is_err(), "127 has no bit here");
+        Ok(())
+    }
+}
