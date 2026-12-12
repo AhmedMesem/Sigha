@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 36 `mod`, 830 `use`, 827 path expressions written in the code. Glob imports in this tree: **93**, in **56** of the 528 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
+Edges: 36 `mod`, 830 `use`, 829 path expressions written in the code. Glob imports in this tree: **93**, in **56** of the 529 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
 
 ## Crates
 
@@ -929,7 +929,7 @@ graph LR
 
 ### `xtask`
 
-38 modules.
+39 modules.
 
 ```mermaid
 graph LR
@@ -946,6 +946,7 @@ graph LR
   crate__generated__tests(["generated::tests"])
   crate__git_identity(["git_identity"])
   crate__graph(["graph"])
+  crate__growth(["growth"])
   crate__guard(["guard"])
   crate__hooks(["hooks"])
   crate__json(["json"])
@@ -979,7 +980,7 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1387 |
+| EXTRACTED | 1389 |
 | INFERRED | 306 |
 | AMBIGUOUS | 0 |
 

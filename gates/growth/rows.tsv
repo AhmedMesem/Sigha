@@ -1,0 +1,39 @@
+# Growth rows: how a function's cost moves with one named parameter, and the
+# equation that describes it.
+#
+# `function<TAB>parameter<TAB>kind<TAB>form<TAB>fit sizes<TAB>check size<TAB>repeats<TAB>limit slope<TAB>driver`
+#
+# `parameter` names the thing that grows. A row without one is refused: a ratio
+# with no named axis is a number nobody can act on.
+#
+# `kind` is `steps` (the kernel's step count, fixed and machine-independent, the
+# only honest measure for a proof) or `ms` (wall time, which the machine moves and
+# which therefore needs repeats).
+#
+# `form` is the shape the row claims for its cost, and the coefficients are fitted
+# from the measurement: `linear` (a*n+b), `quadratic` (a*n^2+b*n+c) or `power`
+# (a*n^p). The equation is a DESCRIPTION of the range it was fitted to, not a
+# proof and not a law: it is written beside the numbers it came from, with the
+# error at every point, and it is checked at one size that was never fitted to.
+# Nothing here is proved; what burhan proves is a step count and an equivalence.
+#
+# `check size` is inside the fitted range and not one of the fitted sizes: the
+# equation is held to a point it never saw, so a model that only describes its own
+# data shows up. It is not outside the range, because a description is not an
+# extrapolation and a row here does not claim one. A model more than 15% off there
+# is a failure; the number is in the source beside the constant.
+#
+# `limit slope` is the growth the row refuses to pass, on the slope and not on the
+# equation, because an equation describes and a slope refuses.
+#
+# The prover's range starts at 8 terms on purpose: across 2..32 the local slope
+# falls from 3.97 to 2.16 and no single power law is within 32% at a held-out 8,
+# which is the setup at small sizes talking. From 8 terms the slope settles at
+# 2.16-2.18 and one power law holds across the range.
+#
+# The verdict comes from the last fitted pair only: at small sizes the cost of
+# setting the run up is most of the number, and the prover row below reads 3.97
+# across its first two sizes and 2.25 across its last two for the same family.
+function	parameter	kind	form	fit sizes	check size	repeats	limit slope	driver
+burhan::prove::prove_goal	number of terms reversed	steps	power	8,16,32,64	24	1	2.32	prover-reversal
+laws::limit_sites	files walked	ms	linear	64,128,512,1024	256	5	1.30	walk-files
