@@ -1,16 +1,16 @@
 crates/sigha-base/src/base64.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:22
 crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
 crates/sigha-codecs/src/media/audio/aac.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/aac_dec.rs:2
-crates/sigha-codecs/src/media/audio/aac_dec.rs	foreign: fixtures/audio/ts_aac.ts	on-path: crates/sigha-codecs/src/media/audio/mod.rs:93
-crates/sigha-codecs/src/media/audio/flac.rs	foreign: fixtures/audio/mp2.reference.flac	on-path: crates/sigha-codecs/src/media/audio/mod.rs:90
-crates/sigha-codecs/src/media/audio/mp2.rs	foreign: fixtures/audio/ts_mp2.ts	on-path: crates/sigha-codecs/src/media/audio/mod.rs:122
-crates/sigha-codecs/src/media/audio/mp3.rs	foreign: fixtures/audio/chirp_tagged.mp3	on-path: crates/sigha-codecs/src/media/audio/mod.rs:127
-crates/sigha-codecs/src/media/audio/opus.rs	foreign: fixtures/audio/chirp_opus.opus	on-path: crates/sigha-codecs/src/media/audio/mod.rs:137
+crates/sigha-codecs/src/media/audio/aac_dec.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:93
+crates/sigha-codecs/src/media/audio/flac.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:90
+crates/sigha-codecs/src/media/audio/mp2.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:122
+crates/sigha-codecs/src/media/audio/mp3.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:127
+crates/sigha-codecs/src/media/audio/opus.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:137
 crates/sigha-codecs/src/media/audio/opus_celt_energy.rs	not-a-reader: CELT is not built yet (the Opus reader refuses it), so this is the probability table for an engine that is unfinished; no path	off-path: no caller in the tree
 crates/sigha-codecs/src/media/audio/opus_ogg.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
 crates/sigha-codecs/src/media/audio/opus_packet.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/opus_ogg.rs:166
 crates/sigha-codecs/src/media/audio/opus_range.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/opus_celt.rs:16
-crates/sigha-codecs/src/media/audio/vorbis.rs	foreign: fixtures/audio/chirp_vorbis.ogg	on-path: crates/sigha-codecs/src/media/audio/mod.rs:139
+crates/sigha-codecs/src/media/audio/vorbis.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:139
 crates/sigha-codecs/src/media/audio/wav.rs	gap: the only wav in the tree is chirp.wav, made by our own harness (make_chirp)	on-path: crates/sigha-codecs/src/media/audio/mod.rs:89
 crates/sigha-codecs/src/media/container/mpegts.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/mod.rs:433
 crates/sigha-codecs/src/media/video/h264/avcc.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/video/source.rs:224
@@ -37,7 +37,7 @@ crates/sigha-net/src/crypto/aead.rs	not a format reader: a crypto primitive that
 crates/sigha-net/src/crypto/gcm.rs	not a format reader: a crypto primitive that takes bytes and a key	on-path: crates/sigha-net/src/crypto/tls.rs:285
 crates/sigha-net/src/crypto/x509.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:14
 crates/sigha-squashfs/src/appimage.rs		on-path: crates/sigha-appimage/src/launcher.rs:47
-crates/sigha-squashfs/src/lib.rs	foreign: fixtures/squashfs/v4-gzip-128k.sqfs	on-path: src/pdf_write.rs:1185
+crates/sigha-squashfs/src/lib.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: src/pdf_write.rs:1185
 crates/sigha-text/src/cff.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-formats/src/pdf_cff.rs:3
 crates/sigha-text/src/font.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/lawha/src/draw_export.rs:20
 crates/sigha-text/src/font_cache.rs	gap: no provenance recorded for this format's fixtures	on-path: src/pdf_raster.rs:568

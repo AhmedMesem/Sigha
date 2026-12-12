@@ -43,24 +43,21 @@
 use std::path::{Path, PathBuf};
 /// The harness binaries the gate runs. Each one exits non-zero on a failed
 /// check or panics on an assertion, takes no arguments, and needs no network.
-const HARNESS_CHECKS: [&str; 23] = [
+const HARNESS_CHECKS: [&str; 20] = [
     "aead_check",
     "aes_check",
     "annex_b_dispatch",
     "bn_check",
     "cabac_alignment",
-    "cabac_i_slice",
     "check_cabac_init",
     "cli_check",
     "crypto_check",
     "curve_check",
-    "decoded_size_guard",
     "der_check",
     "ecdsa_check",
     "hevc_intra_refs",
     "mark_cache_two_faces",
     "net_check",
-    "pdf_tables_truth",
     "pem_check",
     "repair_writes",
     "roots_check",
@@ -80,7 +77,19 @@ const HARNESS_BUILDS_FIRST: [(&str, &[&str]); 1] = [("cli_check", &["netsrv"])];
 /// be run here. A name in this list is a declaration, not a skip: the point of
 /// writing it down is that the alternative is a binary nobody ever decided
 /// about.
-const HARNESS_NOT_RUN: [(&str, &str); 28] = [
+const HARNESS_NOT_RUN: [(&str, &str); 31] = [
+    (
+        "pdf_tables_truth",
+        "its input is fixtures/pdf-tables/truth/manifest.tsv, the cell-by-cell truth read by hand out of twelve table PDFs and written down as .tsv. The truth files were removed on 12 December with the rest of the 219 files the tree did not write, and a truth table this build produced from its own extractor would score the extractor against itself",
+    ),
+    (
+        "decoded_size_guard",
+        "its input is fixtures/decoded-size/decoded-size.tsv: byte counts ffmpeg wrote for a decoded picture, measured outside this tree and recorded so the guard would not be checked against its own arithmetic. The 219 files the tree did not write were removed on 12 December, and a table this build computed would be the guard agreeing with itself",
+    ),
+    (
+        "cabac_i_slice",
+        "its input is another decoder's per-bin trace of a stream this tree did not write: fixtures/cabac/vss-slice0.bins and vss-slice1.bins, recorded from the H.264 reference decoder built with its tracing on. The 219 files the tree did not write were removed on 12 December, and nothing in this tree can stand in for another decoder's trace - a trace this build wrote would agree with this build",
+    ),
     (
         "stream_scan",
         "an instrument, not a check, and it says so in its own first paragraph: it prints the stream values that reach arithmetic, an index, an allocation, a loop count or a shift before anything bounds them, and a gate at its precision would teach people to ignore it. Its window is 45 lines, so a bound further up the same function is out of sight, and a bound in another file cannot be seen at all - the rows it prints need a hand. Its own tests do run in the suite; this list is about what the gate would make of the binary",

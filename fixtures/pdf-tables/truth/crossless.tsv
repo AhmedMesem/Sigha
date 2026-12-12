@@ -1,6 +1,0 @@
-# doc: crossless.pdf
-# class: grid-not-closed
-# page: 1
-# table: none
-# the page draws two single-cell boxes, 'Arial' and 'Times', side by side, each border painted twice.
-# They are not a table: a reader that returns one has invented a structure the page does not have.

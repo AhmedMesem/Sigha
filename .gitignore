@@ -15,3 +15,10 @@ target/
 docs/burhan-matrix.md
 gates/matrix/burhan-statements.tsv
 gates/matrix/burhan.tsv
+# The baselines are captures of one machine, not properties of the tree: perf's
+# numbers are this box's timings, and ra-diagnostics is one local rust-analyzer
+# run. They are written by `cargo xtask perf --write-baseline` and
+# `cargo xtask ra-baseline` and kept out of the tree.
+crates/xtask/data/baseline.txt
+crates/xtask/data/ra-diagnostics.baseline
+crates/xtask/data/ra-diagnostics.meta

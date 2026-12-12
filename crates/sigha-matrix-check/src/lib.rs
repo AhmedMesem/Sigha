@@ -7,9 +7,11 @@
 //! a small sample file for each input format, and reports where the two differ.
 //!
 //! What it does not prove: that a real file of each format converts end to end.
-//! A sample here only has to be identified as its format, so a decoder can be
-//! reached. Proving the conversion itself needs a frozen real file per format,
-//! the way the inflate corpus pins its own bytes.
+//! Every sample here is built in this crate (`sample`), and only has to be
+//! identified as its format so a decoder can be reached. The frozen real file
+//! per format that used to stand behind fifteen of these rows is gone: the tree
+//! carries no files it did not write, so a row that says "converts" is checked
+//! as far as a stub reaches and no further.
 //!
 //! The route is `audio_out::convert`, not a parallel copy of it: it is the code
 //! the window and the command line run.
@@ -58,8 +60,9 @@ pub struct Row {
     pub declared: String,
     pub answer: Answer,
     pub detail: String,
-    /// "frozen" when the route was handed a real file an encoder wrote, "stub"
-    /// when it was handed only enough bytes to be identified.
+    /// "stub" when the route was handed only enough bytes to be identified.
+    /// It was "frozen" for a real file an encoder wrote, and no row is that now:
+    /// the tree carries no sample it did not build.
     pub source: &'static str,
 }
 
@@ -96,10 +99,6 @@ impl Row {
         )
     }
 
-    /// The baseline line for this row: extension, declared state, observed answer.
-    pub fn key(&self) -> String {
-        format!("{} {} {} {}", self.ext, self.source, self.declared, self.answer.label())
-    }
 
     fn declared_state(&self) -> State {
         // Recovered from the printed state, so the row carries one source.
@@ -124,29 +123,6 @@ fn state_name(state: State) -> &'static str {
         State::Refused(Why::NoReader) => "no-reader",
         State::Absent => "absent",
     }
-}
-
-/// One real file per format, written once by `fixtures/audio/make.sh` with an
-/// encoder and frozen here. A format with no line has no encoder in reach, and
-/// is walked with a stub instead.
-pub fn frozen(ext: &str) -> Option<&'static [u8]> {
-    Some(match ext {
-        "wav" => include_bytes!("../fixtures/audio/wav.wav"),
-        "flac" => include_bytes!("../fixtures/audio/flac.flac"),
-        "mp3" => include_bytes!("../fixtures/audio/mp3.mp3"),
-        "mp2" => include_bytes!("../fixtures/audio/mp2.mp2"),
-        "aac" => include_bytes!("../fixtures/audio/aac.aac"),
-        "ogg" => include_bytes!("../fixtures/audio/ogg.ogg"),
-        "opus" => include_bytes!("../fixtures/audio/opus.opus"),
-        "m4a" => include_bytes!("../fixtures/audio/m4a.m4a"),
-        "mka" => include_bytes!("../fixtures/audio/mka.mka"),
-        "ac3" => include_bytes!("../fixtures/audio/ac3.ac3"),
-        "aiff" => include_bytes!("../fixtures/audio/aiff.aiff"),
-        "au" => include_bytes!("../fixtures/audio/au.au"),
-        "caf" => include_bytes!("../fixtures/audio/caf.caf"),
-        "wma" => include_bytes!("../fixtures/audio/wma.wma"),
-        _ => return None,
-    })
 }
 
 /// The sample written for each input format. A sample only has to be enough for
@@ -286,11 +262,8 @@ pub fn sample(ext: &str) -> Vec<u8> {
 
 /// Run one input format through the audio route at the wav target.
 pub fn walk_audio(dir: &Path, ext: &str) -> Row {
-    let (bytes, source) = match frozen(ext) {
-        Some(f) => (f.to_vec(), "frozen"),
-        None => (sample(ext), "stub"),
-    };
-    walk_bytes(dir, ext, ext, &bytes, source)
+    let bytes = sample(ext);
+    walk_bytes(dir, ext, ext, &bytes, "stub")
 }
 
 /// Walk one file against one cell, so a format that carries more than one codec
@@ -362,15 +335,6 @@ pub fn walk_audio_rows() -> Vec<Row> {
             rows.push(walk_audio(&dir, ext));
         }
     }
-    // A format with more than one codec inside it gets one probe per codec, so
-    // a single cell that cannot tell them apart shows up as what it is.
-    rows.push(walk_bytes(
-        &dir,
-        "mp2-mpeg2",
-        "mp2",
-        include_bytes!("../fixtures/audio/mp2-mpeg2.mp2"),
-        "frozen",
-    ));
     let _ = std::fs::remove_dir_all(&dir);
     rows
 }
@@ -383,34 +347,6 @@ pub fn disagreements(rows: &[Row]) -> Vec<&Row> {
 /// The rows the table claims need no decoder and that reached one anyway.
 pub fn notes(rows: &[Row]) -> Vec<&Row> {
     rows.iter().filter(|r| r.soft()).collect()
-}
-
-/// The baseline: rows that already disagree, recorded so a new disagreement is
-/// what breaks the build rather than the ones we know about. The same shape the
-/// tree uses for the analyzer's own diagnostics.
-pub fn baseline() -> Vec<String> {
-    include_str!("../baseline.txt")
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_string)
-        .collect()
-}
-
-/// What the baseline says that the walk no longer sees, and what the walk sees
-/// that the baseline does not.
-pub fn against_baseline(rows: &[Row]) -> (Vec<String>, Vec<String>) {
-    let known = baseline();
-    let mut seen: Vec<String> = rows
-        .iter()
-        .filter(|r| r.hard() || r.soft())
-        .map(Row::key)
-        .collect();
-    seen.sort();
-    let mut unseen = known.clone();
-    unseen.retain(|k| !seen.contains(k));
-    let fresh: Vec<String> = seen.iter().filter(|k| !known.contains(k)).cloned().collect();
-    (fresh, unseen)
 }
 
 pub fn table(rows: &[Row]) -> String {
