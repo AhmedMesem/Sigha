@@ -191,14 +191,14 @@ jobs:
       # it read was empty, which on a push to main is the honest state (there is
       # nothing ahead of main), so that code is allowed and prints what it verified.
       #
-      # `mutate --check` is 181 s of the 259 s this step takes, and it is the one
-      # check here whose verdict cannot differ on a pull request from the verdict a
-      # push to main gets minutes later: it mutates the tree and runs the suite, and
-      # the tree is the same tree. It runs on main, and on a pull request only when
-      # that pull request carries the `mutate` label. The decision is
-      # `.github/scripts/label-gated.sh`, which runs the check whenever it cannot
-      # read the event or the labels, because a check skipped by mistake reads as a
-      # pass. Every other check here still runs on every pull request.
+      # `mutate --check` is 181 s of the 218 s this step took in run 48923751606, and it is the one check
+      # here whose verdict cannot differ on a pull request from the verdict a push to
+      # main gets minutes later: it mutates the tree and runs the suite, and the tree is
+      # the same tree. So it is scheduled rather than paid per merge - nightly on main in
+      # `.github/workflows/mutate.yml` - and a pull request that touches a limit asks for
+      # it now with the `mutate` label. A mutant then lives at most until the next
+      # nightly, which is the trade the owner chose: the gap between merges was 88% this
+      # job. Every other check here still runs on every push and every pull request.
       - name: the checks
         # The range the trailer check reads: the tree this job measures is the merge
         # result, and the commits it judges are the ones that will land. On a pull
@@ -217,10 +217,17 @@ jobs:
           cargo xtask matrix --check
           cargo xtask fixtures --check
           cargo xtask checks-wired --check
-          if .github/scripts/label-gated.sh mutate; then
+          # `mutate --check` is the one check here that does not run on a push to main
+          # any more: it is 181 s of this step's 218 s, and the gap between two merges was
+          # 88% this job. It runs
+          # nightly on main (`.github/workflows/mutate.yml`) and on a pull request that
+          # carries the `mutate` label. The check is not skipped - it is scheduled - so a
+          # mutant lives at most until the next nightly, and a pull request that touches a
+          # limit can ask for the verdict now.
+          if [ "${{ github.event_name }}" = "pull_request" ] && .github/scripts/label-gated.sh mutate; then
             cargo xtask mutate --check
           else
-            echo "mutate --check: not run, this pull request does not carry the \`mutate\` label (it runs on every push to main)"
+            echo "mutate --check: not run here - it runs nightly on main (.github/workflows/mutate.yml) and on a pull request that carries the \`mutate\` label"
           fi
           cargo xtask fuzz
           cargo xtask sweeps
@@ -307,22 +314,6 @@ jobs:
             exit 1
           fi
 
-      # The window layer's macOS arm is compiled here for both darwin targets. It used to be
-      # x86_64 only, because sigha-codecs refused every non-x86_64 target and the sigha lib
-      # depends on that crate unconditionally, so an aarch64 check stopped in the codecs
-      # before the window layer was reached. The kernels are behind a build-time cfg now and
-      # the whole workspace is checked for aarch64, window layer included.
-      #
-      # Still a type-check: no link, no SDK, nothing run. The macos workflow is the one that
-      # builds and runs the app on an Apple machine.
-      - name: type-check the macOS window layer for both darwin targets
-        run: |
-          set -euo pipefail
-          rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          cargo check --locked --target x86_64-apple-darwin
-          cargo check --locked --workspace --all-targets --target aarch64-apple-darwin
-          echo "aarch64-apple-darwin: the whole workspace, every target, type-checks"
-
       - name: what this job proved
         if: always()
         run: |
@@ -332,10 +323,9 @@ jobs:
             echo "- ran: the doctests nextest does not run (cargo test --doc). The workspace suite is not here: it runs in the suite job, five shards, and this job does not run it a second time."
             echo "- ran: the checks the gate used to aggregate, one command each (laws --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
             echo "- ran: the two clippy checks that ran nowhere until now (clippy-sites, clippy-pin-scan), as steps of their own so a red one names itself"
-            echo "- ran or asked for: mutate --check, 181 s of the 259 s this step takes. It runs on every push to main, and on a pull request only when the pull request carries the `mutate` label (`.github/scripts/label-gated.sh`, which runs it whenever it cannot read the event or the labels)."
+            echo "- ran or asked for: mutate --check, 181 s of the 218 s this step took in run 48923751606. It runs nightly on main (`.github/workflows/mutate.yml`), and on a pull request that carries the `mutate` label; a push to main does not pay for it."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
-            echo "- type-checked only: the macOS window layer for x86_64 darwin (cargo check, no link, no SDK, nothing run)"
-            echo "- type-checked only: the whole workspace for aarch64 darwin (cargo check --workspace --all-targets, no link, no SDK, nothing run)"
+            echo "- the darwin type-checks are not here: they run in the macos job, on a runner that has the SDK, and a merge does not wait on that job"
             echo "- skipped: the Vulkan rows, because a hosted runner has no DRM device and no Vulkan driver that llvmpipe is pinned to here"
             echo "- not covered: anything about Windows or macOS"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -499,6 +489,18 @@ jobs:
         run: |
           cargo check
 
+      # The window layer's macOS arm for both darwin targets, moved here from the linux
+      # job. There it was a cross-check from a host with no SDK, and it was 23 s on the
+      # path every merge waits on; here it runs on the same commit, on a machine that has
+      # the SDK, and nothing on the merge path waits for this job.
+      - name: the macOS window layer for both darwin targets
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo check --locked --target x86_64-apple-darwin
+          cargo check --locked --workspace --all-targets --target aarch64-apple-darwin
+          echo "aarch64-apple-darwin: the whole workspace, every target, type-checks"
+
       - name: the app (check of the macOS window arm)
         id: app
         continue-on-error: true
@@ -510,6 +512,7 @@ jobs:
           {
             echo "### macos"
             echo "- ran: check of the portable crates (formats, core, codecs) on arm64 macOS"
+            echo "- ran: the whole workspace for x86_64 darwin and aarch64 darwin, every target (cargo check, no link)"
             echo "- the app itself: ${{ steps.app.outcome }} (a check, not a link: it compiles the macOS window arm against a real SDK, and a wrong framework symbol would not be caught here)"
             echo "- skipped: every window and input check, because there is no window to gate"
           } >> "$GITHUB_STEP_SUMMARY"
