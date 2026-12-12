@@ -402,7 +402,7 @@ fn vmhwm(pid: u32) -> Option<u64> {
 }
 
 fn md5_hex(bytes: &[u8]) -> String {
-    let digest = crate::md5::md5(bytes);
+    let digest = sigha_base::hash::md5::md5(bytes);
     let mut s = String::with_capacity(32);
     for b in digest {
         s.push_str(&format!("{b:02x}"));

@@ -79,7 +79,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     match std::fs::read(out) {
         Ok(bytes) => {
-            let digest = crate::md5::md5(&bytes);
+            let digest = sigha_base::hash::md5::md5(&bytes);
             let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
             println!("{hex}  {out} ({} bytes)", bytes.len());
             0
