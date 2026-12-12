@@ -23,6 +23,7 @@ fn an_exponent_is_rewritten_across_an_equation() {
     let out = pow_congr(&eq, &power).expect("rewrite the exponent");
     assert_eq!(out.concl(), &Prop::Pow(lit(2), b, c));
     assert_eq!(out.hyps(), &[Prop::Pow(lit(2), Expr::var("b") + lit(0), Expr::var("c"))]);
+    println!("{}", out.measure_line());
 }
 
 /// The base can be rewritten the same way, which is the direction the rule was
@@ -37,6 +38,7 @@ fn a_base_is_rewritten_across_an_equation() {
 
     let out = pow_congr(&eq, &power).expect("rewrite the base");
     assert_eq!(out.concl(), &Prop::Pow(b, c, lit(8)));
+    println!("{}", out.measure_line());
 }
 
 /// Every occurrence is rewritten, and only the ones the equation names.
@@ -52,4 +54,7 @@ fn every_occurrence_is_rewritten() {
         pow_congr(&eq, &power).unwrap_err(),
         Error::Mismatch("pow_congr: the equation's left side does not occur in the power")
     );
+    // The claim here is the refusal, so there is no conclusion to measure: the
+    // line reports the theorem the rule refused on.
+    println!("{}", power.measure_line());
 }

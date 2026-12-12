@@ -20,4 +20,5 @@ fn every_two_naturals_are_comparable() {
         peano::show(t.concl()),
         "forall a. forall b. (exists k. (a + k) = b or exists k. (b + k) = a)"
     );
+    println!("{}", t.measure_line());
 }

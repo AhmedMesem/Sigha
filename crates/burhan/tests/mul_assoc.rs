@@ -31,4 +31,5 @@ fn the_theorem_is_what_it_says() {
     // and the report rebuilds it, so `peano::report` cannot quietly drop it
     let report = peano::report().expect("report");
     assert!(report.contains("mul_assoc:"), "report names mul_assoc");
+    println!("{}", t.measure_line());
 }

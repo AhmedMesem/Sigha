@@ -25,6 +25,7 @@ fn le_is_not_commutative() {
         refused.is_err(),
         "one is not at most zero, and the kernel has to refuse it rather than widen"
     );
+    println!("{}", holds.measure_line());
 }
 
 /// A power is not commutative: `2^3` is eight and `3^2` is nine, and the
@@ -58,5 +59,6 @@ fn a_power_is_not_commutative() -> Result<(), kernel::Error> {
         "eight is not nine, and the numerals say so: {:?}",
         no.concl()
     );
+    println!("{}", two_cubed.measure_line());
     Ok(())
 }
