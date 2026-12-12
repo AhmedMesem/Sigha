@@ -17,7 +17,7 @@
 //! and `tools/call`. `tool` is the shape of a tool, so the table in the
 //! application is data and adding a tool is one line there. `json` is the writer
 //! the tree did not have; the reader is the tree's own, reachable now as
-//! `sigha_base::json`.
+//! `sigha_json`.
 //!
 //! `gate` is the only door a path comes through, and it is the part of the
 //! design above that is built rather than described: `Wanted` is the string an
@@ -68,7 +68,7 @@
 //! Framing is one JSON object per line, UTF-8, newline terminated, one mebibyte
 //! per line, longer refused. No length headers: both ends are ours, and a line
 //! reader is `fill_buf` on a `BufRead`. The JSON reader is the tree's own, at
-//! `crates/sigha-base/src/mesh/json.rs`, reachable now as `sigha_base::json`.
+//! `crates/sigha-base/src/mesh/json.rs`, reachable now as `sigha_json`.
 //! The writer it never had is `crate::json`: not the build-time one in `xtask`,
 //! which cannot be linked here, and not a second JSON in the tree.
 //!

@@ -26,12 +26,12 @@ struct Counts {
     rules: usize,
 }
 
-fn count(doc: &fileconv::base::model::Doc) -> Counts {
-    use fileconv::base::model::Block;
+fn count(doc: &sigha_model::Doc) -> Counts {
+    use sigha_model::Block;
     let mut c = Counts::default();
     for b in &doc.blocks {
         c.blocks += 1;
-        let inlines: &[fileconv::base::model::Inline] = match b {
+        let inlines: &[sigha_model::Inline] = match b {
             Block::Heading(_, i) => { c.headings += 1; i }
             Block::Para(i) => { c.paras += 1; i }
             Block::List { items, .. } => { c.lists += 1; for (_, i) in items { walk(i, &mut c); } &[] }
@@ -51,7 +51,7 @@ fn count(doc: &fileconv::base::model::Doc) -> Counts {
     c
 }
 
-fn walk(inlines: &[fileconv::base::model::Inline], c: &mut Counts) {
+fn walk(inlines: &[sigha_model::Inline], c: &mut Counts) {
     for i in inlines {
         c.inlines += 1;
         c.chars += i.text.chars().count();

@@ -11,7 +11,7 @@
 //! What is deliberately not here: rasterisation, page layout, or a colour palette.
 //! A colour is carried as the file stated it (an index or a true colour), because
 //! resolving an index is the renderer's table and the index is the file's own
-//! data. Units are the shared [`sigha_base::unit::Unit`], recorded and never applied.
+//! data. Units are the shared [`sigha_unit::Unit`], recorded and never applied.
 //!
 //! Every reader in this module returns the document plus a [`Report`] naming what
 //! it ignored, flattened or assumed, and anything it cannot express is refused by
@@ -21,7 +21,7 @@
 use sigha_base::GlyphOutlines;
 
 use crate::draw::text::text_box;
-use sigha_base::unit::{Convention, Unit, UpAxis};
+use sigha_unit::{Convention, Unit, UpAxis};
 use std::fmt;
 
 /// A point in the drawing's own plane, in the drawing's own unit.

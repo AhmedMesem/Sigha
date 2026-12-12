@@ -19,6 +19,7 @@ devtools = []
 scalar-simd = []
 
 [dependencies]
+sigha-audio = { path = "../sigha-audio" }
 sigha-base = { path = "../sigha-base" }
 sigha-guardmax = { path = "../sigha-guardmax" }
 

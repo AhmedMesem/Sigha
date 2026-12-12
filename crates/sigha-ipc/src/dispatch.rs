@@ -67,7 +67,7 @@ use std::io::BufRead;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigha_base::json::Value;
+use sigha_json::Value;
 
 use crate::framing::{self, Fault};
 use crate::gate::Gate;

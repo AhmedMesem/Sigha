@@ -12,7 +12,7 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use sigha_base::json::Value;
+use sigha_json::Value;
 
 use crate::framing::Fault;
 

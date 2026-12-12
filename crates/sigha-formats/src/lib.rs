@@ -154,7 +154,7 @@ pub fn read_text(bytes: &[u8]) -> Result<String, Error> {
 
 #[derive(Debug)]
 pub struct Parsed {
-    pub doc: sigha_base::model::Doc,
+    pub doc: sigha_model::Doc,
     
     pub warnings: Vec<String>,
 }

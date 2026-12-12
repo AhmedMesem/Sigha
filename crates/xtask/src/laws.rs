@@ -997,7 +997,7 @@ fn without_declaration(body: &str) -> (String, bool) {
     let t = body.trim();
     if let Some(rest) = t.strip_prefix('{') {
         let rest = rest.trim_start();
-        for decl in ["sigha_base::law!(catchall)", "law!(catchall)"] {
+        for decl in ["sigha_guardmax::law!(catchall)", "sigha_base::law!(catchall)", "law!(catchall)"] {
             if let Some(after) = rest.strip_prefix(decl) {
                 let after = after.trim_start();
                 let after = after.strip_prefix(';').unwrap_or(after).trim();

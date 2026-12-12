@@ -482,7 +482,7 @@ fn named(name: &str) -> Option<char> {
     })
 }
 
-use sigha_base::model::{text_of, Block, Doc, Inline};
+use sigha_model::{text_of, Block, Doc, Inline};
 
 enum Ev<'a> {
     Start(&'a El),
@@ -526,7 +526,7 @@ pub fn parse_doc(input: &[u8], lim: Limits) -> Result<Doc, Error> {
     let mut heading: Option<u8> = None;
 
     let mut tbl: Option<crate::tables::Grid> = None;
-    let mut tbl_header: Option<Vec<sigha_base::model::Cell>> = None;
+    let mut tbl_header: Option<Vec<sigha_model::Cell>> = None;
     let mut tbl_rtl = false;
     let mut cell: Option<String> = None;
     let mut cell_span = 1u32;

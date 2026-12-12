@@ -165,12 +165,12 @@ impl Builder {
     }
 
     fn emit_file(&mut self, bytes: &[u8], mode: u16, number: u32) -> Result<u64, String> {
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         if bytes.len() as u64 > u64::from(u32::MAX) {
             return Err(format!("a file of {} bytes needs an extended inode, which this does not write", bytes.len()));
         }
         let start = SUPERBLOCK_BYTES as u64 + self.data.len() as u64;
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         if start > u64::from(u32::MAX) {
             return Err("the image is past the size a basic inode can point into".to_string());
         }
@@ -223,7 +223,7 @@ impl Builder {
             let base = children[at].3;
             let block = children[at].1 >> 16;
             let mut count = 1;
-            sigha_base::law!(limits, unclassified);
+            sigha_guardmax::law!(limits, unclassified);
             while at + count < children.len() && count < 256 {
                 let next = &children[at + count];
                 let delta = i64::from(next.3) - i64::from(base);
@@ -238,7 +238,7 @@ impl Builder {
             listing.extend_from_slice(&base.to_le_bytes());
             for (name, reference, kind, child_number) in &children[at..at + count] {
                 let delta = i64::from(*child_number) - i64::from(base);
-                sigha_base::law!(limits, unclassified);
+                sigha_guardmax::law!(limits, unclassified);
                 if name.len() > 65_536 {
                     return Err(format!("a name of {} bytes is longer than a directory entry can say", name.len()));
                 }
@@ -252,7 +252,7 @@ impl Builder {
         }
         // The three bytes mksquashfs pads a listing with, counted in its size.
         listing.extend_from_slice(&[0, 0, 0]);
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         if listing.len() > usize::from(u16::MAX) {
             return Err(format!(
                 "a directory listing of {} bytes needs an extended directory inode, which this does not write",
@@ -260,7 +260,7 @@ impl Builder {
             ));
         }
         let (start_block, offset) = self.dirs.append(&listing);
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         if start_block > u64::from(u32::MAX) {
             return Err("the directory table is past the size a basic inode can point into".to_string());
         }

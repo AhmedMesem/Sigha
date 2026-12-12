@@ -1,1 +1,1 @@
-pub use crate::base::model::*;
+pub use sigha_model::*;

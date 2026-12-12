@@ -256,7 +256,7 @@ impl VkBackend {
         let need = w.saturating_add(2).max(h.saturating_add(2));
         let before = self.atlas.size;
         while self.atlas.size < need && self.atlas.size < ATLAS_MAX {
-            sigha_base::law!(limits, unclassified);
+            sigha_guardmax::law!(limits, unclassified);
             if self.atlas_grow().is_err() {
                 break;
             }
@@ -385,7 +385,7 @@ impl TextSink for VkBackend {
         let here = self.frame;
         let kept = self.pictures.values().filter(|p| p.frame <= here).count();
         if kept >= PICTURES_MAX && !self.pictures.contains_key(&key) {
-            sigha_base::law!(limits, unclassified);
+            sigha_guardmax::law!(limits, unclassified);
             
             let old = self
                 .pictures

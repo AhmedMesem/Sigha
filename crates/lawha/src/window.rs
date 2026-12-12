@@ -937,7 +937,7 @@ impl Shell {
             let mut x = cx + 12.0;
             let mut n = 0;
             while x + gl < cx + cw - 12.0 && n < 160 {
-                sigha_base::law!(limits, unclassified);
+                sigha_guardmax::law!(limits, unclassified);
                 cmds.push(Cmd::Image {
                     tex: crate::gfx_cpu::ATLAS_ID,
                     src: uv,
@@ -1159,7 +1159,7 @@ impl Shell {
                 
                 let since = self.not_ready_since.get_or_insert_with(Instant::now);
                 if since.elapsed() > NOT_READY_LIMIT {
-                    sigha_base::law!(limits, unclassified);
+                    sigha_guardmax::law!(limits, unclassified);
                     eprintln!(
                         "wui: surface still not ready after {}s; giving up",
                         NOT_READY_LIMIT.as_secs()

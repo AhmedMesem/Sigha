@@ -161,8 +161,8 @@ impl FormatAdapter for Docx {
         ledger
     }
 
-    fn project(&self, doc: &EditDoc) -> sigha_base::model::Doc {
-        let mut out = sigha_base::model::Doc::new();
+    fn project(&self, doc: &EditDoc) -> sigha_model::Doc {
+        let mut out = sigha_model::Doc::new();
         for id in doc.tree.roots() {
             project_node(doc, *id, &mut out.blocks);
         }
@@ -170,8 +170,8 @@ impl FormatAdapter for Docx {
     }
 }
 
-fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<sigha_base::model::Block>) {
-    use sigha_base::model::{Block, Cell, Inline};
+fn project_node(doc: &EditDoc, id: NodeId, out: &mut Vec<sigha_model::Block>) {
+    use sigha_model::{Block, Cell, Inline};
     let Some(node) = doc.tree.get(id) else { return };
     match node.kind {
         NodeKind::Text => {

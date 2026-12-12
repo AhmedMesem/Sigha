@@ -118,7 +118,7 @@ crates/burhan/src/peano.rs|assert|const _: () = assert!(TRUSTED.len() == 35);	no
 crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
 crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
 crates/lawha/src/strings.rs|assert|const _: () = assert!(ALL.len() == LANGS);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
-crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
+crates/sigha-audio/src/lib.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
 crates/sigha-compress/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
 crates/sigha-compress/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	not-a-limit: a deflate format constant (the match window), not a limit on input
 crates/sigha-compress/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input

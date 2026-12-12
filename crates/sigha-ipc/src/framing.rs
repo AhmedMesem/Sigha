@@ -21,14 +21,14 @@
 //! not UTF-8, or a line that ends at the end of the file without its newline is
 //! answered with a parse error and the next line is read as usual.
 //!
-//! The parser is the tree's own, in `sigha_base::json`. It was written for
+//! The parser is the tree's own, in `sigha_json`. It was written for
 //! glTF and it is a complete JSON reader: escapes, surrogate pairs, a nesting
 //! limit, and trailing characters refused. Nothing here duplicates it. The
 //! writer it needs did not exist, and is in `crate::json`.
 
 use std::io::{BufRead, Write};
 
-use sigha_base::json::{self, Value};
+use sigha_json::{self as json, Value};
 
 /// The most bytes one message may take, not counting the newline that ends it.
 ///

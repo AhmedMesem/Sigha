@@ -1,0 +1,13 @@
+[package]
+name = "sigha-model"
+version = "0.1.0"
+edition = "2024"
+# The compiler this tree is built and tested with. Nothing older has been run,
+# so nothing older is promised: cargo refuses an older one by name instead of
+# failing somewhere inside the build.
+rust-version = "1.100"
+description = "The document model: the shapes a page is made of, and the units they are measured in"
+license = "MIT"
+publish = false
+
+[dependencies]

@@ -1726,7 +1726,7 @@ fn crypto_seeds() -> Vec<Seed> {
     let (mut rsa, mut ec): (Option<Vec<u8>>, Option<Vec<u8>>) = (None, None);
     for block in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
         let body = block.split("-----END CERTIFICATE-----").next().unwrap_or_default();
-        let Ok(der) = fileconv::base::base64::decode(body) else { continue };
+        let Ok(der) = sigha_base64::decode(body) else { continue };
         let Ok(cert) = x509::parse(&der) else { continue };
         match cert.spki.key() {
             Ok(Key::Ecdsa(_)) if ec.is_none() => ec = Some(der),

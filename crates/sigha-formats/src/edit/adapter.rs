@@ -42,5 +42,5 @@ pub trait FormatAdapter {
 
     fn losses(&self, doc: &EditDoc) -> Ledger;
 
-    fn project(&self, doc: &EditDoc) -> sigha_base::model::Doc;
+    fn project(&self, doc: &EditDoc) -> sigha_model::Doc;
 }

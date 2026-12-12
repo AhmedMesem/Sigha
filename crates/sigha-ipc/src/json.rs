@@ -1,6 +1,6 @@
 //! Writing JSON, which the tree could not do before.
 //!
-//! `sigha_base::json` reads JSON, because the glTF mesh importer needed a
+//! `sigha_json` reads JSON, because the glTF mesh importer needed a
 //! reader and nothing in this tree may pull in a crate for one. Nothing needed
 //! to write JSON until now, so there was no writer; this is it. It is the other
 //! half of the same [`Value`], not a second representation of JSON.
@@ -15,7 +15,7 @@
 //!   its own request. Whole numbers inside the range `f64` can hold exactly are
 //!   printed as integers, which is every id a client will ever send.
 
-use sigha_base::json::Value;
+use sigha_json::Value;
 
 /// The largest whole number an `f64` holds exactly, so the largest that can be
 /// printed as an integer without inventing or losing a digit.

@@ -53,7 +53,7 @@ crates/lawha/src/uiicon.rs|cmp|let s = if v <= 0.003_130_8 {	none: outside the k
 crates/lawha/src/window.rs|cmp|if since.elapsed() > NOT_READY_LIMIT {	none: unrecorded
 crates/lawha/src/window.rs|cmp|while x + gl < cx + cw - 12.0 && n < 160 {	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
 crates/lawha/src/wl_clip.rs|cmp|if size < 8 || !size.is_multiple_of(4) || size > 4096 {	none: unrecorded
-crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	none: unrecorded
+crates/sigha-audio/src/lib.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	none: unrecorded
 crates/sigha-base/src/buf.rs|checked|.checked_add(n)	none: unrecorded
 crates/sigha-base/src/color.rs|cmp|if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
 crates/sigha-base/src/color.rs|cmp|if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
@@ -80,9 +80,9 @@ crates/sigha-compress/src/deflate/zlib.rs|cmp|if len < MIN_MATCH {	none: unrecor
 crates/sigha-compress/src/deflate/zlib.rs|cmp|if rounds > 10_000 {	none: unrecorded
 crates/sigha-compress/src/deflate/zlib.rs|cmp|while hlit > 257 && lit_len[hlit - 1] == 0 {	none: unrecorded
 crates/sigha-base/src/escape.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),	none: unrecorded
-crates/sigha-base/src/json.rs|cmp|Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
-crates/sigha-base/src/json.rs|cmp|c if c < 0x20 => return self.err( ),	none: unrecorded
-crates/sigha-base/src/json.rs|cmp|if depth > 128 {	none: unrecorded
+crates/sigha-json/src/lib.rs|cmp|Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),	none: outside the kernel - the kernel has no f32 or f64, so a comparison on one is not a proposition it can state
+crates/sigha-json/src/lib.rs|cmp|c if c < 0x20 => return self.err( ),	none: unrecorded
+crates/sigha-json/src/lib.rs|cmp|if depth > 128 {	none: unrecorded
 crates/sigha-compress/src/lzw.rs|checked|let idx = code.checked_sub(first).ok_or(LzwError::BadCode)? as usize;	none: unrecorded
 crates/sigha-compress/src/lzw.rs|cmp|&& entries.len() < 4096 - first as usize	none: unrecorded
 crates/sigha-base/src/pixel.rs|checked|.and_then(|row| row.checked_add(x as usize))	none: unrecorded

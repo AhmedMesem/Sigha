@@ -11,7 +11,7 @@
 //! Modules:
 //!
 //! - [`model`] (landed): the document - layers, blocks, entities, and the unit the
-//!   file stated through the shared [`sigha_base::unit`] type.
+//!   file stated through the shared [`sigha_unit`] type.
 //! - [`aci`] (landed): the color index resolved as a rule rather than a copied
 //!   table, with the background index 7 depends on passed in by the caller.
 //! - [`dxf`] (landed): the tagged group-code text format, read straight off the

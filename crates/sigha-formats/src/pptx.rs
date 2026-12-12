@@ -2,7 +2,7 @@ use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Cell, Doc, Inline, Merge, plain};
+use sigha_model::{Block, Cell, Doc, Inline, Merge, plain};
 use std::collections::BTreeMap;
 
 pub const MAX_LEVEL: u8 = 8;

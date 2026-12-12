@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Doc, plain};
+use sigha_model::{Block, Doc, plain};
 
 pub const MAX_ROWS: usize = 100_000;
 
@@ -683,8 +683,8 @@ fn sheet_merges(xml: &El, name: &str, warnings: &mut Vec<String>) -> Vec<Merge> 
 /// A cell as the model carries it. The workbook's own kind survives, and an
 /// inferred kind stays marked as inferred so the writer does not turn a guess
 /// into a fact.
-fn model_cell(c: &Cell) -> sigha_base::model::Cell {
-    use sigha_base::model::CellKind as K;
+fn model_cell(c: &Cell) -> sigha_model::Cell {
+    use sigha_model::CellKind as K;
     let kind = match c.kind {
         CellKind::Empty => K::Empty,
         CellKind::Number => K::Number,
@@ -692,7 +692,7 @@ fn model_cell(c: &Cell) -> sigha_base::model::Cell {
         CellKind::Bool => K::Bool,
         CellKind::Text | CellKind::Error => K::Text,
     };
-    sigha_base::model::Cell { text: c.text.clone(), kind, inferred: c.inferred, merge: None }
+    sigha_model::Cell { text: c.text.clone(), kind, inferred: c.inferred, merge: None }
 }
 
 fn sheet_label(name: &str) -> String {
@@ -728,7 +728,7 @@ pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
             warnings.push(format!("{label}: hidden in the file, and read like any other sheet"));
         }
 
-        let mut rows: Vec<Vec<sigha_base::model::Cell>> =
+        let mut rows: Vec<Vec<sigha_model::Cell>> =
             sheet.rows.iter().map(|r| r.iter().map(model_cell).collect()).collect();
         // Only a cell with nothing at all in it is trimmed away. A cell holding
         // a space is a value the file had, and dropping it would lose it.
@@ -753,7 +753,7 @@ pub fn read_doc(bytes: &[u8], limits: opc::Limits) -> Result<Parsed, Error> {
                 rows.get_mut(m.first_row as usize).and_then(|r| r.get_mut(m.first_col as usize));
             match anchor {
                 Some(cell) => {
-                    cell.merge = Some(sigha_base::model::Merge {
+                    cell.merge = Some(sigha_model::Merge {
                         first_row: m.first_row,
                         first_col: m.first_col,
                         last_row: m.last_row,

@@ -55,8 +55,8 @@ pub struct Staged {
 impl Staged {
     /// The entry as a client reads it, without the bytes: an agent that wants to
     /// read a whole file should be told to open it, not sent it down a pipe.
-    pub fn summary(&self) -> Vec<(String, sigha_base::json::Value)> {
-        use sigha_base::json::Value;
+    pub fn summary(&self) -> Vec<(String, sigha_json::Value)> {
+        use sigha_json::Value;
         vec![
             ("change_id".to_string(), Value::Str(self.id.clone())),
             ("path".to_string(), Value::Str(self.path.clone())),

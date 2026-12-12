@@ -17,6 +17,7 @@ dependencies = [
  "lawha",
  "sigha",
  "sigha-base",
+ "sigha-base64",
  "sigha-codecs",
  "sigha-compress",
  "sigha-formats",
@@ -31,7 +32,6 @@ name = "lawha"
 version = "0.1.0"
 dependencies = [
  "sigha",
- "sigha-base",
  "sigha-guardmax",
  "sigha-hash",
  "sigha-raster",
@@ -50,6 +50,8 @@ dependencies = [
  "sigha-guardmax",
  "sigha-hash",
  "sigha-ipc",
+ "sigha-json",
+ "sigha-model",
  "sigha-net",
  "sigha-raster",
  "sigha-scene",
@@ -65,11 +67,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-audio"
+version = "0.1.0"
+dependencies = [
+ "sigha-base",
+]
+
+[[package]]
 name = "sigha-base"
 version = "0.1.0"
 dependencies = [
  "sigha-guardmax",
 ]
+
+[[package]]
+name = "sigha-base64"
+version = "0.1.0"
 
 [[package]]
 name = "sigha-claims"
@@ -81,13 +94,13 @@ version = "0.1.0"
 dependencies = [
  "lawha",
  "sigha",
- "sigha-base",
 ]
 
 [[package]]
 name = "sigha-codecs"
 version = "0.1.0"
 dependencies = [
+ "sigha-audio",
  "sigha-base",
  "sigha-guardmax",
 ]
@@ -102,6 +115,7 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
  "sigha-text",
+ "sigha-unit",
 ]
 
 [[package]]
@@ -112,6 +126,7 @@ dependencies = [
  "sigha-compress",
  "sigha-guardmax",
  "sigha-hash",
+ "sigha-model",
  "sigha-scene",
  "sigha-text",
 ]
@@ -137,6 +152,14 @@ name = "sigha-ipc"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-json",
+]
+
+[[package]]
+name = "sigha-json"
+version = "0.1.0"
+dependencies = [
+ "sigha-guardmax",
 ]
 
 [[package]]
@@ -147,10 +170,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-model"
+version = "0.1.0"
+
+[[package]]
 name = "sigha-net"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-base64",
  "sigha-hash",
 ]
 
@@ -165,7 +193,7 @@ dependencies = [
 name = "sigha-raster"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
+ "sigha-guardmax",
 ]
 
 [[package]]
@@ -173,14 +201,16 @@ name = "sigha-scene"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-base64",
+ "sigha-json",
 ]
 
 [[package]]
 name = "sigha-squashfs"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
  "sigha-compress",
+ "sigha-guardmax",
 ]
 
 [[package]]
@@ -190,6 +220,10 @@ dependencies = [
  "sigha-base",
  "sigha-guardmax",
 ]
+
+[[package]]
+name = "sigha-unit"
+version = "0.1.0"
 
 [[package]]
 name = "xtask"

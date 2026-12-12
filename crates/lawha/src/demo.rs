@@ -369,7 +369,7 @@ fn mouse_action(ev: &Event, held: Option<u8>) -> Option<(fileconv::vt::MouseActi
         MouseButton::Left => Some(0u8),
         MouseButton::Middle => Some(1),
         MouseButton::Right => Some(2),
-        _ => { sigha_base::law!(catchall); None },
+        _ => { sigha_guardmax::law!(catchall); None },
     };
     match ev {
         Event::PointerDown { button: b, .. } => Some((MouseAction::Press, button(b)?)),
@@ -380,7 +380,7 @@ fn mouse_action(ev: &Event, held: Option<u8>) -> Option<(fileconv::vt::MouseActi
         } else {
             (MouseAction::WheelUp, 0)
         }),
-        _ => { sigha_base::law!(catchall); None },
+        _ => { sigha_guardmax::law!(catchall); None },
     }
 }
 
@@ -526,7 +526,7 @@ impl PreviewStore {
 
     fn trim(&mut self) {
         while self.cache.len() > PREVIEW_CACHE_CAP {
-            sigha_base::law!(limits, unclassified);
+            sigha_guardmax::law!(limits, unclassified);
             let Some(old) = self
                 .cache
                 .iter()
@@ -584,7 +584,7 @@ impl PreviewStore {
         self.drain();
         self.cache.iter().find_map(|((p, _), (v, _, _))| match v {
             Preview::Error(f, _) if p == path => Some(*f),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         })
     }
 
@@ -1171,7 +1171,7 @@ fn preview_line_plan(line: &str) -> (Option<String>, bool, String, bool) {
 }
 
 fn text_h(lh: (f32, f32), text: &str, px: f32) -> f32 {
-    sigha_base::law!(limits, unclassified);
+    sigha_guardmax::law!(limits, unclassified);
     debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, "scene sets the line box before build");
     let factor = if crate::text::TextEngine::uses_arabic(text) {
         lh.0
@@ -1187,7 +1187,7 @@ fn text_h(lh: (f32, f32), text: &str, px: f32) -> f32 {
 fn fail_reason_note(preview: &Preview) -> Option<String> {
     match preview {
         Preview::Error(_, why) => Some(why.clone()),
-        _ => { sigha_base::law!(catchall); None },
+        _ => { sigha_guardmax::law!(catchall); None },
     }
 }
 
@@ -1548,10 +1548,10 @@ fn hspace(w: f32) -> Box<dyn Widget> {
 fn size_word(bytes: u64) -> String {
     let b = bytes as f64;
     if b >= 1024.0 * 1024.0 {
-        sigha_base::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
+        sigha_guardmax::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
         format!("{:.1} MB", b / (1024.0 * 1024.0))
     } else if b >= 1024.0 {
-        sigha_base::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
+        sigha_guardmax::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
         format!("{:.0} KB", b / 1024.0)
     } else {
         format!("{} B", bytes)
@@ -1575,7 +1575,7 @@ fn page_indicator_for(
         Preview::Pages { total, .. } if *total > 1 => {
             Some(page_indicator_text(lang, num(top), num(*total)))
         }
-        _ => { sigha_base::law!(catchall); None },
+        _ => { sigha_guardmax::law!(catchall); None },
     }
 }
 
@@ -1592,7 +1592,7 @@ fn pages_shown_note(
             &num(pages.len()),
             &num(*total),
         )),
-        _ => { sigha_base::law!(catchall); None },
+        _ => { sigha_guardmax::law!(catchall); None },
     }
 }
 
@@ -3281,7 +3281,7 @@ impl Demo {
         let mut i = 0usize;
         let mut y = 200u32;
         while y < h - 200 {
-            sigha_base::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
+            sigha_guardmax::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
             let short = if i % 4 == 3 { 320 } else { 0 };
             band(y, margin, w - margin - short, 0x33);
             i += 1;
@@ -3562,7 +3562,7 @@ impl Demo {
             Event::PointerMove { x, y } => Some((*x, *y)),
             Event::PointerDown { x, y, .. } => Some((*x, *y)),
             Event::PointerUp { x, y, .. } => Some((*x, *y)),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
             && y < BAR_H {
                 self.pointer = (x, y);
@@ -3666,7 +3666,7 @@ impl Demo {
                 let page_key = match event {
                     Event::Key { key: Key::PageUp, pressed: true } => Some(true),
                     Event::Key { key: Key::PageDown, pressed: true } => Some(false),
-                    _ => { sigha_base::law!(catchall); None },
+                    _ => { sigha_guardmax::law!(catchall); None },
                 };
                 if let Some(up) = page_key {
                     let page = self
@@ -5688,7 +5688,7 @@ impl Demo {
 
     fn split_enabled(&self) -> bool {
         let (_, _, cw, _) = self.content_rect.get();
-        sigha_base::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
+        sigha_guardmax::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
         self.doc_count() >= 2 && cw >= 648.0
     }
 
@@ -6861,7 +6861,7 @@ impl Demo {
         
         let h = h - 2.0 * PANEL_GAP - SIDEBAR_TITLE_H;
         let inner_w = w - 32.0 - 2.0 * PANEL_GAP;
-        sigha_base::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
+        sigha_guardmax::law!(limits, not-a-limit, "a layout threshold in the window, not a limit on what the tool accepts");
         let small = h < 500.0;
         
         if self.view == VIEW_SEARCH || self.view == VIEW_CONV {
