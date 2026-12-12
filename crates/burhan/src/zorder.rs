@@ -105,6 +105,9 @@ pub fn z_le_antisym(
 /// `b` to the second gives `(e + b) + d` on the right, and the left side is the
 /// same sum of five summands as `((a + k) + (f + j)) + d` once the first premise
 /// has replaced `c + b`; `add_cancel` drops the `d` and leaves the claim.
+// Eight terms are the rule's own statement: a, b, c, d, e, f and the two witnesses.
+// A struct would rename them at the one call site that names the law.
+#[allow(clippy::too_many_arguments)]
 pub fn z_le_trans(
     a: &Expr,
     b: &Expr,
