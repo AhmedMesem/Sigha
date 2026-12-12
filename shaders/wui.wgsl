@@ -1,5 +1,5 @@
 // Copy of the SHADER const in src/wui/gfx.rs (kept byte-identical until the
-// wgpu path is deleted). Entry points: vs, fs, fs_pic. SPIR-V: src/vk/wui.spv.
+// wgpu path is deleted). Entry points: vs, fs, fs_pic. SPIR-V: the tree keeps none; the root crate's copy went with the non-code sweep.
 struct Uniforms {
     screen: vec4<f32>,
 };
