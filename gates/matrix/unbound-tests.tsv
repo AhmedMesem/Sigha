@@ -156,3 +156,6 @@ crates/burhan/tests/pdf_mask_site.rs::the_readers_mask_is_the_top_of_the_field_i
 crates/burhan/tests/pdf_mask_site.rs::every_width_the_reader_accepts_is_a_field_the_claim_covers	applied
 crates/burhan/tests/shaper_flags_site.rs::every_action_flag_is_one_bit_and_no_two_actions_share_one	applied
 crates/burhan/tests/shaper_flags_site.rs::two_positions_are_two_bits_and_the_table_has_no_repeat	applied
+crates/burhan/tests/tiff_strip.rs::the_row_the_reader_measures_is_a_ceiling_by_eight	applied
+crates/burhan/tests/tiff_strip.rs::a_row_bounded_by_the_files_own_bytes_fits_its_field	applied
+crates/burhan/tests/tiff_strip.rs::the_sample_count_is_bounded_where_it_is_read	applied
