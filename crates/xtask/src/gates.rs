@@ -573,13 +573,83 @@ fn holds_a_test_or_a_main(text: &str) -> bool {
 
 fn root_test_targets() -> Result<Vec<String>, String> {
     let manifest = std::fs::read_to_string("Cargo.toml").map_err(|e| format!("Cargo.toml: {e}"))?;
-    if manifest.contains("[[test]]") {
-        return Err(
-            "Cargo.toml declares a [[test]] target with a path of its own, which reading \
-             tests/ cannot see; teach root_test_targets about it before the gate can claim \
-             to run every test target"
-                .to_string(),
-        );
+    // `[[test]]` blocks are read here rather than refused: with `autotests = false`
+    // the blocks are the only list of the crate's test targets, and a gate that
+    // only reads `tests/` would claim to run every target while seeing none of
+    // them. Each block's `name` is a target; the files are then checked against
+    // the blocks, so a test file added without one is named instead of quietly
+    // never running.
+    let mut declared: Vec<String> = Vec::new();
+    let mut in_test_block = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_test_block = line == "[[test]]";
+            continue;
+        }
+        if in_test_block
+            && let Some(rest) = line.strip_prefix("name")
+            && let Some(value) = rest.trim_start().strip_prefix('=')
+        {
+            declared.push(value.trim().trim_matches('"').to_string());
+        }
+    }
+    if !declared.is_empty() {
+        // The files a merged binary holds are modules of it, not targets: their
+        // names are the `mod` lines of the binary that declares them.
+        let mut modules: Vec<String> = Vec::new();
+        for name in &declared {
+            let path = format!("tests/{name}.rs");
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                for line in text.lines() {
+                    let line = line.trim();
+                    if let Some(rest) = line.strip_prefix("mod ")
+                        && let Some(stem) = rest.strip_suffix(';')
+                    {
+                        modules.push(stem.trim().to_string());
+                    }
+                }
+            }
+        }
+        let mut missing: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir("tests").map_err(|e| format!("tests/: {e}"))? {
+            let path = match entry {
+                Ok(e) => e.path(),
+                Err(_) => continue,
+            };
+            if !path.is_file() || path.extension().map(|e| e != "rs").unwrap_or(true) {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if stem.is_empty()
+                || stem == "common"
+                || declared.iter().any(|d| *d == stem)
+                || modules.iter().any(|m| *m == stem)
+            {
+                continue;
+            }
+            // A file with no test and no `main` was never a target; anything else
+            // is a test that Cargo.toml has not been told about.
+            if let Ok(text) = std::fs::read_to_string(&path)
+                && holds_a_test_or_a_main(&text)
+            {
+                missing.push(stem);
+            }
+        }
+        if !missing.is_empty() {
+            missing.sort();
+            return Err(format!(
+                "tests/ holds {} file(s) with a test or a `main` that Cargo.toml does not declare \
+                 as a `[[test]]` target, so they never run: {}",
+                missing.len(),
+                missing.join(", ")
+            ));
+        }
+        declared.sort();
+        return Ok(declared);
     }
     // A file in `tests/` is a test target only if it holds a test or a `main`.
     // Cargo makes every `.rs` beside them a target of its own, and a helper
