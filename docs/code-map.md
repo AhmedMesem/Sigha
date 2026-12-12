@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 36 `mod`, 825 `use`, 819 path expressions written in the code. Glob imports in this tree: **88**, in **53** of the 522 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
+Edges: 36 `mod`, 825 `use`, 820 path expressions written in the code. Glob imports in this tree: **88**, in **53** of the 522 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
 
 ## Crates
 
@@ -974,7 +974,7 @@ graph LR
 | confidence | module edges |
 | --- | --- |
 | EXTRACTED | 1375 |
-| INFERRED | 305 |
+| INFERRED | 306 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -985,6 +985,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | --- | --- | --- |
 | `burhan::crate` | `burhan::crate` | INFERRED |
 | `burhan::crate` | `sigha-codecs::crate::media::video::h264::cavlc` | INFERRED |
+| `burhan::crate` | `sigha-codecs::crate::media::video::hevc::sps` | INFERRED |
 | `burhan::crate::bounds` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::defs` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::kernel` | `sigha-base::crate` | INFERRED |
@@ -1182,7 +1183,6 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-squashfs::crate` | `sigha-compress::crate::deflate::inflate` | INFERRED |
 | `sigha-squashfs::crate` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-squashfs::crate::write` | `sigha-compress::crate::deflate::enc` | INFERRED |
-| `sigha-squashfs::crate::write` | `sigha-compress::crate::deflate::inflate` | INFERRED |
 
 ## Modules with a glob import
 
