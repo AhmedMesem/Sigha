@@ -263,6 +263,82 @@ pub fn prove_len_is_exact(bits: u32, stated: u128) -> Result<(Prop, Thm), Error>
     Ok((hyp, prove_field_is_exact_from(bits, max, &to_max)?))
 }
 
+/// A value the code refused as above `stated` is carried whole by a field of
+/// `bits` bits.
+///
+/// This is the guard shape, not the clamp shape. `if w > stated { return }`
+/// leaves the rest of the function with `not (S(stated) <= w)`, and what the
+/// cast at the end of it needs is `w <= 2^bits - 1`. The composition is
+/// `total::le_of_not_succ_le` for the first step and `prove_field_is_exact_from`
+/// for the second, so a site whose bound is a guard reaches the same lemma a
+/// site whose bound is a `min` reaches.
+///
+/// The conclusion carries the witness rather than hiding it, because that is
+/// what `prove_field_is_exact_from` consumes: `exists k. DivMod(w, 2^bits, 0, w, k)`.
+///
+/// A `stated` past the field's own maximum is refused, and that refusal is not
+/// a formality: it is what keeps the lemma from meaning "any bound will do". A
+/// site whose guard admits values the field cannot carry is a site this lemma
+/// says nothing about, and answering it with a proof anyway would be the same
+/// mistake as widening the trusted base - a true-looking artifact about the
+/// wrong claim.
+pub fn prove_field_is_exact_under_guard(bits: u32, stated: u128) -> Result<(Prop, Thm), Error> {
+    let max = (1u128 << bits) - 1;
+    if stated > max {
+        return Err(Error::Numeral(
+            "prove_field_is_exact_under_guard: the stated bound is past the field",
+        ));
+    }
+    let w = Expr::var("w");
+    let stated_expr = Expr::lit(stated);
+    let divisor = Expr::lit(1u128 << bits);
+
+    let hyp = Prop::Imp(
+        Box::new(Prop::Exists(
+            "k".to_string(),
+            Box::new(Prop::Eq(
+                Expr::Succ(Box::new(stated_expr.clone())) + Expr::var("k"),
+                w.clone(),
+            )),
+        )),
+        Box::new(Prop::False),
+    );
+    let h = assume(hyp.clone())?;
+
+    // not (S(stated) <= w)  =>  exists j. w + j = stated
+    let at_most = imp_elim(&crate::total::le_of_not_succ_le(&w, &stated_expr)?, &h)?;
+
+    let j = Expr::var("__j");
+    let eq = Prop::Eq(w.clone() + j.clone(), stated_expr.clone());
+    let heq = assume(eq.clone())?;
+
+    let le_stated = le_intro(&w, &stated_expr, &j, &heq)?; // w <= stated
+    let (to_max, witness) = if stated == max {
+        (le_stated, j.clone())
+    } else {
+        let step = order::lit_le(stated, max)?;
+        (order::le_trans(&le_stated, &step)?, j.clone() + Expr::lit(max - stated))
+    };
+
+    let dm = prove_field_is_exact_from(bits, max, &to_max)?; // DivMod(w, 2^bits, 0, w, witness)
+    let carried = exists_intro(&goal_inner(&w, &divisor), "k", &witness, &dm)?;
+    let opened = exists_elim(&at_most, "__j", &carried)?;
+
+    let thm = imp_intro(&hyp, &opened)?;
+    Ok((hyp, thm))
+}
+
+/// The inside of the conclusion above, so `exists_intro` and the goal agree.
+fn goal_inner(w: &Expr, divisor: &Expr) -> Prop {
+    Prop::DivMod(
+        w.clone(),
+        divisor.clone(),
+        Expr::lit(0),
+        w.clone(),
+        Expr::var("k"),
+    )
+}
+
 /// Proof that a side the gif writer accepts (`w <= GIF_MAX_SIDE`) is carried by
 /// its 16-bit field whole.
 ///
