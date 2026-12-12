@@ -18,7 +18,7 @@
 
 use std::process::Command;
 
-pub(crate) const GATES: [&str; 6] = [
+pub(crate) const GATES: [&str; 7] = [
     "laws --check",
     "matrix --check",
     "fixtures --check",
@@ -28,11 +28,14 @@ pub(crate) const GATES: [&str; 6] = [
     // clippy run replays the cached diagnostics, so the fifth gate is not the
     // cost the fourth one is.
     "casts",
+    // A line count over the input surface: a few hundred files, and the number
+    // it prints is the one `CLAIM_PIN` holds.
+    "claims --check",
 ];
 
 pub fn run(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        eprintln!("xtask push [git push arguments]   the two refusals, the six gates, then the push");
+        eprintln!("xtask push [git push arguments]   the two refusals, the seven gates, then the push");
         eprintln!("xtask push --gates-only          the gates and the trailer line, no push");
         eprintln!("                                 when the window is shorter than the gates: run this, put the line in the message, then push");
         eprintln!("xtask push --checks-only         the two refusals only: nothing is compiled");

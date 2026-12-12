@@ -282,6 +282,31 @@ const WARNING_PIN: usize = 0;
 /// rather than the tree being raised to the pin.
 pub(crate) const CLIPPY_PIN: usize = 189;
 
+/// The functions in the input surface that say nothing about themselves, pinned
+/// at the number the tree carries today.
+///
+/// A function in the surface either carries a `claim!(...)` or a doc line
+/// `no-claim: <the specific reason>`, and one with neither fails `cargo xtask
+/// claims`. The pin is that count, and like `CLIPPY_PIN` it is checked in both
+/// directions: a count above it is a function that arrived silent, and a count
+/// below it is a pin nobody lowered, which is a ceiling rather than a ratchet.
+///
+/// The number is measured on the commit that writes it, with
+/// `cargo xtask claims` on the tree that commit describes: 4658 functions over
+/// 318 files, counted at `d0f7db9` plus this patch, and a second count written
+/// against the same files independently agreed with it site for site.
+///
+/// The registry (`crates/sigha-claims`, the `claim!` macro) is not in this tree
+/// yet, so every function here is silent by construction and the pin is the
+/// whole surface. That is what makes the number large and what makes it a
+/// starting line rather than a verdict: the first claim or marker written lowers
+/// it, and it may only go down from here.
+/// Measured on `649333b` after the tests no slice names left the tree: the patch
+/// was written on 11 December against a tree with 4658, and the removal took
+/// functions out of the input surface. The number is the count this tree prints,
+/// not the older one with an arithmetic done to it.
+pub(crate) const CLAIM_PIN: usize = 4727;
+
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is
 /// what makes the first a measurement: a change to cargo's output format leaves
