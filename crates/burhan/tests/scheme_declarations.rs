@@ -84,6 +84,13 @@ const DECLARED: &[(&str, Shape)] = &[
     ("pow_unique", Shape::Scheme),
     ("zero_or_succ_all", Shape::Closed),
     ("le_total", Shape::Closed),
+    // The nine branches ahead of this commit prove four theorems a report prints.
+    // Three are stated at free variables; `z_distinct` is the literal pair and
+    // stands on its own.
+    ("distrib_right", Shape::Scheme),
+    ("add_distinct", Shape::Scheme),
+    ("le_cancel_right", Shape::Scheme),
+    ("z_distinct", Shape::Closed),
 ];
 
 /// The derived theorems `report()` prints, and whether the line says a variable
@@ -163,7 +170,7 @@ fn the_tree_is_mostly_schemes_and_that_is_written_down() {
     let closed = DECLARED.len() - schemes;
     assert_eq!(
         (closed, schemes),
-        (19, 34),
+        (20, 37),
         "the tree has {} closed theorems and {} schemes; this line says what it is so a change is visible",
         closed,
         schemes
