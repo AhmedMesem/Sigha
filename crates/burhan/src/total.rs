@@ -68,6 +68,93 @@ pub fn zero_or_succ_all() -> Result<Thm, Error> {
     induction("k", &p, &base, &step)
 }
 
+/// `(S(b) <= a) -> False`, the shape a guard leaves behind: the code refused
+/// the case above the bound, so what is left is the negation.
+fn not_succ_le(b: &Expr, a: &Expr) -> Prop {
+    Prop::Imp(
+        Box::new(le(&Expr::Succ(Box::new(b.clone())), a)),
+        Box::new(Prop::False),
+    )
+}
+
+/// `not (S(b) <= a) -> a <= b`: a value the code refused to treat as above `b`
+/// is at most `b`.
+///
+/// This is the lemma a narrowing cast needs when its bound is a guard rather
+/// than a clamp: `if x > u16::MAX as u32 { return }` leaves `not (S(MAX) <= x)`,
+/// and `prove_field_is_exact_from` wants `x <= MAX`.
+///
+/// The proof is `le_total` and one case split. `a <= b` is the left disjunct.
+/// `b <= a` gives `b + j = a`, and `j` is zero or a successor: zero makes `b = a`
+/// and the witness for `a <= b` is zero; a successor makes `S(b) + j' = a`,
+/// which is the hypothesis's antecedent, so the hypothesis gives `False` and
+/// `false_elim` gives the goal.
+pub fn le_of_not_succ_le(a: &Expr, b: &Expr) -> Result<Thm, Error> {
+    let goal = le(a, b);
+    let assumed = not_succ_le(b, a);
+    let h = assume(assumed.clone())?;
+
+    let tot = all_elim(&all_elim(&le_total()?, a)?, b)?;
+
+    // a <= b: the disjunct is the goal, carried as an implication.
+    let left = {
+        let hg = assume(goal.clone())?;
+        imp_intro(&goal, &hg)?
+    };
+
+    // b <= a: open the witness and split it.
+    let right = {
+        let ex = assume(le(b, a))?;
+        let j = Expr::var("__j");
+        let eq = Prop::Eq(b.clone() + j.clone(), a.clone());
+        let heq = assume(eq.clone())?;
+
+        let split = all_elim(&zero_or_succ_all()?, &j)?;
+
+        // j = 0: b + 0 = a, so b = a, and zero is the witness for a <= b.
+        let zero_case = {
+            let hz = assume(Prop::Eq(j.clone(), zero()))?;
+            let flipped = trans(&sym(&peano::add_comm_at(b, &j)?)?, &heq)?; // j + b = a
+            let at_zero = trans(&add_congr(&sym(&hz)?, &refl(b)?)?, &flipped)?; // 0 + b = a
+            let b_is_a = trans(&sym(&zero_add_ax(b)?)?, &at_zero)?; // b = a
+            let a_plus_zero = trans(&peano::add_zero_at(a)?, &sym(&b_is_a)?)?; // a + 0 = b
+            let witness = exists_intro(&Prop::Eq(a.clone() + Expr::var("k"), b.clone()), "k", &zero(), &a_plus_zero)?;
+            imp_intro(&Prop::Eq(j.clone(), zero()), &witness)?
+        };
+
+        // j = S(j'): S(b) + j' = a, which the hypothesis refutes.
+        let succ_case = {
+            let hs = assume(succ_of(&j))?;
+            let jp = Expr::var("__jp");
+            let jeq = Prop::Eq(j.clone(), Expr::Succ(Box::new(jp.clone())));
+            let hj = assume(jeq.clone())?;
+
+            let flipped = trans(&sym(&peano::add_comm_at(b, &j)?)?, &heq)?; // j + b = a
+            let at_succ = trans(&add_congr(&sym(&hj)?, &refl(b)?)?, &flipped)?; // S(j') + b = a
+            let back = trans(&sym(&peano::add_comm_at(&Expr::Succ(Box::new(jp.clone())), b)?)?, &at_succ)?; // b + S(j') = a
+            let sb_plus = trans(&succ_add_ax(b, &jp)?, &sym(&peano::add_succ_at(b, &jp)?)?)?; // S(b) + j' = b + S(j')
+            let above = trans(&sb_plus, &back)?; // S(b) + j' = a
+            let antecedent = exists_intro(
+                &Prop::Eq(Expr::Succ(Box::new(b.clone())) + Expr::var("k"), a.clone()),
+                "k",
+                &jp,
+                &above,
+            )?;
+            let no = imp_elim(&h, &antecedent)?; // False
+            let reached = false_elim(&no, &goal)?;
+            let opened = exists_elim(&hs, "__jp", &reached)?;
+            imp_intro(&succ_of(&j), &opened)?
+        };
+
+        let from_cases = or_elim(&split, &zero_case, &succ_case)?;
+        let opened = exists_elim(&ex, "__j", &from_cases)?;
+        imp_intro(&le(b, a), &opened)?
+    };
+
+    let reached = or_elim(&tot, &left, &right)?;
+    imp_intro(&assumed, &reached)
+}
+
 /// `exists j. k = S(j)`.
 fn succ_of(k: &Expr) -> Prop {
     Prop::Exists(
