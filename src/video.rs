@@ -297,7 +297,7 @@ fn priming_ns(priming: u32, sample_rate: u32) -> u64 {
 }
 
 #[derive(Debug)]
-enum Ours {
+enum Outcome {
     
     NotOurs(String),
     
@@ -359,8 +359,8 @@ enum Sound {
     Reencode,
 }
 
-fn carried_audio(input: &str) -> Result<Sound, Ours> {
-    let bytes = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
+fn carried_audio(input: &str) -> Result<Sound, Outcome> {
+    let bytes = std::fs::read(input).map_err(|e| Outcome::Failed(format!("read {input}: {e}")))?;
     if !crate::codecs::media::container::mp4::is_mp4(&bytes) {
         // A container this build cannot carry sound out of still has to say
         // whether the file has sound at all. A file with no audio track needs
@@ -368,7 +368,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
         // the external tool over an audio track that does not exist.
         if crate::codecs::media::container::mkv::is_mkv(&bytes) {
             let audio = crate::codecs::media::container::mkv::audio_tracks(&bytes)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let Some(a) = audio.first() else {
                 return Ok(Sound::None);
             };
@@ -378,26 +378,26 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 return Ok(Sound::Reencode);
             }
             if a.codec_id != "A_AAC" {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "the sound in {input} is {} and this build carries AAC only",
                     a.codec_id
                 )));
             }
             if a.codec_private.is_empty() {
-                return Err(Ours::Failed(format!(
+                return Err(Outcome::Failed(format!(
                     "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
                 )));
             }
             let rate = a.sample_rate.round() as u32;
             let ch = a.channels as u8;
             let all = crate::codecs::media::container::mkv::extract(&bytes, a)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let mut frames = Vec::with_capacity(a.packets.len());
             let mut at = 0usize;
             for &(_, size) in &a.packets {
                 let end = at + size as usize;
                 if end > all.len() {
-                    return Err(Ours::Failed(format!(
+                    return Err(Outcome::Failed(format!(
                         "{input}: an AAC frame runs past the end of the extracted track at byte {at}"
                     )));
                 }
@@ -432,7 +432,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
         // build had just written itself.
         if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"AVI " {
             let demux = crate::codecs::media::container::avi::read(&bytes)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let Some(index) = demux
                 .streams
                 .iter()
@@ -448,13 +448,13 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 return Ok(Sound::Reencode);
             }
             if a.format_tag != 0x00ff {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "the sound in {input} is format 0x{:04x} and this build carries AAC only",
                     a.format_tag
                 )));
             }
             if a.config.is_empty() {
-                return Err(Ours::Failed(format!(
+                return Err(Outcome::Failed(format!(
                     "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
                 )));
             }
@@ -465,7 +465,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 .map(|p| (p.data.clone(), 1024u32))
                 .collect();
             if frames.is_empty() {
-                return Err(Ours::Failed(format!("{input}: the AAC track carries no frames")));
+                return Err(Outcome::Failed(format!("{input}: the AAC track carries no frames")));
             }
             return Ok(Sound::Carry(Carried {
                 frames,
@@ -489,7 +489,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
         // said by name instead.
         if crate::codecs::media::container::mpegts::detect(&bytes).is_some() {
             let demux = crate::codecs::media::container::mpegts::read(&bytes)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let Some((index, a)) = demux
                 .streams
                 .iter()
@@ -516,25 +516,25 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 all.extend_from_slice(&p.data);
             }
             if !crate::codecs::media::audio::aac::is_adts(&all) {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "the sound in {input} is {} and this build carries AAC in a transport stream",
                     crate::codecs::media::container::mpegts::codec_label(a.stream_type)
                 )));
             }
             let parsed = crate::codecs::media::audio::aac::adts_frames(&all)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let Some(first) = parsed.first() else {
-                return Err(Ours::Failed(format!("{input}: the sound stream carries no frames")));
+                return Err(Outcome::Failed(format!("{input}: the sound stream carries no frames")));
             };
             if first.object_type != 2 {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "the sound in {input} is AAC object type {} and this build carries AAC-LC",
                     first.object_type
                 )));
             }
             let asc =
                 crate::codecs::media::audio::aac::audio_specific_config(first.sample_rate, first.channels)
-                    .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                    .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let frames: Vec<(Vec<u8>, u32)> = parsed
                 .iter()
                 .map(|f| (all[f.start..f.end].to_vec(), 1024u32 * u32::from(f.blocks)))
@@ -559,7 +559,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
         // exist.
         if crate::codecs::media::container::flv::detect(&bytes) {
             let demux = crate::codecs::media::container::flv::read(&bytes)
-                .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
             let Some(index) = demux
                 .streams
                 .iter()
@@ -574,18 +574,18 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 return Ok(Sound::Reencode);
             }
             if a.codec_id != 10 {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "the sound in {input} is {} and this build carries AAC only",
                     a.label
                 )));
             }
             if a.config.is_empty() {
-                return Err(Ours::Failed(format!(
+                return Err(Outcome::Failed(format!(
                     "{input}: the AAC track carries no AudioSpecificConfig, so a decoder cannot start on it"
                 )));
             }
             if a.sample_rate == 0 || a.channels == 0 {
-                return Err(Ours::Failed(format!(
+                return Err(Outcome::Failed(format!(
                     "{input}: the AAC configuration states no sample rate or no channels"
                 )));
             }
@@ -596,7 +596,7 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 .map(|p| (p.data.clone(), 1024u32))
                 .collect();
             if frames.is_empty() {
-                return Err(Ours::Failed(format!("{input}: the AAC track carries no frames")));
+                return Err(Outcome::Failed(format!("{input}: the AAC track carries no frames")));
             }
             return Ok(Sound::Carry(Carried {
                 frames,
@@ -614,23 +614,23 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
                 codec_delay_ns: 0,
             }));
         }
-        return Err(Ours::NotOurs(format!(
+        return Err(Outcome::NotOurs(format!(
             "{input} is not an MP4, so this build cannot carry its sound into the new file"
         )));
     }
     let tracks = crate::codecs::media::container::mp4::tracks(&bytes)
-        .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+        .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
     let Some(a) = tracks.iter().find(|t| t.is_audio()) else {
         return Ok(Sound::None);
     };
     if a.codec_label() != "aac" {
         
         let track = crate::codecs::media::audio::track::first_track(&bytes)
-            .map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+            .map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
         if matches!(track, Some(crate::codecs::media::audio::TrackCodec::Mp3)) {
             return Ok(Sound::Reencode);
         }
-        return Err(Ours::NotOurs(format!(
+        return Err(Outcome::NotOurs(format!(
             "the sound in {input} is {} and this build carries AAC only",
             a.codec_label()
         )));
@@ -657,22 +657,22 @@ fn carried_audio(input: &str) -> Result<Sound, Ours> {
 /// Decodes the clip's sound, cuts it to the same window the picture is cut to,
 /// and encodes it again, so a cut clip keeps its sound instead of being handed
 /// to the external tool.
-fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, Ours> {
+fn trimmed_audio(input: &str, start: f64, dur: Option<f64>) -> Result<Carried, Outcome> {
     use crate::codecs::media::audio::{aac, aac_stream, open_source, Source as AudioSource, TrimSource};
-    let src = open_source(input).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+    let src = open_source(input).map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
     let mut src = TrimSource::new(src, Some(start), dur);
     let channels = src.format().channels().max(1);
     let bitrate = if channels > 1 { 128_000 } else { 96_000 };
     let mut adts = Vec::new();
     aac_stream::encode_source(&mut src, bitrate, &mut adts)
-        .map_err(|e| Ours::Failed(format!("audio encode: {e}")))?;
-    let frames = aac::adts_frames(&adts).map_err(|e| Ours::Failed(format!("audio frames: {e}")))?;
+        .map_err(|e| Outcome::Failed(format!("audio encode: {e}")))?;
+    let frames = aac::adts_frames(&adts).map_err(|e| Outcome::Failed(format!("audio frames: {e}")))?;
     let Some(first) = frames.first() else {
-        return Err(Ours::Failed("the cut encoded to no audio at all".to_string()));
+        return Err(Outcome::Failed("the cut encoded to no audio at all".to_string()));
     };
     let (sample_rate, ch) = (first.sample_rate, first.channels);
     let asc = aac::audio_specific_config(sample_rate, ch)
-        .map_err(|e| Ours::Failed(format!("audio config: {e}")))?;
+        .map_err(|e| Outcome::Failed(format!("audio config: {e}")))?;
     let mut out = Vec::with_capacity(frames.len());
     for f in &frames {
         out.push((adts[f.start..f.end].to_vec(), 1024 * f.blocks as u32));
@@ -1031,17 +1031,17 @@ fn transcode_ours(
     start: Option<f64>,
     dur: Option<f64>,
     report: &mut dyn FnMut(f32),
-) -> Result<Made, Ours> {
+) -> Result<Made, Outcome> {
     let out_ext = ext_of(out);
     if !matches!(out_ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "ts" | "avi") {
-        return Err(Ours::NotWritable(format!(
+        return Err(Outcome::NotWritable(format!(
             ".{out_ext}: our own writer writes MP4, Matroska, a transport stream and AVI, so this \
              conversion has no writer yet"
         )));
     }
     let mut src = Source::open(input).map_err(|e| match e {
-        OpenError::NotOurs(m) => Ours::NotOurs(m),
-        OpenError::Broken(m) => Ours::Failed(m),
+        OpenError::NotOurs(m) => Outcome::NotOurs(m),
+        OpenError::Broken(m) => Outcome::Failed(m),
     })?;
     let sound = carried_audio(input)?;
     let (w, h) = (src.width(), src.height());
@@ -1055,7 +1055,7 @@ fn transcode_ours(
     let start_t = start.unwrap_or(0.0).max(0.0);
     let cutting = start.is_some() || dur.is_some();
     let cut = if cutting {
-        cut_window(&times, fps, start_t, dur).map_err(Ours::Failed)?
+        cut_window(&times, fps, start_t, dur).map_err(Outcome::Failed)?
     } else {
         Cut { first: 0, count: times.len(), short_by: 0.0 }
     };
@@ -1068,7 +1068,7 @@ fn transcode_ours(
     cfg.inter = true;
     cfg.deblock = true;
     cfg.fps = fps;
-    let mut enc = Encoder::new(cfg).map_err(|e| Ours::Failed(format!("encoder: {e}")))?;
+    let mut enc = Encoder::new(cfg).map_err(|e| Outcome::Failed(format!("encoder: {e}")))?;
     let matroska = out_ext == "mkv";
     let mut writer = if matroska {
         let mut sink = MkvWriter::new();
@@ -1080,7 +1080,7 @@ fn transcode_ours(
             timescale: 90000,
             default_duration_ns: (1_000_000_000.0 / fps.max(1) as f64).round() as u64,
         })
-        .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
+        .map_err(|e| Outcome::Failed(format!("mkv video track: {e}")))?;
         if let Some(a) = &audio {
             sink.set_audio(mkv_write::AudioTrack {
                 codec_id: "A_AAC".to_string(),
@@ -1094,10 +1094,10 @@ fn transcode_ours(
                 bit_depth: 0,
                 codec_delay_ns: a.codec_delay_ns,
             })
-            .map_err(|e| Ours::Failed(format!("mkv audio track: {e}")))?;
+            .map_err(|e| Outcome::Failed(format!("mkv audio track: {e}")))?;
             for (bytes, d) in &a.frames {
                 sink.push_audio(AudioSample::new(bytes.clone(), *d))
-                    .map_err(|e| Ours::Failed(format!("mkv audio track: {e}")))?;
+                    .map_err(|e| Outcome::Failed(format!("mkv audio track: {e}")))?;
             }
         }
         Sink::Mkv(sink)
@@ -1134,13 +1134,13 @@ fn transcode_ours(
             sps: enc.sps().to_vec(),
             pps: enc.pps().to_vec(),
         })
-        .map_err(|e| Ours::Failed(format!("mp4 video track: {e}")))?;
+        .map_err(|e| Outcome::Failed(format!("mp4 video track: {e}")))?;
         if let Some(a) = &audio {
             sink.set_audio(a.spec.clone())
-                .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+                .map_err(|e| Outcome::Failed(format!("mp4 audio track: {e}")))?;
             for (bytes, d) in &a.frames {
                 sink.push_audio(AudioSample::new(bytes.clone(), *d))
-                    .map_err(|e| Ours::Failed(format!("mp4 audio track: {e}")))?;
+                    .map_err(|e| Outcome::Failed(format!("mp4 audio track: {e}")))?;
             }
         }
         Sink::Mp4(sink)
@@ -1154,11 +1154,11 @@ fn transcode_ours(
             Ok(None) => break,
             
             Err(e) if kept == 0 && cutting => {
-                return Err(Ours::NotOurs(format!(
+                return Err(Outcome::NotOurs(format!(
                     "{input}: the stream could not be decoded as far as {start_t:.3}s - {e}"
                 )))
             }
-            Err(e) => return Err(Ours::NotOurs(format!("{input}: {e}"))),
+            Err(e) => return Err(Outcome::NotOurs(format!("{input}: {e}"))),
         };
         let idx = i;
         i += 1;
@@ -1172,7 +1172,7 @@ fn transcode_ours(
         let f = f.visible();
         let pic = enc
             .encode(&f.y, &f.u, &f.v)
-            .map_err(|e| Ours::Failed(format!("encode frame {i}: {e}")))?;
+            .map_err(|e| Outcome::Failed(format!("encode frame {i}: {e}")))?;
         let duration = if times.len() > idx + 1 {
             ((times[idx + 1] - t) * 90000.0).round() as u32
         } else {
@@ -1185,7 +1185,7 @@ fn transcode_ours(
                 cts: 0,
                 sync: pic.key,
             })
-            .map_err(|e| Ours::Failed(format!("mp4 sample {i}: {e}")))?;
+            .map_err(|e| Outcome::Failed(format!("mp4 sample {i}: {e}")))?;
         prev_t = t;
         kept += 1;
         
@@ -1193,8 +1193,8 @@ fn transcode_ours(
             report((kept as f32 / cut.count as f32).clamp(0.0, 1.0));
         }
     }
-    let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
-    write_new(out, &file).map_err(Ours::Failed)?;
+    let file = writer.finish().map_err(|e| Outcome::Failed(format!("mp4: {e}")))?;
+    write_new(out, &file).map_err(Outcome::Failed)?;
     Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32, remuxed: false })
 }
 
@@ -1210,21 +1210,21 @@ fn transcode_ours(
 /// box of its own for that codec - MP4's hvcC, a transport stream's stream
 /// type, AVI's fourcc - has no writer for it yet, and says so by name rather
 /// than writing something a player would refuse.
-fn remux(input: &str, out: &str) -> Result<Made, Ours> {
+fn remux(input: &str, out: &str) -> Result<Made, Outcome> {
     use crate::codecs::media::container::mp4;
     let out_ext = ext_of(out);
-    let data = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
+    let data = std::fs::read(input).map_err(|e| Outcome::Failed(format!("read {input}: {e}")))?;
     if !mp4::is_mp4(&data) {
-        return Err(Ours::NotOurs(format!(
+        return Err(Outcome::NotOurs(format!(
             "{input}: carrying a stream into Matroska without decoding it is written for MP4 \
              sources, and this file is not one"
         )));
     }
-    let tracks = mp4::tracks(&data).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+    let tracks = mp4::tracks(&data).map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
     let t = tracks
         .iter()
         .find(|t| !t.is_audio())
-        .ok_or_else(|| Ours::NotOurs(format!("{input}: the file has no video track")))?;
+        .ok_or_else(|| Outcome::NotOurs(format!("{input}: the file has no video track")))?;
     let (codec_id, private) = match &t.codec {
         b"hvc1" | b"hev1" => {
             let hvc_c = t
@@ -1233,7 +1233,7 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
                 .find(|(ty, _, _)| ty == b"hvcC")
                 .map(|(_, start, len)| data[*start..*start + *len].to_vec())
                 .ok_or_else(|| {
-                    Ours::Failed(format!(
+                    Outcome::Failed(format!(
                         "{input}: the HEVC track carries no hvcC box, so the decoder \
                          configuration a player needs is not in the file"
                     ))
@@ -1243,7 +1243,7 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
         b"vp09" => ("V_VP9".to_string(), Vec::new()),
         b"vp08" => ("V_VP8".to_string(), Vec::new()),
         other => {
-            return Err(Ours::NotOurs(format!(
+            return Err(Outcome::NotOurs(format!(
                 "{input}: the video track is {} - this build reads that stream or refuses it by \
                  name, so there is nothing here to carry",
                 String::from_utf8_lossy(other)
@@ -1251,7 +1251,7 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
         }
     };
     if out_ext != "mkv" {
-        return Err(Ours::NotWritable(format!(
+        return Err(Outcome::NotWritable(format!(
             ".{out_ext}: the video stream here is {} and this build does not decode it; Matroska \
              is the only container written here that carries a stream it does not decode, so \
              this conversion has no writer yet",
@@ -1259,7 +1259,7 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
         )));
     }
     if t.width == 0 || t.height == 0 {
-        return Err(Ours::Failed(format!(
+        return Err(Outcome::Failed(format!(
             "{input}: the video track states no picture size, and a Matroska track without one \
              is a file a player cannot open"
         )));
@@ -1271,7 +1271,7 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
     };
     let samples = t.samples();
     if samples.is_empty() {
-        return Err(Ours::NotOurs(format!("{input}: the video track holds no samples")));
+        return Err(Outcome::NotOurs(format!("{input}: the video track holds no samples")));
     }
     let default_ns = ns(i64::from(samples[0].duration)).max(1) as u64;
     let mut sink = MkvWriter::new();
@@ -1283,22 +1283,22 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
         timescale: 1_000_000_000,
         default_duration_ns: default_ns,
     })
-    .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
+    .map_err(|e| Outcome::Failed(format!("mkv video track: {e}")))?;
     for s in &samples {
-        let start = usize::try_from(s.offset).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+        let start = usize::try_from(s.offset).map_err(|e| Outcome::Failed(format!("{input}: {e}")))?;
         let len = s.size as usize;
         let end = start
             .checked_add(len)
             .filter(|e| *e <= data.len())
-            .ok_or_else(|| Ours::Failed(format!("{input}: a sample points past the end of the file")))?;
+            .ok_or_else(|| Outcome::Failed(format!("{input}: a sample points past the end of the file")))?;
         let duration = u32::try_from(ns(i64::from(s.duration)).max(1))
-            .map_err(|_| Ours::Failed(format!("{input}: a sample lasts longer than a u32 holds")))?;
+            .map_err(|_| Outcome::Failed(format!("{input}: a sample lasts longer than a u32 holds")))?;
         let cts = i32::try_from(ns(s.pts - s.dts).max(0)).unwrap_or(0);
         sink.push(Sample { bytes: data[start..end].to_vec(), duration, cts, sync: s.key })
-            .map_err(|e| Ours::Failed(format!("mkv sample: {e}")))?;
+            .map_err(|e| Outcome::Failed(format!("mkv sample: {e}")))?;
     }
-    let file = sink.finish().map_err(|e| Ours::Failed(format!("mkv: {e}")))?;
-    write_new(out, &file).map_err(Ours::Failed)?;
+    let file = sink.finish().map_err(|e| Outcome::Failed(format!("mkv: {e}")))?;
+    write_new(out, &file).map_err(Outcome::Failed)?;
     let fps = (1_000_000_000.0 / default_ns as f64).round().max(1.0) as u32;
     Ok(Made {
         width: u32::from(t.width) as usize,
@@ -1330,9 +1330,9 @@ pub fn transcode(
     if start.is_none() && dur.is_none() {
         match remux(input, out) {
             Ok(made) => return Ok(made),
-            Err(Ours::Failed(m)) => return Err(m),
+            Err(Outcome::Failed(m)) => return Err(m),
             // Nothing to carry: the decoder path below has its own answer.
-            Err(Ours::NotOurs(_) | Ours::NotWritable(_)) => {}
+            Err(Outcome::NotOurs(_) | Outcome::NotWritable(_)) => {}
         }
     }
     let mut relay = |p: f32| {
@@ -1341,11 +1341,11 @@ pub fn transcode(
         }
     };
     transcode_ours(input, out, start, dur, &mut relay).map_err(|e| match e {
-        Ours::Failed(m) => m,
+        Outcome::Failed(m) => m,
         // Our own path named what it cannot do. Nothing else in this build can
         // do it either, so that reason is the whole refusal, in its own words.
         // Our own path's sentence already names the file it is about, so it is
         // the whole refusal rather than a prefix on top of it.
-        Ours::NotWritable(why) | Ours::NotOurs(why) => format!("{why}. Nothing was written."),
+        Outcome::NotWritable(why) | Outcome::NotOurs(why) => format!("{why}. Nothing was written."),
     })
 }

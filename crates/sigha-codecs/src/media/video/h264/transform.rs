@@ -330,6 +330,8 @@ pub fn inverse_transform_8x8(block: &mut [i32; 64]) {
     *block = out;
 }
 
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,7 +355,7 @@ mod tests {
         assert_eq!(order.len(), 64);
         let mut seen = [false; 64];
         for (row, column) in &order {
-            assert!(seen[row * 8 + column] == false, "a position is scanned twice");
+            assert!(!seen[row * 8 + column], "a position is scanned twice");
             seen[row * 8 + column] = true;
         }
         assert!(seen.iter().all(|s| *s), "a position is never scanned");
