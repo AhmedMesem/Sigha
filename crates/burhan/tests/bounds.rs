@@ -57,6 +57,7 @@ fn the_four_lemmas_hold_at_every_width_the_readers_write() {
             "the lemma is stated for every value under the bound, and the bound is the field's top"
         );
         assert_eq!(cast.hyps().len(), 1, "and it still rests on that one bound");
+        println!("{}", sum.measure_line());
     }
 
     // The other direction, at every one of the four: a number past the field is
@@ -89,6 +90,7 @@ fn h264_cavlc_the_level_shift_stays_inside_an_i64() {
     // `15i64 << suffix_length`: the level code's first term.
     let (_, first) = mul_fits(31, 15, 1 << suffix).expect("15 * 64 is inside an i32");
     assert_eq!(bound_of(&first), top(31).expect("the i32's top"));
+    println!("{}", span.measure_line());
 
     // The whole level code, computed here from the same two constants the
     // reader enforces, is under `i32::MAX`: the sum is the term above, the
@@ -119,6 +121,7 @@ fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
     let widest = 16u128;
     let (_, shift) = shift_fits(32, widest).expect("2^16 is inside a u32");
     assert_eq!(bound_of(&shift), top(32).expect("the u32's top"));
+    println!("{}", shift.measure_line());
     // The width the reader refuses is the width the kernel refuses too.
     assert!(shift_fits(32, 32).is_err(), "2^32 is past a u32's top, which is why 32 is refused");
 }
