@@ -3,7 +3,7 @@ use crate::crc::crc32;
 use crate::deflate;
 use crate::images::{ImageBudget, ImageLimits};
 use crate::pdf::{Dict, Obj, Pdf, Stream};
-use sigha_base::model::ImageData;
+use sigha_model::ImageData;
 
 #[derive(Debug)]
 pub struct Found {

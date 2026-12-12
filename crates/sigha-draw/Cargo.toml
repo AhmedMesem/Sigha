@@ -8,6 +8,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+sigha-unit = { path = "../sigha-unit" }
 sigha-base = { path = "../sigha-base" }
 
 [dev-dependencies]

@@ -30,7 +30,7 @@ pub mod wav;
 use super::util::{err, MediaError, Result};
 use crate::media::container::mkv;
 
-pub use sigha_base::audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
+pub use sigha_audio::{AudioBlock, BlockSamples, ChannelLayout, SampleFormat, StreamAudio};
 pub use track::{first_track, undecoded_codec, TrackCodec};
 
 pub type AudioBuffer = AudioBlock;

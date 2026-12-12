@@ -13,7 +13,7 @@
 //! every schema in the table, so a typo fails the build's tests rather than
 //! reaching an agent as a schema it cannot use.
 
-use sigha_base::json::{self, Value};
+use sigha_json::{self as json, Value};
 
 use crate::gate::Gate;
 use crate::stage::Shelf;

@@ -164,7 +164,7 @@ fn srgb_linear(c: u8) -> f32 {
     let v = c as f32 / 255.0;
     sigha_guardmax::note(sigha_guardmax::UIICON_SRGB_FORWARD, (v * 1_000_000.0) as u64);
     if v <= 0.040_45 {
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         v / 12.92
     } else {
         ((v + 0.055) / 1.055).powf(2.4)
@@ -175,7 +175,7 @@ fn linear_srgb(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
     sigha_guardmax::note(sigha_guardmax::UIICON_SRGB_INVERSE, (v * 1_000_000.0) as u64);
     let s = if v <= 0.003_130_8 {
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         v * 12.92
     } else {
         1.055 * v.powf(1.0 / 2.4) - 0.055
@@ -233,7 +233,7 @@ pub fn mark_fill(ground: Rgba) -> Rgba {
         (contrast(MARK_FILL, ground) * 1000.0) as u64,
     );
     if contrast(MARK_FILL, ground) >= MARK_MIN_CONTRAST {
-        sigha_base::law!(limits, unclassified);
+        sigha_guardmax::law!(limits, unclassified);
         return MARK_FILL;
     }
     let lp = luminance(MARK_FILL);

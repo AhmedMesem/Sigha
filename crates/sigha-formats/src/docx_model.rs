@@ -4,7 +4,7 @@ use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package, Rels};
 use crate::xml::El;
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Cell, Doc, Inline, Merge};
+use sigha_model::{Block, Cell, Doc, Inline, Merge};
 
 const MAX_STYLE_CHAIN: usize = 16;
 

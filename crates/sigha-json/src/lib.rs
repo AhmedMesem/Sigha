@@ -12,31 +12,31 @@ impl Value {
     pub fn get(&self, k: &str) -> Option<&Value> {
         match self {
             Value::Obj(o) => o.iter().find(|(n, _)| n == k).map(|(_, v)| v),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
     }
     pub fn arr(&self) -> Option<&[Value]> {
         match self {
             Value::Arr(a) => Some(a),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
     }
     pub fn str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
     }
     pub fn f64(&self) -> Option<f64> {
         match self {
             Value::Num(n) => Some(*n),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
     }
     pub fn usize(&self) -> Option<usize> {
         match self {
             Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),
-            _ => { sigha_base::law!(catchall); None },
+            _ => { sigha_guardmax::law!(catchall); None },
         }
     }
     pub fn keys(&self) -> Vec<&str> {

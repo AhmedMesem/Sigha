@@ -4,7 +4,7 @@ use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package};
 use crate::xml::{El, Node};
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Doc, Inline};
+use sigha_model::{Block, Doc, Inline};
 
 const MAX_STYLE_CHAIN: usize = 16;
 
@@ -310,8 +310,8 @@ impl Reader<'_, '_> {
         let mut parts: Vec<String> = Vec::new();
         for b in &inner {
             match b {
-                Block::Heading(_, i) | Block::Para(i) | Block::Quote(i) => parts.push(sigha_base::model::text_of(i)),
-                Block::List { items, .. } => parts.extend(items.iter().map(|(_, i)| sigha_base::model::text_of(i))),
+                Block::Heading(_, i) | Block::Para(i) | Block::Quote(i) => parts.push(sigha_model::text_of(i)),
+                Block::List { items, .. } => parts.extend(items.iter().map(|(_, i)| sigha_model::text_of(i))),
                 Block::Table { header, rows, .. } => {
                     parts.extend(header.iter().flatten().map(|c| c.text.clone()));
                     parts.extend(rows.iter().flatten().map(|c| c.text.clone()));

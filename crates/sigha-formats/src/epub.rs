@@ -4,7 +4,7 @@ use crate::html::{self, Node};
 use crate::images::{self, ImageBudget};
 use crate::opc::{self, Package};
 use crate::{Error, Parsed};
-use sigha_base::model::{Block, Doc, Inline};
+use sigha_model::{Block, Doc, Inline};
 
 const EMU_PER_PX: u64 = 9_525;
 
@@ -235,7 +235,7 @@ impl Reader<'_, '_> {
 
     fn table(&mut self, e: &html::El) -> Result<(), Error> {
         let mut grid = crate::tables::Grid::new();
-        let mut header: Option<Vec<sigha_base::model::Cell>> = None;
+        let mut header: Option<Vec<sigha_model::Cell>> = None;
         for tr in e.elements().filter(|c| c.name == "tr").chain(
             e.elements().filter(|c| matches!(c.name.as_str(), "thead" | "tbody" | "tfoot")).flat_map(|g| g.elements().filter(|c| c.name == "tr")),
         ) {

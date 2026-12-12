@@ -52,7 +52,7 @@
 //! written as one line by the dispatcher, so the person can see what an agent
 //! tried to touch.
 
-use sigha_base::json::Value;
+use sigha_json::Value;
 use sigha_base::refusal::RefusalKind;
 use sigha_ipc::dispatch::Progress;
 use sigha_ipc::gate::{Gate, Wanted};

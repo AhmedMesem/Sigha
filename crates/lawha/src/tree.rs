@@ -1909,7 +1909,7 @@ impl Dropdown {
                 t.max_w = Some(left);
                 kids.push(Box::new(t));
             }
-            sigha_base::law!(limits, unclassified);
+            sigha_guardmax::law!(limits, unclassified);
             let spacing = if kids.len() > 1 { MIN_ROW_GAP } else { 0.0 };
             let row: Box<dyn Widget> = Box::new(Container {
                 color: col(bg, 1.0),

@@ -124,7 +124,7 @@ impl Term {
                     self.bytes += n as u64;
                     total += n;
                     if total >= PASS_BUDGET {
-                        sigha_base::law!(limits, unclassified);
+                        sigha_guardmax::law!(limits, unclassified);
                         return true;
                     }
                 }

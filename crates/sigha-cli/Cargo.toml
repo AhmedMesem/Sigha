@@ -22,4 +22,3 @@ sigha = { path = "../.." }
 lawha = { path = "../lawha" }
 
 [dev-dependencies]
-sigha-base = { path = "../sigha-base" }

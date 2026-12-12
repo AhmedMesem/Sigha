@@ -63,9 +63,9 @@ impl Win {
             #[cfg(target_os = "linux")]
             Win::Wayland(w) => w.output_px(),
             #[cfg(windows)]
-            Win::Win32(_) => { sigha_base::law!(catchall); None },
+            Win::Win32(_) => { sigha_guardmax::law!(catchall); None },
             #[cfg(target_os = "macos")]
-            Win::Mac(_) => { sigha_base::law!(catchall); None },
+            Win::Mac(_) => { sigha_guardmax::law!(catchall); None },
         }
     }
 
@@ -141,11 +141,11 @@ impl Win {
             #[cfg(target_os = "linux")]
             Win::X11(w) => w.own_text(text),
             #[cfg(target_os = "linux")]
-            Win::Wayland(_) => { sigha_base::law!(catchall); None },
+            Win::Wayland(_) => { sigha_guardmax::law!(catchall); None },
             #[cfg(windows)]
-            Win::Win32(_) => { sigha_base::law!(catchall); None },
+            Win::Win32(_) => { sigha_guardmax::law!(catchall); None },
             #[cfg(target_os = "macos")]
-            Win::Mac(_) => { sigha_base::law!(catchall); None },
+            Win::Mac(_) => { sigha_guardmax::law!(catchall); None },
         }
     }
 
@@ -289,10 +289,10 @@ impl Win {
             Win::Wayland(w) => Some(w.fd()),
             
             #[cfg(windows)]
-            Win::Win32(_) => { sigha_base::law!(catchall); None },
+            Win::Win32(_) => { sigha_guardmax::law!(catchall); None },
             
             #[cfg(target_os = "macos")]
-            Win::Mac(_) => { sigha_base::law!(catchall); None },
+            Win::Mac(_) => { sigha_guardmax::law!(catchall); None },
         }
     }
 
@@ -303,9 +303,9 @@ impl Win {
             Win::X11(w) => Some(w.surface()),
             
             #[cfg(target_os = "linux")]
-            Win::Wayland(_) => { sigha_base::law!(catchall); None },
+            Win::Wayland(_) => { sigha_guardmax::law!(catchall); None },
             #[cfg(windows)]
-            Win::Win32(_) => { sigha_base::law!(catchall); None },
+            Win::Win32(_) => { sigha_guardmax::law!(catchall); None },
         }
     }
 }

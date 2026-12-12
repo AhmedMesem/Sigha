@@ -13,7 +13,7 @@
 //! a flattened target flattened them, because that is a fact about the target and
 //! not about this reader.
 
-use sigha_base::model::{Cell, Merge};
+use sigha_model::{Cell, Merge};
 use std::collections::BTreeMap;
 
 /// The widest a `colspan` or `rowspan` is taken at. HTML says a `colspan` past

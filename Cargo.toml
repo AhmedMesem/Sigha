@@ -20,6 +20,11 @@ members = [
     "crates/sigha-appimage",
     "crates/sigha-squashfs",
     "crates/sigha-guardmax",
+    "crates/sigha-model",
+    "crates/sigha-json",
+    "crates/sigha-base64",
+    "crates/sigha-audio",
+    "crates/sigha-unit",
     "crates/sigha-hash",
     "crates/sigha-compress",
     "crates/sigha-claims",
@@ -48,6 +53,11 @@ default-members = [
     "crates/sigha-hash",
     "crates/sigha-compress",
     "crates/sigha-claims",
+    "crates/sigha-model",
+    "crates/sigha-json",
+    "crates/sigha-base64",
+    "crates/sigha-audio",
+    "crates/sigha-unit",
 ]
 
 [package]
@@ -82,6 +92,8 @@ devtools = ["sigha-codecs/devtools"]
 sigha-claims = { path = "crates/sigha-claims" }
 
 [dependencies]
+sigha-model = { path = "crates/sigha-model" }
+sigha-json = { path = "crates/sigha-json" }
 sigha-hash = { path = "crates/sigha-hash" }
 sigha-compress = { path = "crates/sigha-compress" }
 sigha-base = { path = "crates/sigha-base" }

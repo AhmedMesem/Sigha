@@ -16,7 +16,7 @@
 //!
 //! Exit code is 1 if anything failed.
 
-use sigha_base::base64;
+use sigha_base64 as base64;
 use sigha_net::crypto::pem;
 
 struct Report {

@@ -1,4 +1,4 @@
-use crate::refusal::{Refusal, RefusalKind, Res};
+use sigha_base::refusal::{Refusal, RefusalKind, Res};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleFormat {

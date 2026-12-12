@@ -678,7 +678,7 @@ fn done_image(input: &str, output: &str, written: &imgconv::Written) -> Done {
 /// that could not travel. So the ranges are counted, and named while there are
 /// few enough to name.
 fn merged_ranges_clause(
-    doc: &sigha_base::model::Doc,
+    doc: &sigha_model::Doc,
     out_ext: &str,
     policy: MergePolicy,
 ) -> Option<String> {
@@ -688,7 +688,7 @@ fn merged_ranges_clause(
     let at = |row: u32, col: u32| format!("{}{}", crate::xlsx_write::col_name(col as usize), row + 1);
     let mut ranges: Vec<String> = Vec::new();
     for b in &doc.blocks {
-        let sigha_base::model::Block::Table { header, rows, .. } = b else {
+        let sigha_model::Block::Table { header, rows, .. } = b else {
             continue;
         };
         for c in header.iter().flatten().chain(rows.iter().flatten()) {
@@ -794,7 +794,7 @@ fn note_flattened_cells(doc: &Doc, warnings: &mut Vec<sigha_formats::warn::Warni
         tables += 1;
         let t = tables;
         let before = cells;
-        let mut seen = |row: usize, col: usize, cell: &sigha_base::model::Cell| {
+        let mut seen = |row: usize, col: usize, cell: &sigha_model::Cell| {
             if cell.text.contains('\n') {
                 cells += 1;
                 if first.is_none() {

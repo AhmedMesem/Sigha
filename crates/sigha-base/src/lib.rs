@@ -10,23 +10,18 @@
 // spelling for the crate the macro lives in.
 extern crate self as sigha_base;
 
-pub mod audio;
-pub mod base64;
 pub mod bits;
 pub mod buf;
 pub mod color;
 pub mod endian;
 pub mod escape;
 pub mod stageclock;
-pub mod model;
 pub mod pixel;
 pub mod pixels;
 pub mod scale;
 pub mod size;
 pub mod refusal;
-pub mod unit;
 pub mod text_face;
-pub mod json;
 pub mod laws;
 
 // `law!` is defined in `sigha-guardmax` and re-exported here, so `sigha_base::law!`

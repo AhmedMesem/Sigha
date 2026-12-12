@@ -8,4 +8,6 @@ license = "MIT"
 publish = false
 
 [dependencies]
+sigha-base64 = { path = "../sigha-base64" }
+sigha-json = { path = "../sigha-json" }
 sigha-base = { path = "../sigha-base" }

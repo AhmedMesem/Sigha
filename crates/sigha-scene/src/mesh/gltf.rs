@@ -1,6 +1,6 @@
-use sigha_base::json::{self, Value};
+use sigha_json::{self as json, Value};
 use sigha_base::size::Size32;
-use sigha_base::base64;
+use sigha_base64 as base64;
 use crate::mesh::loss::Kind;
 use crate::mesh::*;
 use std::collections::HashMap;
