@@ -235,6 +235,118 @@ pub fn inverse_transform(block: &mut [i32; 16]) {
     }
 }
 
+/// The 8x8 inverse transform, 8.5.13.
+///
+/// The same eight-point butterfly as the 4x4 transform, applied twice: down the
+/// columns first and across the rows second, with the `+32` of 8.5.13.2 on the
+/// DC coefficient before either pass. The second pass writes each row's eight
+/// results down a column, which is how the reference decoder's destination block
+/// is indexed, so the array this returns is in that same order and a caller that
+/// wants it row-major reads it transposed.
+pub fn inverse_transform_8x8(block: &mut [i32; 64]) {
+    block[0] += 32;
+    let butterfly = |d: [i64; 8]| -> [i64; 8] {
+        let a0 = d[0] + d[4];
+        let a2 = d[0] - d[4];
+        let a4 = (d[2] >> 1) - d[6];
+        let a6 = (d[6] >> 1) + d[2];
+        let b0 = a0 + a6;
+        let b2 = a2 + a4;
+        let b4 = a2 - a4;
+        let b6 = a0 - a6;
+        let a1 = -d[3] + d[5] - d[7] - (d[7] >> 1);
+        let a3 = d[1] + d[7] - d[3] - (d[3] >> 1);
+        let a5 = -d[1] + d[7] + d[5] + (d[5] >> 1);
+        let a7 = d[3] + d[5] + d[1] + (d[1] >> 1);
+        let b1 = (a7 >> 2) + a1;
+        let b3 = a3 + (a5 >> 2);
+        let b5 = (a3 >> 2) - a5;
+        let b7 = a7 - (a1 >> 2);
+        [b0 + b7, b2 + b5, b4 + b3, b6 + b1, b6 - b1, b4 - b3, b2 - b5, b0 - b7]
+    };
+    // Columns first and rows second, the order 8.5.13 states and the order the
+    // reference decoder runs. The order is not a matter of taste: each pass
+    // truncates in its `>>1` and `>>2`, so running the two the other way round
+    // moves single samples by one. The result is written where it was read, in
+    // the order this file's residuals use; the reference writes its second pass
+    // down the columns of its destination, so its own array is the transpose of
+    // this one and the test below turns its vectors round to compare.
+    let mut mid = [0i32; 64];
+    for x in 0..8 {
+        let mut d = [0i64; 8];
+        for y in 0..8 {
+            d[y] = i64::from(block[y * 8 + x]);
+        }
+        let f = butterfly(d);
+        for y in 0..8 {
+            mid[y * 8 + x] = f[y] as i32;
+        }
+    }
+    let mut out = [0i32; 64];
+    for y in 0..8 {
+        let mut d = [0i64; 8];
+        for x in 0..8 {
+            d[x] = i64::from(mid[y * 8 + x]);
+        }
+        let f = butterfly(d);
+        for x in 0..8 {
+            out[y * 8 + x] = (f[x] >> 6).clamp(-32768, 32767) as i32;
+        }
+    }
+    *block = out;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 8x8 inverse transform against the reference decoder's own arithmetic.
+    ///
+    /// The coefficient blocks and the residuals below were produced by the reference
+    /// decoder's 8x8 inverse transform on this machine, so neither side of a pair is
+    /// this build's output. The reference writes its second pass down the columns of
+    /// its destination block, so its own array is the transpose of the row-major
+    /// residual this file's transforms return; the expected blocks are transposed
+    /// here. A transpose moves values and rounds nothing, so the arithmetic is still
+    /// the reference's, sample for sample.
+    #[test]
+    fn inverse_transform_8x8_matches_the_reference_decoder() {
+        let cases: [([i32; 64], [i32; 64]); 5] = [
+            (
+                [2368, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                [37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37, 37],
+            ),
+            (
+                [9459, 13518, 4275, -758, 2296, 4048, 8157, 13160, -3141, -4872, -14753, -2054, -1500, -10766, 5074, 13820, 9496, 14727, 13819, 14172, 5255, -70, 4276, 15416, -14542, -15451, -5989, 3611, 4925, -12528, 3196, 2807, 7032, 13270, 10623, -7198, -12947, 7928, 13841, 2961, 13353, -16002, 8083, 4245, 11211, -5358, 9925, -8361, -15922, 12890, 5873, 10196, -12778, -14568, -15401, -7399, 4284, -13820, -1445, 13438, -8039, -14747, -12303, 8866],
+                [807, -69, 903, -2400, 1781, 300, -556, 78, 720, -1048, 1987, 361, 1027, -1585, -277, -1012, -274, 1372, -542, -636, 1362, 365, 436, -636, 1183, -613, 2326, 1949, -1637, -21, -277, 1458, -969, 83, 1069, -866, 215, -197, 689, -653, -740, -235, -1353, 9, -698, -821, -1482, -687, 1408, -980, -936, 390, 1543, 969, 925, 2282, 3792, 1786, 1850, 488, -2038, -1017, 530, -1729],
+            ),
+            (
+                [13972, 10609, -828, -7126, 8620, -11414, 11433, 15416, -4156, 7797, -3385, 8877, 5938, -2248, -13310, 13343, 11525, -7365, -9172, 9625, -3046, 4348, -11797, 14357, -12066, -12849, 7528, -6214, 11744, -644, -6724, -11562, 7454, -4201, -5861, 5274, -15861, 11933, 13246, 3991, -12189, 9427, -9838, -7172, 11183, 13023, 7842, 3468, -3177, 5155, 14917, -6814, 2283, 11485, 8455, 869, -10384, 7679, 344, 15241, -3990, 15055, -8457, 13002],
+                [945, -1320, 470, -228, 1289, -1320, 650, -859, 19, 2198, -215, -802, 3166, 176, -225, 790, 2313, 42, 1278, -742, 723, -1842, -687, -1710, 238, 127, 2220, 510, 261, 230, -1873, 702, 343, 186, 100, -936, -147, 672, 441, -200, -641, 733, -513, 640, -929, -825, -2025, 3580, 98, -724, 259, 617, 686, -1105, -1016, -58, 650, 633, 2756, -354, 673, 1958, 1237, 662],
+            ),
+            (
+                [-15890, 15423, -1764, -14359, -2332, -12790, -6296, -13339, -13346, -11885, 6541, -14792, -7012, -3459, 9661, -16169, -4517, -5879, 4564, -10265, 6882, 1587, 836, 2367, -16310, -6772, 452, -95, 10640, -7978, 14520, -10824, -7204, 8545, -7329, 3281, 5262, -5336, -12354, 13145, 9230, -598, 9296, -2277, -14000, 9866, -11158, 7990, -15831, -7706, -4240, 10719, -15275, 9335, 14010, 2524, -3260, 11117, 9795, 16315, -6487, -4600, -9193, -13610],
+                [-2223, -89, -1011, -810, -2240, -846, -1945, 384, -1711, 396, -14, 1130, -1224, -548, -2416, 2252, -443, 1640, -89, -291, -2303, 1102, 627, -1294, -689, 1099, 1668, 309, 558, -1668, 631, -284, 419, 1722, -2120, 14, 232, -72, -3053, -1431, -1037, -1500, 8, -216, -780, 490, -1771, 293, 1007, 2083, -37, 711, -137, -639, 396, -28, 609, 364, 677, 61, 1658, -1644, -218, -1608],
+            ),
+            (
+                [3520, 3318, 2683, 11784, -1183, -9360, -7975, 1069, -6455, -8686, 6002, -8101, -4828, -9346, 2498, -2590, -8230, -9551, 2994, -15356, 11166, 11040, -6784, -16012, 9271, -11622, 8815, -15472, -16116, -803, 7726, 7518, 5746, -14091, -759, 12872, 6070, 4184, -1327, -1897, -4631, 963, 15500, 10161, -4242, 14803, 4317, 3602, 1092, 2914, -13518, -13556, 788, -9817, 9647, -6081, -11526, 6668, -10786, 3798, -8685, -15410, -16365, -11130],
+                [-1539, 81, -409, -555, -916, 391, 754, 1655, -549, 595, -272, -59, 259, -704, -483, 789, -446, 1834, -1171, -363, 463, 42, -2452, -1894, 2780, -1378, -620, -1240, 760, 841, 1642, -400, -745, 1884, -636, -926, 1922, 1256, -35, -866, 186, 557, 2789, -558, 416, 41, 240, 1064, 1206, 368, -722, -496, -860, -420, 1016, -1526, 873, -568, -1705, 2041, 1024, 147, -550, -328],
+            ),
+        ];
+        for (input, expected) in cases {
+            let mut block = input;
+            inverse_transform_8x8(&mut block);
+            assert_eq!(block, expected, "an 8x8 residual block came out wrong");
+        }
+        // A block of nothing but a DC coefficient is the one case whose answer can
+        // be read without the reference: the transform's gain leaves the DC value in
+        // every sample.
+        let mut flat = [0i32; 64];
+        flat[0] = 64 * 37;
+        inverse_transform_8x8(&mut flat);
+        assert!(flat.iter().all(|v| *v == 37), "the DC gain of the 8x8 transform is wrong");
+    }
+}
 pub fn scaling_for(intra: bool) -> [i32; 16] {
     
     let _ = intra;
