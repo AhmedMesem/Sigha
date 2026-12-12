@@ -10,6 +10,7 @@
 //! does is make the right path the shorter one: the same six commands, one
 //! command, and the line for the trailer printed for you.
 
+use std::path::Path;
 use std::process::Command;
 
 pub(crate) const GATES: [&str; 6] = [
@@ -24,10 +25,50 @@ pub(crate) const GATES: [&str; 6] = [
     "casts",
 ];
 
+/// Commits between `origin/main` and HEAD that name a lane and a checker and no
+/// `Gates:` line.
+///
+/// `git-identity` refuses those in CI, after the branch is pushed and the run has
+/// started: on 12 December two commits on one pull request went up without the
+/// line, twice, because the gates ran in one window and the push in another. The
+/// refusal belongs here, before the push, where the fix is one amend away.
+fn commits_without_gates(root: &Path) -> Vec<String> {
+    let base = Command::new("git")
+        .args(["merge-base", "origin/main", "HEAD"])
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
+    let Some(base) = base else { return Vec::new() };
+    let out = Command::new("git")
+        .args(["log", "--format=%H%x1f%B%x1e", &format!("{base}..HEAD")])
+        .current_dir(root)
+        .output();
+    let Ok(out) = out else { return Vec::new() };
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let mut missing = Vec::new();
+    for record in text.split('\u{1e}') {
+        let record = record.trim();
+        if record.is_empty() {
+            continue;
+        }
+        let (sha, body) = record.split_once('\u{1f}').unwrap_or((record, ""));
+        let names_lane = body.lines().any(|l| l.starts_with("Lane:") || l.starts_with("Checked-by:"));
+        let has_gates = body.lines().any(|l| l.starts_with("Gates:"));
+        if names_lane && !has_gates {
+            missing.push(sha.chars().take(7).collect::<String>());
+        }
+    }
+    missing
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         eprintln!("xtask push [git push arguments]   the four gates, then the push");
         eprintln!("xtask push --gates-only          the gates and the trailer line, no push");
+        eprintln!("                                 when the window is shorter than the gates: run this, put the line in the message, then push");
         return 2;
     }
     let gates_only = args.iter().any(|a| a == "--gates-only");
@@ -86,6 +127,18 @@ pub fn run(args: &[String]) -> i32 {
     if gates_only {
         println!("Gates: laws,matrix,fixtures,checks-wired,warnings,casts");
         return 0;
+    }
+
+    // A commit that names a lane and a checker and no `Gates:` line is refused by
+    // `git-identity` in CI, after the push: refuse it here, where the fix is one
+    // amend away and the branch is not yet public.
+    let missing = commits_without_gates(&root);
+    if !missing.is_empty() {
+        eprintln!(
+            "push: refused - {} names a lane and a checker and no `Gates:` line; `git-identity` fails that in CI, after the push. Run `cargo xtask push --gates-only`, put the line it prints in the message, and push again",
+            missing.join(", ")
+        );
+        return 1;
     }
 
     // The push needs a credential, and it takes one from the environment so that
