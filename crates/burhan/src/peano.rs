@@ -65,6 +65,16 @@ pub const TRUSTED: &[&str] = &[
     "pow_succ_inv: Pow(a, S(b), c)  |-  exists d. Pow(a, b, d) and d * a = c   (the step clause read backwards: the predecessor's power exists and multiplies to this one)",
     "pow_congr:    a = a' and Pow(a, b, c)  |-  Pow(a', b, c)   (every occurrence rewritten; a power is a relation, so nothing else carries a theorem across an equation)",
 ];
+
+/// The count the list above holds, pinned at compile time: adding an axiom
+/// fails `cargo check -p burhan` until the number is raised in the same
+/// commit, with the reason written down. The count walks one way only. What
+/// the 35 is made of is the module doc above and the doc comment on `TRUSTED`.
+///
+/// A `const` assertion, outside a test module, so a plain `cargo check` is the
+/// gate and `cargo test --all-targets` is not.
+const _: () = assert!(TRUSTED.len() == 35);
+
 /// Transitivity over a run of steps, so a proof reads as its rewrite chain.
 pub(crate) fn chain(steps: &[Thm]) -> Result<Thm, Error> {
     let mut it = steps.iter();

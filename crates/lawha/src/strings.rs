@@ -32,6 +32,15 @@ pub const ALL: &[LangInfo] = &[
     LangInfo { lang: Lang::Uk, code: "uk", native: "Українська", rtl: false },
 ];
 
+/// How many languages the surface holds: `ALL`'s length, pinned at compile
+/// time below, so a language added to one list and not the other fails
+/// `cargo check -p lawha` instead of a test run.
+pub const LANGS: usize = 10;
+
+// The list and the count that says how long it is, in one place and checked
+// before any test runs. `const` and outside a test module for that reason.
+const _: () = assert!(ALL.len() == LANGS);
+
 pub struct SettingRow {
     pub code: &'static str,
     pub native: &'static str,

@@ -1,5 +1,15 @@
 # the key drops the message text: write  assert!(n <= 32, );  not the full assert, or the
 # row reads as new while the one you wrote reads as gone
+crates/burhan/src/bits.rs|cmp|if k >= 127 || j >= 127 {
+crates/burhan/src/bits.rs|cmp|if k >= 127 || j >= 127 {	witness: k = 126 is accepted and k = 127 is refused, which is the last position a 128-bit numeral carries; the claim is stated for the positions a field can have, so the refusal is the claim's range and not a number the tool picks
+crates/burhan/src/bounds.rs|checked|.checked_add(b_top)
+crates/burhan/src/bounds.rs|checked|.checked_add(b_top)	test: crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write
+crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)
+crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)
+crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)	test: crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take
+crates/burhan/src/bounds.rs|cmp|if bits == 0 || bits >= 127 {
+crates/burhan/src/bounds.rs|cmp|if bits == 0 || bits >= 127 {	format: a field wider than 126 bits has no top in u128, and bounds::top refuses the width instead of proving a claim about a number the checker cannot hold
 crates/burhan/src/kernel.rs|checked|let next = n.checked_add(1).ok_or(Error::Numeral( ))?;
 crates/burhan/src/kernel.rs|checked|let r = match op { Op::Add => a.checked_add(c), Op::Mul => a.checked_mul(c) }
 crates/burhan/src/machine.rs|checked|Expr::Add(a, b) => eval_math(a, env)?.checked_add(eval_math(b, env)?)?,
@@ -8,10 +18,13 @@ crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_math(a, env)?.check
 crates/burhan/src/machine.rs|checked|Expr::Mul(a, b) => eval_u64(a, env)?.checked_mul(eval_u64(b, env)?),
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_math(a, env)?.checked_add(1)?,
 crates/burhan/src/machine.rs|checked|Expr::Succ(a) => eval_u64(a, env)?.checked_add(1),
-crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
-crates/burhan/src/machine.rs|checked|let sum = na.checked_add(nc).ok_or(Error::Numeral( ))?;
-crates/burhan/src/machine.rs|checked|let product = na.checked_mul(nc).ok_or(Error::Numeral( ))?;
 crates/burhan/src/machine.rs|checked|let next = na.checked_add(1).ok_or(Error::Numeral( ))?;
+crates/burhan/src/machine.rs|checked|let product = na.checked_mul(nc).ok_or(Error::Numeral( ))?;
+crates/burhan/src/machine.rs|checked|let sum = na.checked_add(nc).ok_or(Error::Numeral( ))?;
+crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
+crates/burhan/src/peano.rs|assert|const _: () = assert!(TRUSTED.len() == 35);	guarded: the const assertion on the same line is the witness; `cargo check -p burhan` fails if the count moves
+crates/burhan/src/pow.rs|checked|.checked_mul(a)
+crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
 crates/lawha/src/demo.rs|assert|debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, );
 crates/lawha/src/demo.rs|cmp|if b >= 1024.0 * 1024.0 {
 crates/lawha/src/demo.rs|cmp|let small = h < 500.0;
@@ -33,6 +46,7 @@ crates/lawha/src/gfx_vk.rs|cmp|if kept >= PICTURES_MAX && !self.pictures.contain
 crates/lawha/src/gfx_vk.rs|cmp|while self.atlas.size < need && self.atlas.size < ATLAS_MAX {
 crates/lawha/src/icon.rs|cmp|if (ang - start).rem_euclid(360.0) <= sweep {
 crates/lawha/src/mac.rs|cmp|if u >= 0x20 && u != 0x7f && !(0xF700..=0xF8FF).contains(&u) {
+crates/lawha/src/strings.rs|assert|const _: () = assert!(ALL.len() == LANGS);	guarded: the const assertion on the same line is the witness; `cargo check -p lawha` fails if a language is in one list and not the other
 crates/lawha/src/strings.rs|cmp|let (n, unit) = if bytes < 1024 {
 crates/lawha/src/strings.rs|cmp|} else if bytes < 1024 * 1024 {
 crates/lawha/src/term.rs|cmp|if total >= PASS_BUDGET {
@@ -54,11 +68,17 @@ crates/sigha-base/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {
 crates/sigha-base/src/deflate/enc.rs|cmp|if len == MIN_MATCH && dist > 4096 {
 crates/sigha-base/src/deflate/enc.rs|cmp|if len >= MIN_MATCH {
 crates/sigha-base/src/deflate/enc.rs|cmp|let hlit = lit_len.iter().rposition(|&l| l > 0).map(|p| p + 1).unwrap_or(257).max(257);
+crates/sigha-base/src/deflate/inflate.rs|assert|assert!(n <= 32, );
+crates/sigha-base/src/deflate/inflate.rs|assert|assert!(n <= 32, );	test: crates/sigha-base/src/deflate/inflate.rs::limits_that_the_callers_cannot_break::a_peek_reads_at_most_thirty_two_bits
 crates/sigha-base/src/deflate/inflate.rs|checked|let Some(&e) = off.checked_add(idx).and_then(|i| self.sub.get(i)) else {
 crates/sigha-base/src/deflate/inflate.rs|checked|let to = from.checked_add(left).ok_or(InflateError::Truncated)?;
 crates/sigha-base/src/deflate/inflate.rs|cmp|if hlit > 286 || hdist > 30 {
 crates/sigha-base/src/deflate/inflate.rs|cmp|if sym < 256 {
 crates/sigha-base/src/deflate/inflate.rs|cmp|if sym > 285 {
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );	test: crates/sigha-base/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_symbol_past_the_alphabet_is_refused
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );
+crates/sigha-base/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );	test: crates/sigha-base/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_code_length_past_fifteen_is_refused
 crates/sigha-base/src/deflate/zlib.rs|cmp|if at + MIN_MATCH > self.data.len() {
 crates/sigha-base/src/deflate/zlib.rs|cmp|if best_len < MIN_MATCH {
 crates/sigha-base/src/deflate/zlib.rs|cmp|if len < MIN_MATCH {
@@ -95,6 +115,8 @@ crates/sigha-codecs/src/enc/mkv_write.rs|cmp|while j > i + 1 && hi.saturating_su
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|body.len() + 8 <= u32::MAX as usize,
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if duration > u32::MAX as u64 {
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len < 0x80 {
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {	test: crates/sigha-codecs/src/enc/mp4_write.rs::a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if s.bytes.len() > MAX_SAMPLE {
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if spec.width > u16::MAX as u32 || spec.height > u16::MAX as u32 {
 crates/sigha-codecs/src/enc/mp4_write.rs|cmp|let wide = offsets.iter().any(|&o| o > u32::MAX as u64);
@@ -162,10 +184,10 @@ crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(ft > 0);
 crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len(), );
 crates/sigha-codecs/src/media/audio/vorbis.rs|cmp|if bs0 < 64 || bs1 > 8192 || bs0 > bs1 {
 crates/sigha-codecs/src/media/audio/wav.rs|checked|&& tf.saturating_mul((nch * bytes) as u64) + 60 > u32::MAX as u64 { return err( ); }
-crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }
-crates/sigha-codecs/src/media/audio/wav.rs|checked|.checked_mul(a.channels() as u64)
 crates/sigha-codecs/src/media/audio/wav.rs|checked|.and_then(|v| v.checked_mul(bytes as u64))
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.checked_mul(a.channels() as u64)
 crates/sigha-codecs/src/media/audio/wav.rs|cmp|.filter(|v| *v <= u32::MAX as u64);
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }
 crates/sigha-codecs/src/media/container/avi.rs|checked|let body_end = match body_at.checked_add(size).filter(|e| *e <= end) {
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if d.streams.len() > MAX_STREAMS {
 crates/sigha-codecs/src/media/container/avi_mux.rs|cmp|if number > MAX_STREAMS {
@@ -230,8 +252,8 @@ crates/sigha-codecs/src/media/video/hevc/slice.rs|cmp|if (from_l0 && h.num_ref_i
 crates/sigha-codecs/src/media/video/hevc/slice.rs|cmp|if len > 1024 {
 crates/sigha-codecs/src/media/video/hevc/sps.rs|assert|debug_assert!(reference.num_positive <= reference.delta_s1.len());
 crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if num > 1024 {
-crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if self.log2_ctb_size < 4 || self.log2_ctb_size > 6 {
 crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if s.log2_min_pcm_cb_size > s.log2_ctb_size {
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if self.log2_ctb_size < 4 || self.log2_ctb_size > 6 {
 crates/sigha-codecs/src/media/video/mpeg4_decode.rs|cmp|if x >= m { x - (1i32 << bits) } else { x }
 crates/sigha-codecs/src/media/video/mpeg4_decode.rs|cmp|let level = if raw >= 0x800 { raw - 0x1000 } else { raw };
 crates/sigha-codecs/src/media/video/source.rs|cmp|if needed > MAX_DECODED_BYTES {
@@ -365,6 +387,8 @@ crates/sigha-ipc/src/json.rs|cmp|c if (c as u32) < 0x20 => {
 crates/sigha-kinds/src/lib.rs|cmp|b.len() > 188 && b[0] == 0x47 && b[188] == 0x47
 crates/sigha-kinds/src/lib.rs|cmp|b.len() > 192 && b[0] == 0x47 && b[192] == 0x47
 crates/sigha-kinds/src/lib.rs|cmp|b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS * 4 == 320_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS == 80_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
 crates/sigha-limits/src/lib.rs|checked|let tall = h.checked_add(15)? / 16;
 crates/sigha-limits/src/lib.rs|checked|let wide = w.checked_add(15)? / 16;
 crates/sigha-limits/src/lib.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
@@ -427,6 +451,7 @@ crates/sigha-scene/src/mesh/ply.rs|checked|let end = self.at.checked_add(ty.size
 crates/sigha-scene/src/mesh/ply.rs|cmp|if !(v >= 0.0) || v.fract() != 0.0 || v > 4_294_967_295.0 {
 crates/sigha-scene/src/mesh/ply.rs|cmp|if lines.len() > 4096 {
 crates/sigha-scene/src/mesh/stl.rs|checked|let at: [u8; 4] = b.get(o..o.checked_add(4)?)?.try_into().ok()?;
+crates/sigha-squashfs/src/appimage.rs|assert|const _: () = assert!(SIGNATURE.len() + 8 == FOOTER_BYTES);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-squashfs` fails if the footer stops being eleven bytes
 crates/sigha-squashfs/src/lib.rs|checked|let at = table.checked_add(block).ok_or( )?;
 crates/sigha-squashfs/src/lib.rs|checked|let end = from.checked_add(tail).ok_or( )?;
 crates/sigha-squashfs/src/lib.rs|cmp|if depth > MAX_DEPTH {
@@ -495,6 +520,8 @@ src/font_source.rs|cmp|if depth > MAX_DEPTH || budget.spent() {
 src/font_source.rs|cmp|if meta.len() > MAX_BYTES {
 src/font_source.rs|cmp|let bold_pool: Vec<&Candidate> = pool.iter().copied().filter(|c| c.weight >= 600).collect();
 src/font_source.rs|cmp|self.files >= MAX_FILES || self.bytes >= MAX_TOTAL_BYTES
+src/font_subset.rs|cmp|if segs.len() > MAX_CMAP_SEGMENTS {
+src/font_subset.rs|cmp|if segs.len() > MAX_CMAP_SEGMENTS {	none: unrecorded
 src/font_subset.rs|cmp|let short = glyf.len() / 2 < 0x10000;
 src/font_subset.rs|cmp|while entry_selector < 15 && (2u16 << entry_selector) <= n {
 src/gif_write.rs|cmp|if hist.len() > palette.len() && separate(&mut palette, &stats) >= SETTLE_MIN_MERGED {
@@ -565,52 +592,80 @@ src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(ba
 src/tiff_read.rs|checked|let off = base.checked_add(i.checked_mul(size)?)?;
 src/tiff_read.rs|checked|let room = d.len().checked_sub(base)?;
 src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;
+src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	none: unrecorded
 src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;
-src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {
+src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	none: unrecorded
 src/tiff_read.rs|cmp|if picture_bytes > sigha_limits::MAX_RENDER_BYTES {
+src/tiff_read.rs|cmp|if picture_bytes > sigha_limits::MAX_RENDER_BYTES {	none: unrecorded
+src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {
+src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {	none: unrecorded
 src/util.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),
+src/util.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),	none: unrecorded
 src/util.rs|cmp|if n > MAX_PIXELS {
+src/util.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 src/util.rs|cmp|if pid > i32::MAX as u32 {
+src/util.rs|cmp|if pid > i32::MAX as u32 {	none: unrecorded
 src/util.rs|cmp|while v >= 1024.0 && i < U.len() - 1 {
+src/util.rs|cmp|while v >= 1024.0 && i < U.len() - 1 {	none: unrecorded
 src/video.rs|cmp|a >= self.audio.len() || (v < self.video.len() && vpts * i64::from(rate) <= asamples * 90_000);
+src/video.rs|cmp|a >= self.audio.len() || (v < self.video.len() && vpts * i64::from(rate) <= asamples * 90_000);	none: unrecorded
 src/video.rs|cmp|if pixels > GIF_MAX_FRAME_BYTES {
+src/video.rs|cmp|if pixels > GIF_MAX_FRAME_BYTES {	none: unrecorded
 src/video.rs|cmp|let bitrate = if channels > 1 { 128_000 } else { 96_000 };
+src/video.rs|cmp|let bitrate = if channels > 1 { 128_000 } else { 96_000 };	none: unrecorded
 src/video.rs|cmp|let take_video = a >= self.audio.len() || (v < self.video.len() && vpts <= asamples * 90_000 / rate);
+src/video.rs|cmp|let take_video = a >= self.audio.len() || (v < self.video.len() && vpts <= asamples * 90_000 / rate);	none: unrecorded
 src/vt/mod.rs|cmp|c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
+src/vt/mod.rs|cmp|c if (c as u32) < 0x20 || (c as u32) == 0x7f => {	none: unrecorded
 src/vt/mod.rs|cmp|if b < 0x80 {
+src/vt/mod.rs|cmp|if b < 0x80 {	none: unrecorded
 src/vt/mod.rs|cmp|if u < 0x0300 {
+src/vt/mod.rs|cmp|if u < 0x0300 {	none: unrecorded
 src/vt/mod.rs|cmp|if u < 0x20 || u == 0x7f {
+src/vt/mod.rs|cmp|if u < 0x20 || u == 0x7f {	none: unrecorded
 src/vt/parse.rs|cmp|c if (c as u32) < 0x20 || c == {7f}' => self.control(c),
+src/vt/parse.rs|cmp|c if (c as u32) < 0x20 || c == {7f}' => self.control(c),	none: unrecorded
 src/vt/parse.rs|cmp|if self.n < MAX_PARAMS {
+src/vt/parse.rs|cmp|if self.n < MAX_PARAMS {	none: unrecorded
 src/vt/parse.rs|cmp|if self.parser.n < MAX_PARAMS {
+src/vt/parse.rs|cmp|if self.parser.n < MAX_PARAMS {	none: unrecorded
 src/vt/parse.rs|cmp|} else if self.parser.text.len() < 4096 {
+src/vt/parse.rs|cmp|} else if self.parser.text.len() < 4096 {	none: unrecorded
 src/webp/encode.rs|assert|debug_assert!(count <= 32);
+src/webp/encode.rs|assert|debug_assert!(count <= 32);	untestable: no test of `sigha` reaches bits (proved by moving the limit)
 src/webp/encode.rs|cmp|if distance > MAX_DISTANCE { break; }
+src/webp/encode.rs|cmp|if distance > MAX_DISTANCE { break; }	none: unrecorded
 src/webp/encode.rs|cmp|if used.len() <= 2 && used.iter().all(|&x| x < 256) {
+src/webp/encode.rs|cmp|if used.len() <= 2 && used.iter().all(|&x| x < 256) {	none: unrecorded
 src/webp/encode.rs|cmp|if width > 16_384 || height > 16_384 {
+src/webp/encode.rs|cmp|if width > 16_384 || height > 16_384 {	none: unrecorded
 src/webp/lossless.rs|cmp|if code < 256 {
+src/webp/lossless.rs|cmp|if code < 256 {	none: unrecorded
 src/webp/lossless.rs|cmp|if code > 120 {
+src/webp/lossless.rs|cmp|if code > 120 {	none: unrecorded
 src/webp/lossless.rs|cmp|if len > MAX_CODE_LEN as u16 {
+src/webp/lossless.rs|cmp|if len > MAX_CODE_LEN as u16 {	none: unrecorded
 src/webp/lossless.rs|cmp|if width as u64 * height as u64 > crate::util::MAX_PIXELS {
+src/webp/lossless.rs|cmp|if width as u64 * height as u64 > crate::util::MAX_PIXELS {	none: unrecorded
 src/webp/lossless.rs|cmp|let green_alphabet = 256 + 24 + if cache_bits > 0 { 1 << cache_bits } else { 0 };
+src/webp/lossless.rs|cmp|let green_alphabet = 256 + 24 + if cache_bits > 0 { 1 << cache_bits } else { 0 };	none: unrecorded
 src/webp/lossless.rs|cmp|} else if code < 280 {
+src/webp/lossless.rs|cmp|} else if code < 280 {	none: unrecorded
 src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)
+src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	none: unrecorded
 src/webp/lossy.rs|checked|.checked_add(table)
+src/webp/lossy.rs|checked|.checked_add(table)	none: unrecorded
 src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {
+src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {	none: unrecorded
 src/webp/lossy.rs|cmp|while self.range < 128 {
+src/webp/lossy.rs|cmp|while self.range < 128 {	none: unrecorded
 src/webp/mod.rs|checked|let stop = start.checked_add(len).ok_or( )?;
+src/webp/mod.rs|checked|let stop = start.checked_add(len).ok_or( )?;	none: unrecorded
 src/xlsx_write.rs|cmp|if cols > MAX_COLS {
+src/xlsx_write.rs|cmp|if cols > MAX_COLS {	none: unrecorded
 src/xlsx_write.rs|cmp|if rows > MAX_ROWS {
+src/xlsx_write.rs|cmp|if rows > MAX_ROWS {	none: unrecorded
 src/xlsx_write.rs|cmp|} else if z + 25_569 <= 60 {
+src/xlsx_write.rs|cmp|} else if z + 25_569 <= 60 {	none: unrecorded
 src/zip_dir.rs|cmp|if depth > MAX_DEPTH {
-src/font_subset.rs|cmp|if segs.len() > MAX_CMAP_SEGMENTS {
-crates/burhan/src/pow.rs|checked|.checked_mul(a)
-crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {
-crates/burhan/src/bounds.rs|checked|.checked_add(b_top)
-crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)
-crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)
-crates/burhan/src/bounds.rs|cmp|if bits == 0 || bits >= 127 {
-crates/burhan/src/bits.rs|cmp|if k >= 127 || j >= 127 {
-crates/sigha-base/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );
-crates/sigha-base/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );
-crates/sigha-base/src/deflate/inflate.rs|assert|assert!(n <= 32, );
+src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded

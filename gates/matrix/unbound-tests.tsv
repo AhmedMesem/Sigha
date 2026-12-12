@@ -121,7 +121,6 @@ crates/burhan/tests/proofs.rs::exponents_add_and_values_multiply	pending
 crates/burhan/tests/proofs.rs::rejects_a_bound_one_too_large	applied
 crates/burhan/tests/proofs.rs::rejects_a_broken_transitivity_chain	applied
 crates/burhan/tests/proofs.rs::rejects_a_forged_numeral	applied
-crates/burhan/tests/proofs.rs::the_axiom_count_is_pinned_at_thirty	applied
 crates/burhan/tests/proofs.rs::the_byte_count_the_kernel_proves_is_the_one_the_tree_calls	applied
 crates/burhan/tests/proofs.rs::the_gif_side_the_kernel_proves_is_the_one_the_writer_writes	applied
 crates/burhan/tests/proofs.rs::the_movie_duration_the_kernel_proves_is_the_one_the_writer_widens	applied
