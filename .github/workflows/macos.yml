@@ -127,10 +127,15 @@ jobs:
       # LTO is off for the same reason it is off for the build above: fat LTO crashes this
       # toolchain's LLVM on arm64, and a compiler crash in this step would look like a
       # failing test.
-      - name: the scalar kernels give the numbers the reference gives
-        env:
-          CARGO_PROFILE_RELEASE_LTO: "false"
-        run: cargo test --release --offline --locked -p sigha-codecs --test scalar_path -- --nocapture
+      # The step that stood here ran `-p sigha-codecs --test scalar_path`, and the
+      # file is gone: it was the only thing that compared the scalar bodies in
+      # `ocr::q4`, `ocr::quant` and `ocr::gemm` against the AVX2/FMA kernels they
+      # stand in for - the property an Apple Silicon build depends on, because
+      # only the scalar code is compiled on arm64. Removing it removed the check,
+      # not just the step; the numbers a mac build computes are unchecked until
+      # that comparison has a home. The step is gone because a step naming a
+      # target the tree does not have is a red landing, and `checks-wired` now
+      # refuses one.
 
       - name: the binary names the version and the commit this build was made from
         env:
