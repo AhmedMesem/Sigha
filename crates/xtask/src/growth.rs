@@ -289,14 +289,14 @@ fn fit(form: Form, points: &[Point]) -> Result<Fit, String> {
         return Ok(Fit { coefficients: vec![a, p], form });
     }
     let mut m = vec![vec![0.0f64; cols + 1]; rows];
-    for row in 0..rows {
-        for col in 0..cols {
-            m[row][col] = points
+    for (row, line) in m.iter_mut().enumerate() {
+        for (col, cell) in line.iter_mut().enumerate().take(cols) {
+            *cell = points
                 .iter()
                 .map(|p| basis(form, p.size as f64, row) * basis(form, p.size as f64, col))
                 .sum();
         }
-        m[row][cols] = points
+        line[cols] = points
             .iter()
             .map(|p| basis(form, p.size as f64, row) * p.cost)
             .sum();
@@ -316,8 +316,8 @@ fn fit(form: Form, points: &[Point]) -> Result<Fit, String> {
         }
         m.swap(col, pivot);
         let d = m[col][col];
-        for c in col..=cols {
-            m[col][c] /= d;
+        for c in m[col][col..=cols].iter_mut() {
+            *c /= d;
         }
         for r in 0..rows {
             if r == col {
@@ -579,7 +579,7 @@ fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
             ));
         }
         let limit_slope: f64 = f[7].trim().parse().map_err(|_| format!("{at}: `{}` is not a slope", f[7]))?;
-        if !(limit_slope > 1.0) {
+        if limit_slope.is_nan() || limit_slope <= 1.0 {
             return Err(format!(
                 "{at}: a slope limit of {limit_slope} refuses nothing, and a row whose limit refuses nothing is a row that cannot fail"
             ));
