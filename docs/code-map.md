@@ -17,18 +17,19 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 39 `mod`, 810 `use`, 809 path expressions written in the code. Glob imports in this tree: **86**, in **52** of the 516 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
+Edges: 42 `mod`, 817 `use`, 811 path expressions written in the code. Glob imports in this tree: **86**, in **52** of the 516 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
 
 ## Crates
 
 | from | to | kind |
 | --- | --- | --- |
 | `burhan` | `sigha-base` | normal |
-| `burhan` | `sigha-limits` | normal |
+| `burhan` | `sigha-codecs` | dev |
 | `harness` | `lawha` | normal |
 | `harness` | `sigha` | normal |
 | `harness` | `sigha-base` | normal |
 | `harness` | `sigha-codecs` | normal |
+| `harness` | `sigha-compress` | normal |
 | `harness` | `sigha-formats` | normal |
 | `harness` | `sigha-guardmax` | normal |
 | `harness` | `sigha-net` | normal |
@@ -37,19 +38,21 @@ Edges: 39 `mod`, 810 `use`, 809 path expressions written in the code. Glob impor
 | `lawha` | `sigha` | normal |
 | `lawha` | `sigha-base` | normal |
 | `lawha` | `sigha-guardmax` | normal |
+| `lawha` | `sigha-hash` | normal |
 | `lawha` | `sigha-raster` | normal |
 | `sigha` | `sigha-base` | normal |
 | `sigha` | `sigha-codecs` | normal |
+| `sigha` | `sigha-compress` | normal |
 | `sigha` | `sigha-draw` | normal |
 | `sigha` | `sigha-formats` | normal |
 | `sigha` | `sigha-guardmax` | normal |
+| `sigha` | `sigha-hash` | normal |
 | `sigha` | `sigha-ipc` | normal |
-| `sigha` | `sigha-limits` | normal |
 | `sigha` | `sigha-net` | normal |
 | `sigha` | `sigha-raster` | normal |
 | `sigha` | `sigha-scene` | normal |
 | `sigha` | `sigha-text` | normal |
-| `sigha-appimage` | `sigha-base` | normal |
+| `sigha-appimage` | `sigha-hash` | normal |
 | `sigha-appimage` | `sigha-squashfs` | normal |
 | `sigha-base` | `sigha-guardmax` | normal |
 | `sigha-cli` | `lawha` | normal |
@@ -57,27 +60,30 @@ Edges: 39 `mod`, 810 `use`, 809 path expressions written in the code. Glob impor
 | `sigha-cli` | `sigha-base` | dev |
 | `sigha-codecs` | `sigha-base` | normal |
 | `sigha-codecs` | `sigha-guardmax` | normal |
-| `sigha-codecs` | `sigha-limits` | normal |
-| `sigha-codecs` | `sigha-limits` | dev |
 | `sigha-draw` | `sigha-base` | normal |
 | `sigha-draw` | `sigha-text` | dev |
 | `sigha-formats` | `sigha-base` | normal |
+| `sigha-formats` | `sigha-compress` | normal |
 | `sigha-formats` | `sigha-guardmax` | normal |
+| `sigha-formats` | `sigha-hash` | normal |
 | `sigha-formats` | `sigha-scene` | normal |
 | `sigha-formats` | `sigha-text` | normal |
-| `sigha-fuzz` | `sigha-base` | normal |
+| `sigha-fuzz` | `sigha-compress` | normal |
+| `sigha-fuzz` | `sigha-hash` | normal |
 | `sigha-ipc` | `sigha-base` | normal |
-| `sigha-limits` | `sigha-guardmax` | normal |
 | `sigha-matrix-check` | `sigha` | normal |
 | `sigha-net` | `sigha-base` | normal |
+| `sigha-net` | `sigha-hash` | normal |
 | `sigha-ocr` | `sigha` | normal |
 | `sigha-raster` | `sigha-base` | normal |
 | `sigha-scene` | `sigha-base` | normal |
 | `sigha-squashfs` | `sigha-base` | normal |
+| `sigha-squashfs` | `sigha-compress` | normal |
 | `sigha-text` | `sigha-base` | normal |
 | `sigha-text` | `sigha-guardmax` | normal |
 | `xtask` | `sigha` | normal |
 | `xtask` | `sigha-base` | normal |
+| `xtask` | `sigha-hash` | normal |
 
 ### normal and build
 
@@ -91,12 +97,13 @@ graph LR
   sigha_base(["sigha-base"])
   sigha_cli(["sigha-cli"])
   sigha_codecs(["sigha-codecs"])
+  sigha_compress(["sigha-compress"])
   sigha_draw(["sigha-draw"])
   sigha_formats(["sigha-formats"])
   sigha_fuzz(["sigha-fuzz"])
   sigha_guardmax(["sigha-guardmax"])
+  sigha_hash(["sigha-hash"])
   sigha_ipc(["sigha-ipc"])
-  sigha_limits(["sigha-limits"])
   sigha_matrix_check(["sigha-matrix-check"])
   sigha_net(["sigha-net"])
   sigha_ocr(["sigha-ocr"])
@@ -106,11 +113,11 @@ graph LR
   sigha_text(["sigha-text"])
   xtask(["xtask"])
   burhan --> sigha_base
-  burhan --> sigha_limits
   harness --> lawha
   harness --> sigha
   harness --> sigha_base
   harness --> sigha_codecs
+  harness --> sigha_compress
   harness --> sigha_formats
   harness --> sigha_guardmax
   harness --> sigha_net
@@ -119,44 +126,50 @@ graph LR
   lawha --> sigha
   lawha --> sigha_base
   lawha --> sigha_guardmax
+  lawha --> sigha_hash
   lawha --> sigha_raster
   sigha --> sigha_base
   sigha --> sigha_codecs
+  sigha --> sigha_compress
   sigha --> sigha_draw
   sigha --> sigha_formats
   sigha --> sigha_guardmax
+  sigha --> sigha_hash
   sigha --> sigha_ipc
-  sigha --> sigha_limits
   sigha --> sigha_net
   sigha --> sigha_raster
   sigha --> sigha_scene
   sigha --> sigha_text
-  sigha_appimage --> sigha_base
+  sigha_appimage --> sigha_hash
   sigha_appimage --> sigha_squashfs
   sigha_base --> sigha_guardmax
   sigha_cli --> lawha
   sigha_cli --> sigha
   sigha_codecs --> sigha_base
   sigha_codecs --> sigha_guardmax
-  sigha_codecs --> sigha_limits
   sigha_draw --> sigha_base
   sigha_formats --> sigha_base
+  sigha_formats --> sigha_compress
   sigha_formats --> sigha_guardmax
+  sigha_formats --> sigha_hash
   sigha_formats --> sigha_scene
   sigha_formats --> sigha_text
-  sigha_fuzz --> sigha_base
+  sigha_fuzz --> sigha_compress
+  sigha_fuzz --> sigha_hash
   sigha_ipc --> sigha_base
-  sigha_limits --> sigha_guardmax
   sigha_matrix_check --> sigha
   sigha_net --> sigha_base
+  sigha_net --> sigha_hash
   sigha_ocr --> sigha
   sigha_raster --> sigha_base
   sigha_scene --> sigha_base
   sigha_squashfs --> sigha_base
+  sigha_squashfs --> sigha_compress
   sigha_text --> sigha_base
   sigha_text --> sigha_guardmax
   xtask --> sigha
   xtask --> sigha_base
+  xtask --> sigha_hash
 ```
 
 ### dev, a separate layer
@@ -165,8 +178,8 @@ A dev edge does not make one crate depend on another at build time: changing the
 
 ```mermaid
 graph LR
+  burhan -.-> sigha_codecs
   sigha_cli -.-> sigha_base
-  sigha_codecs -.-> sigha_limits
   sigha_draw -.-> sigha_text
 ```
 
@@ -411,7 +424,7 @@ graph LR
 
 ### `sigha-base`
 
-30 modules.
+19 modules.
 
 ```mermaid
 graph LR
@@ -421,21 +434,10 @@ graph LR
   crate__bits(["bits"])
   crate__buf(["buf"])
   crate__color(["color"])
-  crate__deflate(["deflate"])
-  crate__deflate__crc(["deflate::crc"])
-  crate__deflate__enc(["deflate::enc"])
-  crate__deflate__inflate(["deflate::inflate"])
-  crate__deflate__inflate__limits_that_the_callers_cannot_break(["deflate::inflate::limits_that_the_callers_cannot_break"])
-  crate__deflate__zlib(["deflate::zlib"])
-  crate__deflate__zlib__limits_that_the_callers_cannot_break(["deflate::zlib::limits_that_the_callers_cannot_break"])
   crate__endian(["endian"])
   crate__escape(["escape"])
-  crate__hash(["hash"])
-  crate__hash__md5(["hash::md5"])
-  crate__hash__sha2(["hash::sha2"])
   crate__json(["json"])
   crate__laws(["laws"])
-  crate__lzw(["lzw"])
   crate__model(["model"])
   crate__pixel(["pixel"])
   crate__pixels(["pixels"])
@@ -585,6 +587,23 @@ graph LR
   crate__simd__sad__x86(["simd::sad::x86"])
 ```
 
+### `sigha-compress`
+
+9 modules.
+
+```mermaid
+graph LR
+  crate(["crate"])
+  crate__deflate(["deflate"])
+  crate__deflate__crc(["deflate::crc"])
+  crate__deflate__enc(["deflate::enc"])
+  crate__deflate__inflate(["deflate::inflate"])
+  crate__deflate__inflate__limits_that_the_callers_cannot_break(["deflate::inflate::limits_that_the_callers_cannot_break"])
+  crate__deflate__zlib(["deflate::zlib"])
+  crate__deflate__zlib__limits_that_the_callers_cannot_break(["deflate::zlib::limits_that_the_callers_cannot_break"])
+  crate__lzw(["lzw"])
+```
+
 ### `sigha-draw`
 
 9 modules.
@@ -669,6 +688,17 @@ graph LR
   crate(["crate"])
 ```
 
+### `sigha-hash`
+
+3 modules.
+
+```mermaid
+graph LR
+  crate(["crate"])
+  crate__md5(["md5"])
+  crate__sha2(["sha2"])
+```
+
 ### `sigha-ipc`
 
 8 modules.
@@ -683,15 +713,6 @@ graph LR
   crate__stage(["stage"])
   crate__tool(["tool"])
   crate__wire(["wire"])
-```
-
-### `sigha-limits`
-
-1 modules.
-
-```mermaid
-graph LR
-  crate(["crate"])
 ```
 
 ### `sigha-matrix-check`
@@ -870,8 +891,8 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1376 |
-| INFERRED | 282 |
+| EXTRACTED | 1370 |
+| INFERRED | 300 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -881,12 +902,12 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | from | to | confidence |
 | --- | --- | --- |
 | `burhan::crate` | `burhan::crate` | INFERRED |
-| `burhan::crate` | `sigha-limits::crate` | INFERRED |
+| `burhan::crate` | `sigha-codecs::crate::media::video::h264::cavlc` | INFERRED |
 | `burhan::crate::bounds` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::defs` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::kernel` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::machine` | `sigha-base::crate` | INFERRED |
-| `burhan::crate::machine` | `sigha-limits::crate` | INFERRED |
+| `burhan::crate::machine` | `sigha-base::crate::pixels` | INFERRED |
 | `burhan::crate::prove` | `sigha-base::crate` | INFERRED |
 | `harness::crate` | `lawha::crate::term_probe` | INFERRED |
 | `harness::crate` | `lawha::crate::text` | INFERRED |
@@ -911,6 +932,9 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `harness::crate` | `sigha-codecs::crate::media::video::h264::sps` | INFERRED |
 | `harness::crate` | `sigha-codecs::crate::media::video::hevc::intra` | INFERRED |
 | `harness::crate` | `sigha-codecs::crate::media::video::source` | INFERRED |
+| `harness::crate` | `sigha-compress::crate::deflate::inflate` | INFERRED |
+| `harness::crate` | `sigha-compress::crate::deflate::zlib` | INFERRED |
+| `harness::crate` | `sigha-compress::crate::lzw` | INFERRED |
 | `harness::crate` | `sigha-formats::crate::pdf` | INFERRED |
 | `harness::crate` | `sigha-formats::crate::pdf_cff` | INFERRED |
 | `harness::crate` | `sigha-guardmax::crate` | INFERRED |
@@ -943,6 +967,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `harness::crate` | `sigha-scene::crate::scene` | INFERRED |
 | `harness::crate` | `sigha-squashfs::crate` | INFERRED |
 | `harness::crate` | `sigha-squashfs::crate::write` | INFERRED |
+| `lawha::crate` | `sigha-hash::crate::sha2` | INFERRED |
 | `lawha::crate` | `sigha-raster::crate` | INFERRED |
 | `lawha::crate` | `sigha-raster::crate::draw` | INFERRED |
 | `lawha::crate::cad` | `sigha-raster::crate::draw` | INFERRED |
@@ -993,8 +1018,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-codecs::crate::media::util` | `sigha-base::crate::size` | INFERRED |
 | `sigha-codecs::crate::media::util` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-codecs::crate::media::video::h264::cabac_p` | `sigha-base::crate` | INFERRED |
-| `sigha-codecs::crate::media::video::h264::cavlc` | `sigha-limits::crate` | INFERRED |
-| `sigha-codecs::crate::media::video::h264::frame` | `sigha-limits::crate` | INFERRED |
+| `sigha-codecs::crate::media::video::h264::frame` | `sigha-base::crate::pixels` | INFERRED |
 | `sigha-codecs::crate::media::video::hevc` | `sigha-codecs::crate::media::video::hevc::nal::kind` | INFERRED |
 | `sigha-codecs::crate::ocr` | `sigha-codecs::crate::ocr::gemm` | INFERRED |
 | `sigha-draw::crate::draw::dxf` | `sigha-base::crate` | INFERRED |
@@ -1004,10 +1028,10 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-draw::crate::draw::model` | `sigha-base::crate::unit` | INFERRED |
 | `sigha-draw::crate::draw::text` | `sigha-base::crate` | INFERRED |
 | `sigha-draw::crate::draw::view` | `sigha-base::crate` | INFERRED |
-| `sigha-formats::crate` | `sigha-base::crate::deflate` | INFERRED |
-| `sigha-formats::crate` | `sigha-base::crate::deflate::crc` | INFERRED |
-| `sigha-formats::crate` | `sigha-base::crate::deflate::inflate` | INFERRED |
 | `sigha-formats::crate` | `sigha-base::crate::model` | INFERRED |
+| `sigha-formats::crate` | `sigha-compress::crate::deflate` | INFERRED |
+| `sigha-formats::crate` | `sigha-compress::crate::deflate::crc` | INFERRED |
+| `sigha-formats::crate` | `sigha-compress::crate::deflate::inflate` | INFERRED |
 | `sigha-formats::crate::docx_model` | `sigha-base::crate::model` | INFERRED |
 | `sigha-formats::crate::edit` | `sigha-formats::crate::docx` | INFERRED |
 | `sigha-formats::crate::edit` | `sigha-formats::crate::edit::adapter` | INFERRED |
@@ -1020,13 +1044,13 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-formats::crate::images` | `sigha-base::crate::model` | INFERRED |
 | `sigha-formats::crate::odt` | `sigha-base::crate::model` | INFERRED |
 | `sigha-formats::crate::pdf` | `sigha-base::crate` | INFERRED |
-| `sigha-formats::crate::pdf` | `sigha-base::crate::deflate::inflate` | INFERRED |
-| `sigha-formats::crate::pdf` | `sigha-base::crate::lzw` | INFERRED |
+| `sigha-formats::crate::pdf` | `sigha-compress::crate::deflate::inflate` | INFERRED |
+| `sigha-formats::crate::pdf` | `sigha-compress::crate::lzw` | INFERRED |
 | `sigha-formats::crate::pdf` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-formats::crate::pdf_cff` | `sigha-base::crate` | INFERRED |
 | `sigha-formats::crate::pdf_cff` | `sigha-text::crate::cff` | INFERRED |
-| `sigha-formats::crate::pdf_crypt` | `sigha-base::crate::hash::md5` | INFERRED |
-| `sigha-formats::crate::pdf_crypt` | `sigha-base::crate::hash::sha2` | INFERRED |
+| `sigha-formats::crate::pdf_crypt` | `sigha-hash::crate::md5` | INFERRED |
+| `sigha-formats::crate::pdf_crypt` | `sigha-hash::crate::sha2` | INFERRED |
 | `sigha-formats::crate::pdf_image` | `sigha-base::crate` | INFERRED |
 | `sigha-formats::crate::pdf_image` | `sigha-base::crate::model` | INFERRED |
 | `sigha-formats::crate::pdf_text` | `sigha-base::crate` | INFERRED |
@@ -1044,12 +1068,12 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-formats::crate::threemf` | `sigha-scene::crate::mesh::loss` | INFERRED |
 | `sigha-formats::crate::xlsx` | `sigha-base::crate::model` | INFERRED |
 | `sigha-formats::crate::zip` | `sigha-base::crate::buf` | INFERRED |
-| `sigha-formats::crate::zip` | `sigha-base::crate::deflate` | INFERRED |
-| `sigha-formats::crate::zip` | `sigha-base::crate::deflate::enc` | INFERRED |
 | `sigha-formats::crate::zip` | `sigha-base::crate::size` | INFERRED |
-| `sigha-fuzz::crate` | `sigha-base::crate::hash::sha2` | INFERRED |
-| `sigha-fuzz::crate::target` | `sigha-base::crate::deflate` | INFERRED |
-| `sigha-fuzz::crate::target` | `sigha-base::crate::deflate::inflate` | INFERRED |
+| `sigha-formats::crate::zip` | `sigha-compress::crate::deflate` | INFERRED |
+| `sigha-formats::crate::zip` | `sigha-compress::crate::deflate::enc` | INFERRED |
+| `sigha-fuzz::crate` | `sigha-hash::crate::sha2` | INFERRED |
+| `sigha-fuzz::crate::target` | `sigha-compress::crate::deflate` | INFERRED |
+| `sigha-fuzz::crate::target` | `sigha-compress::crate::deflate::inflate` | INFERRED |
 | `sigha-ipc::crate::dispatch` | `sigha-base::crate::json` | INFERRED |
 | `sigha-ipc::crate::framing` | `sigha-base::crate` | INFERRED |
 | `sigha-ipc::crate::framing` | `sigha-base::crate::json` | INFERRED |
@@ -1060,10 +1084,9 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-ipc::crate::tool` | `sigha-base::crate::json` | INFERRED |
 | `sigha-ipc::crate::tool` | `sigha-ipc::crate::json` | INFERRED |
 | `sigha-ipc::crate::wire` | `sigha-base::crate::json` | INFERRED |
-| `sigha-limits::crate` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-matrix-check::crate` | `sigha-matrix-check::crate` | INFERRED |
-| `sigha-net::crate::crypto::digest` | `sigha-base::crate::hash::sha2` | INFERRED |
-| `sigha-net::crate::crypto::hmac` | `sigha-base::crate::hash::sha2` | INFERRED |
+| `sigha-net::crate::crypto::digest` | `sigha-hash::crate::sha2` | INFERRED |
+| `sigha-net::crate::crypto::hmac` | `sigha-hash::crate::sha2` | INFERRED |
 | `sigha-net::crate::crypto::pem` | `sigha-base::crate::base64` | INFERRED |
 | `sigha-raster::crate::raster` | `sigha-base::crate` | INFERRED |
 | `sigha-scene::crate::mesh::gltf` | `sigha-base::crate` | INFERRED |
@@ -1075,11 +1098,9 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-scene::crate::mesh::ply` | `sigha-base::crate::buf` | INFERRED |
 | `sigha-scene::crate::mesh::stl` | `sigha-base::crate` | INFERRED |
 | `sigha-squashfs::crate` | `sigha-base::crate` | INFERRED |
-| `sigha-squashfs::crate` | `sigha-base::crate::deflate::inflate` | INFERRED |
+| `sigha-squashfs::crate` | `sigha-compress::crate::deflate::inflate` | INFERRED |
 | `sigha-squashfs::crate::write` | `sigha-base::crate` | INFERRED |
-| `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::enc` | INFERRED |
-| `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::inflate` | INFERRED |
-| `sigha-text::crate::bidi` | `sigha-base::crate` | INFERRED |
+| `sigha-squashfs::crate::write` | `sigha-compress::crate::deflate::enc` | INFERRED |
 
 ## Modules with a glob import
 
