@@ -118,7 +118,7 @@ not_intro	neg.rs	2192e30923d5e542
 not_elim	neg.rs	a461e0e306241eb0
 lit_le	order.rs	9ac09fe2c881373f
 le_of_eq	order.rs	643dcb72d2c7ab43
-derived	order.rs	b60d667113ccd408
+derived	order.rs	09b5a13010ab26cd
 add_comm_at	peano.rs	cf6465519077e3b0
 add_assoc_at	peano.rs	ea8c12430dee1498
 add4_at	peano.rs	40eda4ced901ec69
@@ -132,7 +132,7 @@ add_succ	peano.rs	ab62574c5e51f931
 mul_succ	peano.rs	1567eded8d705561
 mul_assoc_at	peano.rs	eb089f9fc77d2f2e
 add_cancel_at	peano.rs	6cd5f8cf68f2c4dc
-derived	peano.rs	b3dabcc3409edc9d
+derived	peano.rs	67e2d543057eddb2
 show	peano.rs	fdd932373a545499
 show_term	peano.rs	e053c9f709039bab
 free_vars	peano.rs	63445ada8c861d2d
@@ -150,3 +150,10 @@ le_of_not_succ_le	total.rs	9241d1f0d7dfe6d5
 derived	total.rs	0319e46702362606
 z_add_congr	z.rs	42ee58eaa10d8e34
 derived	z.rs	3414e567a6eb4594
+synthesize_bound	machine.rs	dd7f263557c560a6
+synthesize_nodes	machine.rs	02a0c20ca83f9532
+auto_certify	machine.rs	4cdc5c229f745006
+prove_index_in_range	machine.rs	e9fb91e51176a0a5
+le_antisym_of	order.rs	6ef67aed40082ba5
+le_antisym_at	order.rs	ab028e02f572f38f
+mul_distrib_right	peano.rs	0710eb3f7a6d83e9
