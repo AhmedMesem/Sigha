@@ -119,6 +119,20 @@ crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.r
 crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
 crates/lawha/src/strings.rs|assert|const _: () = assert!(ALL.len() == LANGS);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
 crates/sigha-audio/src/lib.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/h264/mb.rs|cmp|if chroma > 3 {	format: Table 9-4 gives intra_chroma_pred_mode four values, and the reader has one table per value
+crates/sigha-codecs/src/media/video/h264/mb.rs|cmp|if mb_type > 25 {	format: Table 7-11 ends the I-slice types at 25
+crates/sigha-codecs/src/media/video/h264/mb.rs|cmp|if st > 3 {	format: Table 7-14 gives sub_mb_type four values in a 4:2:0 P macroblock
+crates/sigha-codecs/src/media/video/h264/pps.rs|cmp|if minus1 > 31 {	format: 7.4.2.2 and 7.4.3 give a *_minus1 reference count 0..=31
+crates/sigha-codecs/src/media/video/h264/slice.rs|cmp|if luma_log2 > 7 || chroma_log2 > 7 {	format: 7.3.3.3 gives the prediction weight denominator log2 0..=7
+crates/sigha-codecs/src/media/video/h264/slice.rs|cmp|if raw_type > 9 {	format: Table 7-6 gives ten slice types, 0..=9
+crates/sigha-codecs/src/media/video/h264/sps.rs|cmp|if minus4 > 12 {	format: 7.4.2.1.1 gives log2_max_frame_num_minus4 0..=12
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if merge_minus2 > 2 {	format: 7.4.3.2.3 gives log2_parallel_merge_level_minus2 0..=2
+crates/sigha-codecs/src/media/video/hevc/slice.rs|cmp|if n > 32 {	format: 7.4.7.1 gives a slice at most 32 long-term reference pictures
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if diff > 3 {	format: 7.4.3.2.1 gives log2_diff_max_min_luma_coding_block_size 0..=3
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if num_negative + num_positive > 16 {	format: 7.4.8 gives a short-term reference picture set at most 16 pictures
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if pcm_diff > 3 {	format: 7.4.3.2.1 gives log2_diff_max_min_pcm_coding_block_size 0..=3
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if tb_diff > 3 {	format: 7.4.3.2.1 gives log2_diff_max_min_transform_block_size 0..=3
+crates/sigha-codecs/src/media/video/hevc/sps.rs|cmp|if v > max {	format: the ceiling is the field's own range, passed in by each call site: 8-bit to 16-bit depths, 12 for the POC lsb, and the coding block log2 differences
 crates/sigha-compress/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
 crates/sigha-compress/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	not-a-limit: a deflate format constant (the match window), not a limit on input
 crates/sigha-compress/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input

@@ -1157,6 +1157,318 @@ fn is_limit_name(n: &str) -> bool {
     MARK.iter().any(|m| n.contains(m))
 }
 
+// -------------------------------------------------- bounds through a name
+//
+// The walk above classifies a comparison by what is written on its line, and a
+// bound that arrives as a name has nothing on its line to classify: `if v > max`
+// names no constant and no number, and `if diff > 3` names a number too small to
+// tell from a list length. Both are limits on a value read out of the file, and
+// what says so is where the value came from, which is a different question from
+// what the line looks like.
+//
+// So a name is resolved to its origin: a local's initializer, or the argument a
+// parameter receives at every call site. A comparison is a limit when one side is
+// read out of the file and the other is a number or a named limit. The row still
+// names the place the comparison is written - the helper, once - and not the call
+// sites that reach it: five callers of `plus_checked` are one bound, and a list
+// that named the callers would be a list of where a value passes through.
+
+/// Where a name's number comes from, as far as a bound is concerned.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// Read out of the file being decoded.
+    Parsed,
+    /// A `const` whose name the limit vocabulary recognises.
+    Limit,
+    /// A number written into the expression.
+    Number,
+    /// Anything else: a length, a counter, a value computed from one.
+    Other,
+}
+
+/// The calls that read a value out of the file. A bound on one of these is a
+/// bound on the input, which is what the law is for.
+const PARSERS: [&str; 11] = [
+    "ue()", "se()", ".u(", ".se(", ".bit()", ".flag()", ".bytes(", "read_u", "read_i", "read_bits(",
+    "try_into()",
+];
+
+fn parsed_expr(e: &str) -> bool {
+    PARSERS.iter().any(|p| e.contains(p))
+}
+
+/// What a single expression is: the text between `=` and the end of the line, or
+/// one argument at a call site.
+fn origin_of_expr(e: &str, names: &[String]) -> Origin {
+    if parsed_expr(e) {
+        return Origin::Parsed;
+    }
+    let t = e.trim().trim_end_matches('{').trim();
+    let bare: String = t.chars().filter(|c| *c != '_').collect();
+    if !bare.is_empty() && bare.chars().all(|c| c.is_ascii_digit()) {
+        return Origin::Number;
+    }
+    let words: Vec<&str> = t
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.iter().any(|w| names.iter().any(|n| n == w)) {
+        return Origin::Limit;
+    }
+    Origin::Other
+}
+
+/// The parameters of every function in one file, by name.
+///
+/// A signature is one line in this tree (rustfmt writes them that way), and the
+/// name before the `:` is the parameter: `fn plus_checked(v: u32, max: u32)` has
+/// two, in order.
+fn fn_params(src: &str) -> HashMap<String, Vec<String>> {
+    let mut out = HashMap::new();
+    for line in src.lines() {
+        let Some(pos) = line.find("fn ") else { continue };
+        let rest = &line[pos + 3..];
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let Some(open) = rest.find('(') else { continue };
+        let Some(close) = rest[open..].find(')') else { continue };
+        let mut params = Vec::new();
+        for arg in split_top(&rest[open + 1..open + close]) {
+            let Some((n, _)) = arg.split_once(':') else { continue };
+            let n = n.trim().trim_start_matches("mut ").trim();
+            if !n.is_empty() {
+                params.push(n.to_string());
+            }
+        }
+        out.insert(name, params);
+    }
+    out
+}
+
+/// Split a comma-separated list at the top level: `<A, B<C, D>, E>` is three.
+fn split_top(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut cur = String::new();
+    for c in s.chars() {
+        match c {
+            '<' | '(' | '[' | '{' => {
+                depth += 1;
+                cur.push(c);
+            }
+            '>' | ')' | ']' | '}' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 => {
+                out.push(cur.trim().to_string());
+                cur.clear();
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// The arguments of every call in the tree, by the name being called.
+///
+/// One pass, because the walk asks this question for every comparison it meets
+/// and a scan per name made the law take minutes: a file read and blanked once
+/// per call site per name is the whole tree, hundreds of times.
+fn all_call_arguments(files: &[(String, String)]) -> HashMap<String, Vec<Vec<String>>> {
+    let mut out: HashMap<String, Vec<Vec<String>>> = HashMap::new();
+    for (_, src) in files {
+        let b = blank(src);
+        let mut from = 0usize;
+        while let Some(at) = b[from..].find('(') {
+            let at = from + at;
+            from = at + 1;
+            // The name before the paren: `plus_checked(` is a call, `(` after a
+            // keyword or an operator is not.
+            let head: String = b[..at]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect::<Vec<char>>()
+                .into_iter()
+                .rev()
+                .collect();
+            if head.is_empty() {
+                continue;
+            }
+            if b[..at - head.len()].trim_end().ends_with("fn") || b[..at - head.len()].ends_with('.') {
+                continue;
+            }
+            let args = &b[from..];
+            let mut depth = 1i32;
+            let mut cur = String::new();
+            let mut list: Vec<String> = Vec::new();
+            for c in args.chars() {
+                match c {
+                    '(' | '[' | '{' => {
+                        depth += 1;
+                        cur.push(c);
+                    }
+                    ')' | ']' | '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                        cur.push(c);
+                    }
+                    ',' if depth == 1 => {
+                        list.push(cur.trim().to_string());
+                        cur.clear();
+                    }
+                    '\n' if depth == 1 => {}
+                    _ => cur.push(c),
+                }
+            }
+            if !cur.trim().is_empty() {
+                list.push(cur.trim().to_string());
+            }
+            out.entry(head).or_default().push(list);
+        }
+    }
+    out
+}
+
+/// Resolves names to origins, and remembers the call sites it has already read.
+struct Bounds<'a> {
+    names: &'a [String],
+    calls: HashMap<String, Vec<Vec<String>>>,
+}
+
+impl<'a> Bounds<'a> {
+    fn new(files: &[(String, String)], names: &'a [String]) -> Self {
+        Bounds { names, calls: all_call_arguments(files) }
+    }
+
+    fn args_of(&self, fname: &str) -> Vec<Vec<String>> {
+        self.calls.get(fname).cloned().unwrap_or_default()
+    }
+
+    /// A name's origin inside `fname`: a local's initializer first, then a
+    /// parameter resolved at every call site of the function.
+    fn origin(
+        &self,
+        name: &str,
+        fname: Option<&str>,
+        b: &str,
+        params: &HashMap<String, Vec<String>>,
+    ) -> Origin {
+        if let Some(f) = fname {
+            for line in b.lines() {
+                let t = line.trim();
+                let Some(rest) = t.strip_prefix("let ").or_else(|| t.strip_prefix("let mut ")) else {
+                    continue;
+                };
+                let Some((lhs, rhs)) = rest.split_once('=') else { continue };
+                if lhs.trim().trim_end_matches(':').trim() == name {
+                    return origin_of_expr(rhs, self.names);
+                }
+            }
+            if let Some(ps) = params.get(f)
+                && let Some(idx) = ps.iter().position(|p| p == name)
+            {
+                let calls = self.args_of(f);
+                let mut seen: Vec<Origin> = Vec::new();
+                for args in &calls {
+                    if let Some(arg) = args.get(idx) {
+                        seen.push(origin_of_expr(arg, self.names));
+                    }
+                }
+                if !seen.is_empty() && seen.iter().all(|o| *o == Origin::Parsed) {
+                    return Origin::Parsed;
+                }
+                if !seen.is_empty() && seen.iter().all(|o| *o == Origin::Limit || *o == Origin::Number) {
+                    return if seen.iter().any(|o| *o == Origin::Limit) {
+                        Origin::Limit
+                    } else {
+                        Origin::Number
+                    };
+                }
+            }
+        }
+        Origin::Other
+    }
+}
+
+/// The two sides of the first comparison on a line, as text.
+fn cmp_operands(t: &str) -> Option<(String, String)> {
+    for op in [" >= ", " <= ", " > ", " < "] {
+        if let Some((l, r)) = t.split_once(op) {
+            return Some((l.trim().to_string(), r.trim().to_string()));
+        }
+    }
+    None
+}
+
+/// The last identifier of a piece of an expression: `if diff` is `diff`.
+fn last_ident(s: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut best = String::new();
+    for c in s.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            out.push(c);
+        } else {
+            if !out.is_empty() && !out.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                best = out.clone();
+            }
+            out.clear();
+        }
+    }
+    if best.is_empty() { None } else { Some(best) }
+}
+
+/// The first token of a piece of an expression: `3 {` is `3`, `max {` is `max`.
+fn first_token(s: &str) -> Option<String> {
+    let t: String = s
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    if t.is_empty() { None } else { Some(t) }
+}
+
+/// Whether the comparison on a line bounds a value that came out of the file.
+fn bounds_through_a_name(
+    t: &str,
+    fname: Option<&str>,
+    blanked: &str,
+    params: &HashMap<String, Vec<String>>,
+    bounds: &Bounds,
+) -> bool {
+    // A decision, not a predicate: `let same = raw_type >= 5` compares and
+    // decides nothing, and a bound is a place the code refuses something.
+    if !(t.starts_with("if ") || t.starts_with("} else if ") || t.starts_with("while ")) {
+        return false;
+    }
+    let Some((l, r)) = cmp_operands(t) else { return false };
+    let Some(a) = last_ident(&l) else { return false };
+    let Some(b) = first_token(&r) else { return false };
+    let oa = bounds.origin(&a, fname, blanked, params);
+    let ob = if b.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        origin_of_expr(&b, bounds.names)
+    } else {
+        bounds.origin(&b, fname, blanked, params)
+    };
+    // `> 0` is a presence check, not a bound: a field that is there or not.
+    let zero = b.trim_matches('_').trim_start_matches('0').is_empty();
+    let other_is_a_bound = |o: Origin, tok: &str| {
+        o == Origin::Limit
+            || (o == Origin::Number && !(tok.trim_matches('_').trim_start_matches('0').is_empty() && zero))
+    };
+    (oa == Origin::Parsed && other_is_a_bound(ob, &b)) || (ob == Origin::Parsed && other_is_a_bound(oa, &a))
+}
+
 /// Every numeric limit the shipped code decides a branch on, as
 /// `file|kind|expression`, with the line number left out on purpose: a limit
 /// does not stop being the same limit when the file above it grows a line.
@@ -1197,6 +1509,7 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
     }
     names.sort();
     names.dedup();
+    let bounds = Bounds::new(files, &names);
     let mut out = Vec::new();
     for (rel, src) in files {
         if rel.starts_with("examples/")
@@ -1215,6 +1528,8 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
         // the middle of a file used to end the scan there, and every limit below it
         // went unread - nineteen of them, on this tree, while the gate said clean.
         let spans = test_spans(src);
+        let params = fn_params(src);
+        let blanked = b.clone();
         for (i, line) in b.lines().enumerate() {
             let n = i + 1;
             if spans.iter().any(|(a, z)| *a <= n && n <= *z) {
@@ -1271,6 +1586,15 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
             } else if (t.contains(" > ") || t.contains(" >= ") || t.contains(" < ") || t.contains(" <= "))
                 && (names.iter().any(|n| t.contains(n.as_str())) || has_big_number(&t))
             {
+                "cmp"
+            } else if (t.contains(" > ") || t.contains(" >= ") || t.contains(" < ") || t.contains(" <= "))
+                && bounds_through_a_name(&t, enclosing_fn(src, n).as_deref(), &blanked, &params, &bounds)
+            {
+                // A bound that arrives as a name: the value is read out of the
+                // file and the ceiling is a parameter the call sites fill with a
+                // limit, or a number small enough that its line looks like a list
+                // check. The row names this line, once, however many callers
+                // reach it.
                 "cmp"
             } else {
                 continue;
