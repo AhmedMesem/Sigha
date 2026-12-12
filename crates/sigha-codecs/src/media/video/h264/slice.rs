@@ -1,6 +1,6 @@
 use crate::media::util::{err, Result};
 use crate::media::video::h264::nal::Rbsp;
-use crate::media::video::h264::pps::Pps;
+use crate::media::video::h264::pps::{self, Pps};
 use crate::media::video::h264::sps::Sps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,9 +188,13 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
     }
     if matches!(slice_type, SliceType::P | SliceType::Sp | SliceType::B)
         && r.flag()? {
-            num_ref_idx_l0 = r.ue()? + 1;
+            // 7.4.3 puts num_ref_idx_l0_active_minus1 in 0..=31, and this count
+            // is what sizes the weight table's Vec below - before its first bit is
+            // read. Bounded where it is read, through the same function the
+            // parameter set's default goes through.
+            num_ref_idx_l0 = pps::ref_idx_count(r.ue()?, "num_ref_idx_l0_active_minus1")?;
             if slice_type == SliceType::B {
-                num_ref_idx_l1 = r.ue()? + 1;
+                num_ref_idx_l1 = pps::ref_idx_count(r.ue()?, "num_ref_idx_l1_active_minus1")?;
             }
         }
     if !slice_type.is_intra() {
@@ -219,6 +223,15 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
 
     let cabac_init_idc = if pps.cabac && !slice_type.is_intra() { r.ue()? } else { 0 };
     let slice_qp_delta = r.se()?;
+    // 7.4.3 puts slice_qp_delta in -(26 + QpBdOffsetY)..=25, which is -26..=25 for
+    // the 8-bit pictures this build decodes. `slice_qp` is
+    // `26 + pic_init_qp_minus26 + slice_qp_delta` and has to be a QP, and the sum
+    // is made in `decode.rs` before anything looks at it.
+    if !(-26..=25).contains(&slice_qp_delta) {
+        return err(format!(
+            "h264: slice_qp_delta is {slice_qp_delta}, outside the -26..=25 the spec allows"
+        ));
+    }
     
     let sp_for_switch_flag = if slice_type == SliceType::Sp { r.flag()? } else { false };
     let slice_qs_delta = if matches!(slice_type, SliceType::Sp | SliceType::Si) { r.se()? } else { 0 };
@@ -236,6 +249,22 @@ pub fn parse(rbsp: &[u8], sps: &Sps, pps: &Pps, nal_type: u8, nal_ref_idc: u8) -
         if disable_deblocking_filter_idc != 1 {
             slice_alpha_c0_offset_div2 = r.se()?;
             slice_beta_offset_div2 = r.se()?;
+            // 7.4.3 puts both offsets in -6..=6, and the loop filter multiplies
+            // each by two before it adds them to a QP: a larger value overflows
+            // that product in a build with overflow checks, and wraps to an
+            // offset that only weakens or strengthens the filter in a release
+            // one, which is a picture that looks plausible and is not the one
+            // the stream stated.
+            for (value, field) in [
+                (slice_alpha_c0_offset_div2, "slice_alpha_c0_offset_div2"),
+                (slice_beta_offset_div2, "slice_beta_offset_div2"),
+            ] {
+                if !(-6..=6).contains(&value) {
+                    return err(format!(
+                        "h264: {field} is {value}, outside the -6..=6 the spec allows"
+                    ));
+                }
+            }
         }
     }
 
@@ -461,7 +490,18 @@ impl PocState {
                 self.prev_msb = msb;
                 self.prev_lsb = lsb;
                 let top = msb + lsb;
-                (top, top + h.delta_pic_order_cnt_bottom)
+                // `delta_pic_order_cnt_bottom` is a signed Exp-Golomb value with
+                // no range of its own, and this sum is made before anything looks
+                // at it: a panic in a build with overflow checks, and a wrapped
+                // picture order count in a release one, which is a picture placed
+                // at the wrong time rather than a file that is refused.
+                let bottom = top.checked_add(h.delta_pic_order_cnt_bottom).ok_or_else(|| {
+                    crate::media::util::MediaError(format!(
+                        "h264: delta_pic_order_cnt_bottom {} added to a top field of {top} is not a picture order count",
+                        h.delta_pic_order_cnt_bottom
+                    ))
+                })?;
+                (top, bottom)
             }
             2 => {
                 let frame_num_offset = if h.idr {

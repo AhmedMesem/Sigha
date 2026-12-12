@@ -66,6 +66,20 @@ pub fn profile_name(profile_idc: u8) -> &'static str {
     }
 }
 
+/// A bit count from a `log2_*_minus4` field, whose spec range is 4..=16 once
+/// four is added (H.264 7.4.2.1.1). The field is compared before the addition
+/// because `ue()` returns up to u32::MAX - 1, and a sum that wrapped is a number
+/// inside 4..=16 that this decoder would then use as a bit count.
+fn log2_from_minus4(minus4: u32, field: &str) -> Result<u32> {
+    if minus4 > 12 {
+        return err(format!(
+            "h264: {field} {} is outside the 4..=16 the spec allows",
+            minus4.saturating_add(4)
+        ));
+    }
+    Ok(minus4 + 4)
+}
+
 pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let mut r = Rbsp::new(rbsp);
     // `u(8)` reads eight bits, so the value fits a byte; the conversion is
@@ -122,16 +136,13 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
             profile_name(profile_idc)
         ));
     }
-    let log2_max_frame_num = r.ue()? + 4;
     // The spec's range is 4..=16 (log2_max_frame_num_minus4 is 0..=12). Nothing
     // below this line may assume it, so it is refused here: `frame_num` is read
     // with this many bits and a wider value would be truncated on its way to
-    // i32, and `1u32 << log2_max_frame_num` overflows at 32.
-    if !(4..=16).contains(&log2_max_frame_num) {
-        return err(format!(
-            "h264: log2_max_frame_num {log2_max_frame_num} is outside the 4..=16 the spec allows"
-        ));
-    }
+    // i32, and `1u32 << log2_max_frame_num` overflows at 32. The field is what is
+    // compared, not the sum: `ue()` reaches u32::MAX - 1 and `v + 4` overflows
+    // before a comparison on the sum can see it.
+    let log2_max_frame_num = log2_from_minus4(r.ue()?, "log2_max_frame_num")?;
     let pic_order_cnt_type = r.ue()?;
     let mut log2_max_pic_order_cnt_lsb = 0;
     let mut delta_pic_order_always_zero = false;
@@ -140,13 +151,7 @@ pub fn parse(rbsp: &[u8]) -> Result<Sps> {
     let mut offsets_for_ref_frame = Vec::new();
     match pic_order_cnt_type {
         0 => {
-            log2_max_pic_order_cnt_lsb = r.ue()? + 4;
-            // Same range and same reason as log2_max_frame_num above.
-            if !(4..=16).contains(&log2_max_pic_order_cnt_lsb) {
-                return err(format!(
-                    "h264: log2_max_pic_order_cnt_lsb {log2_max_pic_order_cnt_lsb} is outside the 4..=16 the spec allows"
-                ));
-            }
+            log2_max_pic_order_cnt_lsb = log2_from_minus4(r.ue()?, "log2_max_pic_order_cnt_lsb")?;
         }
         1 => {
             delta_pic_order_always_zero = r.flag()?;
