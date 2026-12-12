@@ -67,6 +67,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::graph;
+
 const CELL_TREE: &str = "crates/burhan";
 const RECORDS: &str = "gates/matrix/burhan-records.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
@@ -1712,6 +1714,11 @@ pub fn run(args: &[String]) -> i32 {
 
     let mut failures: Vec<String> = Vec::new();
     let mut rebounds: Vec<String> = Vec::new();
+    // The cells that lean on a theorem whose fingerprint moved, and the index
+    // that answers it. Built on the first mismatch and not before: it costs a
+    // second of scan and a tree with nothing to report has nothing to ask.
+    let mut suspects: Vec<String> = Vec::new();
+    let mut callers: Option<graph::Callers> = None;
 
 
     // Rule: a branch never moves a claim backwards. `origin/main` is the state the
@@ -1837,6 +1844,28 @@ pub fn run(args: &[String]) -> i32 {
                                         failures.push(format!(
                                             "{name}: `{tname}` changed since the cell was written: the declaration carries `{digest}` and {file} hashes to `{now}`. If the cell is still true of the new proof, write `{now}`; if it is not, the cell's state is what has to change"
                                         ));
+                                        if callers.is_none() {
+                                            callers = graph::Callers::of_tree(&root);
+                                        }
+                                        if let Some(index) = &callers {
+                                            for (qualified, hops) in
+                                                index.callers_of(Path::new(file), tname)
+                                            {
+                                                let leaning =
+                                                    qualified.rsplit("::").next().unwrap_or("");
+                                                for other in &cells {
+                                                    if evidence_theorems(&other.evidence)
+                                                        .iter()
+                                                        .any(|n| n == leaning)
+                                                    {
+                                                        suspects.push(format!(
+                                                            "{} leans on `{leaning}`, which is {hops} call(s) from `{tname}`",
+                                                            other.name()
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2055,6 +2084,26 @@ pub fn run(args: &[String]) -> i32 {
         // names. It is printed because a data file whose lines are all stale is
         // a data file nobody has read lately.
         println!("matrix: rebound {r}");
+    }
+    if let Some(index) = &callers {
+        // A theorem two cells name is one function: its mismatch is reported for
+        // each cell that wrote it down, and the blast radius is the same list
+        // both times.
+        suspects.sort();
+        suspects.dedup();
+        for s in &suspects {
+            // A suspect, not an invalid cell: a body that changed under the same
+            // statement leaves its callers alone, and the fingerprint cannot tell
+            // the two apart. The list says who leans on what, and the hop count
+            // says whether it is the cell next door or six calls away.
+            println!("matrix: suspect {s}");
+        }
+        // Always, with the list and without it: three names from a scan that
+        // could not see read as three names and complete coverage.
+        println!(
+            "matrix: suspects: scan limits: {} reference(s) inside crates/burhan named more than one definition and were not followed; calls a macro expands to, calls through a generic parameter or a trait object, and anything outside a function or item body are not followed",
+            index.burhan_ambiguous()
+        );
     }
     if failures.is_empty() {
         println!("matrix: 0 failures");
