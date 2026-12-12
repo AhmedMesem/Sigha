@@ -78,9 +78,17 @@ pub struct Image<P> {
 /// of two u32 is 18_446_744_065_119_617_025 and usize::MAX is
 /// 18_446_744_073_709_551_615, so `checked_mul` never returns None there. A
 /// request for a four-billion-square image therefore went to the allocator and
-/// died there, or panicked inside it, instead of being refused by name. The
-/// number is the one src/util.rs already holds a decoded image to.
-pub const MAX_PIXELS: u64 = 80_000_000;
+/// died there, or panicked inside it, instead of being refused by name.
+///
+/// The number is `sigha_limits`', re-exported rather than written a third time:
+/// this file, `pixels.rs` next door and the limits crate each carried their own
+/// 80_000_000, and only the crate's was read by a shipped path. Measured
+/// 2026-12-12 on 18235493: with this file's copy moved to 90_000_000, nothing in
+/// the tree changed - `cargo test -p sigha-base` and `cargo check -p sigha` both
+/// passed - while the same move on the crate's copy fails `vp8l_declared_size_budget`
+/// by name. The sentence below stays this file's, because it is about one image
+/// in memory, not about decoding.
+pub use sigha_limits::MAX_PIXELS;
 
 /// The pixel count of `width` by `height`, refused by name when it is past
 /// what this program holds in one image.
@@ -256,5 +264,26 @@ mod tests {
                 "the request went to the allocator and panicked there instead of being refused by name"
             ),
         }
+    }
+
+    /// The limit itself, stood on at N and N+1, so the number is observed rather
+    /// than merely present.
+    ///
+    /// This is the reason the number is a re-export and not a copy: the copy this
+    /// file used to carry could be moved and nothing in the tree noticed. Here it
+    /// cannot - one row over the limit is refused, and the last row under it is
+    /// not. The count is asked of `checked_pixels` rather than built, because an
+    /// image that fits the limit is 240 MB of pixels and a test should not need
+    /// that much to say where the edge is.
+    #[test]
+    fn the_limit_is_the_one_this_image_refuses_at() {
+        // 8_944 x 8_944 is 79_995_136 pixels, the largest square under the limit.
+        assert_eq!(checked_pixels(8_944, 8_944).ok(), Some(79_995_136));
+        // One more row is 80_004_080, and it is refused by name.
+        let refused = checked_pixels(8_944, 8_945);
+        assert!(refused.is_err(), "one row past the limit was accepted");
+        let said = refused.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(said.contains("80004080"), "the refusal does not name the count: {said}");
+        assert!(said.contains("80000000"), "the refusal does not name the limit: {said}");
     }
 }
