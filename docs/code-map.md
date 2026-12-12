@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 36 `mod`, 825 `use`, 820 path expressions written in the code. Glob imports in this tree: **88**, in **53** of the 522 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
+Edges: 38 `mod`, 825 `use`, 820 path expressions written in the code. Glob imports in this tree: **90**, in **55** of the 524 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
 
 ## Crates
 
@@ -514,7 +514,7 @@ graph LR
 
 ### `sigha-codecs`
 
-121 modules.
+123 modules.
 
 ```mermaid
 graph LR
@@ -591,6 +591,7 @@ graph LR
   crate__media__video__h264__deblock(["media::video::h264::deblock"])
   crate__media__video__h264__decode(["media::video::h264::decode"])
   crate__media__video__h264__dpb(["media::video::h264::dpb"])
+  crate__media__video__h264__dpb__long_term_index_guards(["media::video::h264::dpb::long_term_index_guards"])
   crate__media__video__h264__frame(["media::video::h264::frame"])
   crate__media__video__h264__inter_recon(["media::video::h264::inter_recon"])
   crate__media__video__h264__intra(["media::video::h264::intra"])
@@ -601,6 +602,7 @@ graph LR
   crate__media__video__h264__pps(["media::video::h264::pps"])
   crate__media__video__h264__reconstruct(["media::video::h264::reconstruct"])
   crate__media__video__h264__slice(["media::video::h264::slice"])
+  crate__media__video__h264__slice__picture_order_count_guards(["media::video::h264::slice::picture_order_count_guards"])
   crate__media__video__h264__sps(["media::video::h264::sps"])
   crate__media__video__h264__transform(["media::video::h264::transform"])
   crate__media__video__h264__transform__tests(["media::video::h264::transform::tests"])
@@ -973,7 +975,7 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1375 |
+| EXTRACTED | 1377 |
 | INFERRED | 306 |
 | AMBIGUOUS | 0 |
 
