@@ -1,0 +1,62 @@
+# The branches removed from the remote, one line each, with the sha they stood at.
+#
+# branch<TAB>sha<TAB>date<TAB>reason
+#
+# A branch is deleted once its work is in main, its pull request is closed, or its
+# design is superseded - and the sha is recorded here first, so the commit is
+# reachable from this file even after the branch is gone. A branch whose pull
+# request is closed keeps its sha in that request's comments instead; this file is
+# for the ones that never had a request, or whose reason is a design decision and
+# not a merge.
+#
+critic/warnings-gate-targets	538e527	2026-12-12	PR #91 closed
+diag/harness-stale	837d608	2026-12-12	PR #259 closed
+fix/doc-counts-are-read	d9a1c6b	2026-12-12	PR #132 closed
+fix/guard-originals-not-process-env	13326e0	2026-12-12	PR #127 closed
+fix/lanes-rows-name-what-exists	1d55cf7	2026-12-12	PR #133 closed
+fix/law-lzw-becomes-a-lint	344ed5f	2026-12-12	PR #136 closed
+fuzz/restore-guard-refuse	1fb583f	2026-12-12	PR #60 closed
+lane/batch15-part1	a7ea104	2026-12-12	PR #250 closed
+lane/build-cache	9c0935d	2026-12-12	PR #87 closed
+lane/burhan-add-distinct	8ecd582	2026-12-12	PR #151 closed
+lane/burhan-comment-numbers	4d5d721	2026-12-12	PR #165 closed
+lane/burhan-distrib-right	aa05b43	2026-12-12	PR #146 closed
+lane/burhan-divmod-contract	f63a7c0	2026-12-12	PR #186 closed
+lane/burhan-guard-cast	f073238	2026-12-12	PR #191 closed
+lane/burhan-le-cancellation	af7cb96	2026-12-12	PR #149 closed
+lane/burhan-le-of-not-succ-le	2e880c1	2026-12-12	PR #189 closed
+lane/burhan-mask-site	d0f3581	2026-12-12	PR #247 closed
+lane/burhan-pilot-mp4	ab260e8	2026-12-12	PR #188 closed
+lane/burhan-pow-assoc	a2282d2	2026-12-12	PR #168 closed
+lane/burhan-pow-identity	9cff07a	2026-12-12	PR #150 closed
+lane/burhan-pow-total	a76650e	2026-12-12	PR #167 closed
+lane/burhan-report-coverage	6dc7b67	2026-12-12	PR #162 closed
+lane/burhan-shift-table	b4c413e	2026-12-12	PR #248 closed
+lane/burhan-t1-mp4-wide-duration	eb52298	2026-12-12	PR #61 closed
+lane/burhan-t2-desc-roundtrip	573e19f	2026-12-12	PR #43 closed
+lane/burhan-t5c-powadd	6f0f222	2026-12-12	PR #109 closed
+lane/burhan-theorem-counter	9ece4a1	2026-12-12	PR #192 closed
+lane/burhan-z-associative	b84cf31	2026-12-12	PR #148 closed
+lane/burhan-z-cancellation	829f0a5	2026-12-12	PR #152 closed
+lane/burhan-z-commutative	cb11c8d	2026-12-12	PR #147 closed
+lane/burhan-z-distinct	adcf629	2026-12-12	PR #154 closed
+lane/burhan-z-injective	2b91d4a	2026-12-12	PR #153 closed
+lane/caps-matrix	7a34371	2026-12-12	PR #158 closed
+lane/clippy-pin-scan-ci	31ff8a8	2026-12-12	PR #138 closed
+lane/deflate-inflate	fdb2c69	2026-12-12	PR #198 closed
+lane/deflate-try-from	d9247b8	2026-12-12	PR #196 closed
+lane/deflate-zlib	23cb6ce	2026-12-12	PR #199 closed
+lane/len-bounds2	263fa21	2026-12-12	PR #215 closed
+lane/macos-paths	ed75b1a	2026-12-12	PR #130 closed
+lane/pin-scan-year	c7d2837	2026-12-12	PR #69 closed
+lane/pre-push-hook	e6a930d	2026-12-12	PR #181 closed
+lane/razor-pixels	84f2895	2026-12-12	PR #257 closed
+lane/stream-values	6bce84b	2026-12-12	PR #243 closed
+lane/test-suite-merge	3eb91ed	2026-12-12	PR #105 closed
+lane/trailers-empty-range	1bcad88	2026-12-12	PR #135 closed
+lane/verify-macos-paths	e0264d4	2026-12-12	PR #131 closed
+lane/webp-lossy-fixture	7aa24d8	2026-12-12	PR #195 closed
+lane/pr206	84267ce	2026-12-12	PR #206 merged; this branch was an earlier state of that work
+lane/casts-h264	1450059	2026-12-12	PR #208 merged; branch left behind after the merge
+lane/size32-zip	1eaf78b	2026-12-12	PR #222 merged; branch left behind after the merge
+lane/batch-verify-1	b4281cc	2026-12-12	superseded: the five-shard suite it verified is already in main, and the test-binary consolidation it also carries targets a 194-binary suite that the owner's test-deletion removes
