@@ -259,6 +259,24 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
     Ok(v)
 }
 
+/// A field added to a constant, checked before the addition.
+///
+/// Every caller is a `ue()` plus a small number, and the sum is what the range
+/// check used to compare: `ue()` reaches u32::MAX - 1, so the addition overflows
+/// first - a panic in a debug build, and in a release build a wrapped value that
+/// lands inside the range the sum is then checked against, which is a bit count
+/// or a block size this decoder would go on to use.
+fn plus_checked(v: u32, add: u32, max: u32, field: &str) -> Result<u32> {
+    if v > max {
+        return err(format!(
+            "hevc: {field} is {v}, so the value it makes is {}, past the {} the spec allows",
+            v.saturating_add(add),
+            max.saturating_add(add)
+        ));
+    }
+    Ok(v + add)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Sps {
     pub id: u32,
@@ -362,24 +380,14 @@ impl Sps {
         // 8..=16 per the spec. The bound is enforced here rather than left to
         // `check_supported`, because the addition itself overflows u32 long
         // before anything checks the value, and `1 << (bit_depth - 5)` uses it.
-        s.bit_depth_luma = b.ue()? + 8;
-        s.bit_depth_chroma = b.ue()? + 8;
-        if !(8..=16).contains(&s.bit_depth_luma) || !(8..=16).contains(&s.bit_depth_chroma) {
-            return err(format!(
-                "hevc: bit depth {} luma / {} chroma is outside the 8..=16 the spec allows",
-                s.bit_depth_luma, s.bit_depth_chroma
-            ));
-        }
-        s.log2_max_poc_lsb = b.ue()? + 4;
+        // The field is what is compared, not the sum: `ue()` reaches u32::MAX - 1,
+        // and a sum checked after it was made has already wrapped.
+        s.bit_depth_luma = plus_checked(b.ue()?, 8, 8, "bit_depth_luma_minus8")?;
+        s.bit_depth_chroma = plus_checked(b.ue()?, 8, 8, "bit_depth_chroma_minus8")?;
+        s.log2_max_poc_lsb = plus_checked(b.ue()?, 4, 12, "log2_max_poc_lsb_minus4")?;
         // 4..=16, the same range the H.264 set states, and for the same reason:
         // this value is a bit count at `slice.rs` and a shift width here, and
         // nothing downstream may assume it.
-        if !(4..=16).contains(&s.log2_max_poc_lsb) {
-            return err(format!(
-                "hevc: log2_max_poc_lsb {} is outside the 4..=16 the spec allows",
-                s.log2_max_poc_lsb
-            ));
-        }
         let ordering_info_present = b.flag()?;
         let first = if ordering_info_present { 0 } else { s.max_sub_layers_minus1 as usize };
         for _ in first..=s.max_sub_layers_minus1 as usize {
@@ -394,13 +402,7 @@ impl Sps {
         // The spec's ranges are 3..=6 for the minimum and a CTB of at most 6.
         // Without them the two additions below overflow u32 on a stream that
         // says so, which is a panic in debug and a wrong size afterwards.
-        s.log2_min_cb_size = b.ue()? + 3;
-        if !(3..=6).contains(&s.log2_min_cb_size) {
-            return err(format!(
-                "hevc: log2_min_cb_size {} is outside the 3..=6 the spec allows",
-                s.log2_min_cb_size
-            ));
-        }
+        s.log2_min_cb_size = plus_checked(b.ue()?, 3, 3, "log2_min_luma_coding_block_size_minus3")?;
         let diff = b.ue()?;
         if diff > 3 {
             return err(format!("hevc: log2_diff_max_min_luma_coding_block_size {diff} is past 3"));
@@ -410,13 +412,7 @@ impl Sps {
         // CTB size. Both are used as shift widths (`1usize << log2_size` in
         // residual.rs), so an unbounded value is a shift overflow, not just a
         // wrong size.
-        s.log2_min_tb_size = b.ue()? + 2;
-        if !(2..=5).contains(&s.log2_min_tb_size) {
-            return err(format!(
-                "hevc: log2_min_tb_size {} is outside the 2..=5 the spec allows",
-                s.log2_min_tb_size
-            ));
-        }
+        s.log2_min_tb_size = plus_checked(b.ue()?, 2, 3, "log2_min_luma_transform_block_size_minus2")?;
         let tb_diff = b.ue()?;
         if tb_diff > 3 {
             return err(format!("hevc: log2_diff_max_min_transform_block_size {tb_diff} is past 3"));
@@ -435,7 +431,7 @@ impl Sps {
         if s.pcm_enabled {
             s.pcm_sample_bit_depth_luma = b.u(4)? + 1;
             s.pcm_sample_bit_depth_chroma = b.u(4)? + 1;
-            s.log2_min_pcm_cb_size = b.ue()? + 3;
+            s.log2_min_pcm_cb_size = plus_checked(b.ue()?, 3, 2, "log2_min_pcm_luma_coding_block_size_minus3")?;
             if s.log2_min_pcm_cb_size > s.log2_ctb_size {
                 return err(format!(
                     "hevc: log2_min_pcm_cb_size {} is larger than the CTB",

@@ -230,6 +230,7 @@ crates/sigha-codecs/src/media/video/h264/frame.rs|assert|debug_assert!(size <= 1
 crates/sigha-codecs/src/media/video/h264/mb.rs|cmp|if num_ref_idx_l0_active > 1 && mb_type != 4 {	none: unrecorded
 crates/sigha-codecs/src/media/video/h264/slice.rs|cmp|if idr_pic_id > 65_535 {	none: unrecorded
 crates/sigha-codecs/src/media/video/h264/sps.rs|cmp|if n > 255 { return err(format!( )); }	none: unrecorded
+crates/sigha-codecs/src/media/video/h264/slice.rs|checked|let bottom = top.checked_add(h.delta_pic_order_cnt_bottom).ok_or_else(|| {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/cabac.rs|cmp|while self.range < 256 {	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|&& log2_cb > self.cfg.log2_min_cb	none: unrecorded
 crates/sigha-codecs/src/media/video/hevc/ctu.rs|cmp|&& log2_tb > self.cfg.log2_min_tb	none: unrecorded

@@ -195,8 +195,12 @@ impl SliceHeader {
                 let num_pic_total_curr = h.short_term_rps.used_s0.iter().filter(|&&u| u).count()
                     + h.short_term_rps.used_s1.iter().filter(|&&u| u).count();
                 if num_pic_total_curr > 1 {
+                    // Both counts are `ue()` + 1 and reach u32::MAX on their
+                    // own, so the sum of the two overflows in a build with
+                    // overflow checks. Nothing here needs the total, only whether
+                    // there is one entry at all.
                     let entries = if h.slice_type == SliceType::B {
-                        h.num_ref_idx_l0_active + h.num_ref_idx_l1_active
+                        h.num_ref_idx_l0_active.saturating_add(h.num_ref_idx_l1_active)
                     } else {
                         h.num_ref_idx_l0_active
                     };
