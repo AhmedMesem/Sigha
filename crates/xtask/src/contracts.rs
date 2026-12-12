@@ -443,8 +443,7 @@ fn comparison_of(line: &str) -> Option<(char, &str)> {
     let body = line.strip_prefix("if ")?.strip_suffix('{')?;
     let (index, operator) = body
         .char_indices()
-        .find(|(_, c)| *c == '<' || *c == '>')
-        .map(|(index, c)| (index, c))?;
+        .find(|(_, c)| *c == '<' || *c == '>')?;
     Some((operator, &body[index + 1..]))
 }
 
