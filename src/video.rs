@@ -1,5 +1,5 @@
 use crate::refusal::{Refusal, RefusalKind};
-use crate::util::{ensure_parent, ext_of, human_size, which, write_new, Res};
+use crate::util::{ensure_parent, ext_of, human_size, write_new, Res};
 use crate::codecs::enc::h264::{Config, Encoder};
 use crate::codecs::enc::mkv_write::{self, MkvWriter};
 use crate::codecs::media::container::{avi, avi_mux, mpegts, mpegts_mux};
@@ -21,11 +21,6 @@ pub fn cannot_decode(in_ext: &str, out_ext: &str, why: &str) -> Refusal {
     )
 }
 
-fn ffmpeg() -> Res<String> {
-    which("ffmpeg").ok_or_else(|| {
-        "ffmpeg is not installed.\ninstall it with:  sudo apt install ffmpeg\n(or: sudo dnf install ffmpeg / brew install ffmpeg)".to_string()
-    })
-}
 
 pub fn duration(input: &str) -> Option<f64> {
     let data = std::fs::read(input).ok()?;
@@ -33,167 +28,11 @@ pub fn duration(input: &str) -> Option<f64> {
 }
 
 
-const FFMPEG_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Where the tool says it is, as a fraction of `expected` seconds.
-///
-/// ffmpeg prints `out_time_us=` and `out_time_ms=` on the progress stream, and
-/// both carry microseconds: the `_ms` name is its own, not a unit. Anything that
-/// is not a number - `N/A` before the first frame, for one - is not a position
-/// and is not reported.
-fn out_time_fraction(line: &str, expected: f64) -> Option<f32> {
-    let us: u64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
-    // NaN is the case this line exists for: a frame time that does not parse as
-    // a number is not a position, and it has to be refused here rather than
-    // compared. `expected <= 0.0` alone would let NaN through as if it were a
-    // valid number.
-    if expected.is_nan() || expected <= 0.0 {
-        return None;
-    }
-    Some(((us as f64 / 1_000_000.0) / expected).clamp(0.0, 0.999) as f32)
-}
 
-/// Run the tool and pass its own account of where it is to `report`.
-///
-/// `expected` is how long the work should take, in seconds, and it comes from
-/// the file: the window the caller asked for, or the length the container
-/// states. With no number there is no fraction, and the cell is left alone - a
-/// bar that jumps because someone guessed a denominator is worse than a bar
-/// that does not move.
-fn run_reporting(
-    mut cmd: std::process::Command,
-    limit: std::time::Duration,
-    expected: Option<f64>,
-    report: &mut dyn FnMut(f32),
-) -> Res<()> {
-    use std::io::{BufRead, Read};
-    use std::process::Stdio;
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("ffmpeg: {e}"))?;
-    let so = child.stdout.take();
-    let se = child.stderr.take();
-    let cell = std::sync::Arc::new(std::sync::Mutex::new(0.0f32));
-    let seen = cell.clone();
-    let t_out = std::thread::spawn(move || {
-        let Some(so) = so else { return };
-        match expected {
-            Some(exp) => {
-                for line in std::io::BufReader::new(so).lines().map_while(Result::ok) {
-                    if let Some(p) = out_time_fraction(&line, exp)
-                        && let Ok(mut g) = seen.lock()
-                        && p > *g
-                    {
-                        *g = p;
-                    }
-                }
-            }
-            None => {
-                let mut so = so;
-                let mut b = Vec::new();
-                let _ = so.read_to_end(&mut b);
-            }
-        }
-    });
-    let t_err = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(mut se) = se {
-            let _ = se.read_to_end(&mut b);
-        }
-        b
-    });
-    let start = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break Some(st),
-            Ok(None) => {}
-            Err(e) => return Err(format!("ffmpeg: {e}")),
-        }
-        if expected.is_some()
-            && let Ok(g) = cell.lock()
-        {
-            let p = *g;
-            drop(g);
-            report(p);
-        }
-        if start.elapsed() >= limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    let _ = t_out.join();
-    let stderr = t_err.join().unwrap_or_default();
-    match status {
-        Some(st) if st.success() => Ok(()),
-        Some(_) => {
-            let err = String::from_utf8_lossy(&stderr);
-            let tail: Vec<&str> = err.lines().rev().take(6).collect();
-            let tail: Vec<&str> = tail.into_iter().rev().collect();
-            Err(format!("ffmpeg failed:\n{}", tail.join("\n")))
-        }
-        None => Err(format!(
-            "ffmpeg: did not finish within {} seconds and was stopped",
-            limit.as_secs()
-        )),
-    }
-}
 
-/// `run_out`, with the tool's progress passed on.
-fn run_out_reporting(
-    cmd: std::process::Command,
-    out: &str,
-    limit: std::time::Duration,
-    expected: Option<f64>,
-    report: &mut dyn FnMut(f32),
-) -> Res<()> {
-    if let Err(e) = run_reporting(cmd, limit, expected, report) {
-        let _ = std::fs::remove_file(out);
-        return Err(e);
-    }
-    wrote_output(out)
-}
 
-/// The output has to exist and hold something, whatever the exit code said.
-fn wrote_output(out: &str) -> Res<()> {
-    let why = match std::fs::metadata(out) {
-        Ok(m) if m.len() > 0 => return Ok(()),
-        Ok(_) => "the file is empty".to_string(),
-        Err(e) => e.to_string(),
-    };
-    let _ = std::fs::remove_file(out);
-    Err(format!(
-        "the helper exited successfully without writing its output to {out} ({why}). Nothing was written."
-    ))
-}
 
-/// What the fallback asks the external tool to write for the picture stream.
-///
-/// One constant and one reason, because this is temporary: the day this build's
-/// decoder reaches High, this is the one thing to delete.
-///
-/// Left to itself the tool writes High - B slices, CABAC, and the 8x8 transform
-/// on - and this build then refuses the file it has just produced at
-/// transform_8x8_mode_flag. A person converts a file and cannot open the result
-/// in the program that made it. So the fallback asks for the stream this build
-/// reads: Constrained Baseline, which by its own definition has no B slices, no
-/// arithmetic coding and no 8x8 transform. The encoder is named rather than
-/// left to a default, because a default is what produced the unreadable file.
-///
-/// This is what we ask the tool to write, not a decoder gain: a High file from
-/// anywhere else is still refused. The cost is larger files from the fallback,
-/// accepted deliberately against our own output reopening in our own program.
-const FALLBACK_PICTURE_ARGS: [&str; 10] = [
-    "-c:v", "libx264",
-    "-profile:v", "baseline",
-    "-bf", "0",
-    "-coder", "0",
-    "-x264-params", "8x8dct=0",
-];
 
 
 pub fn frame_times(count: u32, start: f64, total: f64) -> Vec<f64> {
@@ -467,21 +306,6 @@ enum Ours {
     Failed(String),
 }
 
-/// Which path converted the file, and, when our own path declined it, the
-/// refusal it gave.
-///
-/// The answer comes back to the caller as a value because the run report is
-/// built from it. A fallback announced only on a stream is invisible to anyone
-/// running the window, which is how "the external tool is not on PATH" and
-/// "/usr/bin/ffmpeg did the work" came out as the same report.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Did {
-    /// This build read the file, encoded it and wrote it itself.
-    Ours(Made),
-    /// Our own path declined the file by name and the external tool converted
-    /// it. Carries the refusal our own path gave, in its own words.
-    Tool { why: String },
-}
 
 /// What our own transcode did, so the report can say it rather than leave the
 /// person to find it by looking at the file afterwards.
@@ -1328,10 +1152,10 @@ fn transcode_ours(
             
             Err(e) if kept == 0 && cutting => {
                 return Err(Ours::NotOurs(format!(
-                    "{input}: the stream could not be decoded as far as {start_t:.3}s - {e:?}"
+                    "{input}: the stream could not be decoded as far as {start_t:.3}s - {e}"
                 )))
             }
-            Err(e) => return Err(Ours::NotOurs(format!("{input}: {e:?}"))),
+            Err(e) => return Err(Ours::NotOurs(format!("{input}: {e}"))),
         };
         let idx = i;
         i += 1;
@@ -1371,113 +1195,32 @@ fn transcode_ours(
     Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32 })
 }
 
-/// Whether a container can hold this audio codec as it stands. Only the
-/// containers this build's fallback is asked for are listed; anything else
-/// leaves the decision to the copy a program that is not ours carries, which
-/// fails loudly instead of picking an encoder.
-fn carries_audio(container: &str, codec: &crate::codecs::media::audio::track::TrackCodec) -> bool {
-    use crate::codecs::media::audio::track::TrackCodec;
-    let label = match codec {
-        TrackCodec::Aac => "aac",
-        TrackCodec::Mp3 => "mp3",
-        TrackCodec::Mp2 => "mp2",
-        TrackCodec::Flac => "flac",
-        TrackCodec::Pcm { .. } => "pcm",
-        TrackCodec::Other(s) => {
-            let s = s.to_ascii_lowercase();
-            if s.contains("vorbis") {
-                "vorbis"
-            } else if s.contains("opus") {
-                "opus"
-            } else if s.contains("ac-3") || s.contains("ac3") {
-                "ac3"
-            } else if s.contains("eac3") || s.contains("e-ac-3") {
-                "eac3"
-            } else if s.contains("dts") {
-                "dts"
-            } else {
-                "other"
-            }
-        }
-    };
-    match container {
-        "mkv" => matches!(
-            label,
-            "aac" | "mp3" | "flac" | "vorbis" | "opus" | "ac3" | "eac3" | "dts" | "pcm"
-        ),
-        "mp4" | "m4v" | "mov" => matches!(label, "aac" | "mp3" | "ac3" | "eac3" | "pcm"),
-        "webm" => matches!(label, "vorbis" | "opus"),
-        "avi" => matches!(label, "mp3" | "ac3" | "pcm"),
-        "ts" | "m2ts" | "mts" => matches!(label, "aac" | "mp3" | "ac3"),
-        "flv" => matches!(label, "aac" | "mp3"),
-        _ => false,
-    }
-}
 
+/// Convert a video file with this build's own decoder, encoder and muxers.
+///
+/// There is no second path. Every conversion this build offers is done here,
+/// and a file this build cannot read or write is refused with the reason our
+/// own code gave, by name, instead of being handed to a program that may or
+/// may not be installed on the machine.
 pub fn transcode(
     input: &str,
     out: &str,
     start: Option<f64>,
     dur: Option<f64>,
-    limit: Option<std::time::Duration>,
     mut report: Option<Box<dyn FnMut(f32)>>,
-) -> Res<Did> {
+) -> Res<Made> {
     ensure_parent(out)?;
-    let wants_progress = report.is_some();
     let mut relay = |p: f32| {
         if let Some(r) = report.as_mut() {
             (*r)(p);
         }
     };
-    let declined = match transcode_ours(input, out, start, dur, &mut relay) {
-        Ok(made) => return Ok(Did::Ours(made)),
-        Err(Ours::Failed(m)) => return Err(m),
-        
-        // Our own path said why, by name, and that reason is the one the report
-        // repeats. A generic "the tool converted it" would hide the single fact
-        // that says how close this build is to doing the file itself.
-        Err(Ours::NotWritable(why)) | Err(Ours::NotOurs(why)) => why,
-    };
-    let bin = ffmpeg()?;
-    let mut cmd = std::process::Command::new(&bin);
-    cmd.args(["-y", "-loglevel", "error"]);
-    if let Some(s) = start {
-        cmd.args(["-ss", &format!("{:.3}", s)]);
-    }
-    cmd.args(["-i", input]);
-    if let Some(d) = dur {
-        cmd.args(["-t", &format!("{:.3}", d)]);
-    }
-    // A program that is not ours picks its own encoder for the output
-    // container when nothing is said, and for Matroska that default is
-    // Vorbis: a lossy re-encode of sound that was already coded. Ask for the
-    // stream as it stands, and when the output container is one we know
-    // cannot hold it, say so here instead of letting a default choose an
-    // encoder.
-    let out_ext = std::path::Path::new(out)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if let Ok(bytes) = std::fs::read(input)
-        && let Ok(Some(codec)) = crate::codecs::media::audio::track::first_track(&bytes)
-            && !carries_audio(&out_ext, &codec) {
-                return Err(format!(
-                    "the sound in {input} is {} and a .{out_ext} file does not carry it as it stands; this build will not hand the file to the external tool to re-encode the sound into another codec",
-                    codec.name()
-                ));
-            }
-    cmd.args(FALLBACK_PICTURE_ARGS);
-    cmd.args(["-c:a", "copy"]);
-    // The tool's own account of where it is. Asked for only when someone is
-    // listening, so a run with no caller is the run it was.
-    if wants_progress {
-        cmd.args(["-progress", "pipe:1", "-nostats"]);
-    }
-    cmd.arg(out);
-    // The denominator comes from the file: the window the caller asked for, or
-    // the length the container states. Never from a guess.
-    let expected = dur.or_else(|| duration(input));
-    run_out_reporting(cmd, out, limit.unwrap_or(FFMPEG_LIMIT), expected, &mut relay)
-        .map(|()| Did::Tool { why: declined })
+    transcode_ours(input, out, start, dur, &mut relay).map_err(|e| match e {
+        Ours::Failed(m) => m,
+        // Our own path named what it cannot do. Nothing else in this build can
+        // do it either, so that reason is the whole refusal, in its own words.
+        // Our own path's sentence already names the file it is about, so it is
+        // the whole refusal rather than a prefix on top of it.
+        Ours::NotWritable(why) | Ours::NotOurs(why) => format!("{why}. Nothing was written."),
+    })
 }

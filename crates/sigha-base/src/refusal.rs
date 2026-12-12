@@ -98,10 +98,6 @@ impl Refusal {
                 .to_string();
             return Refusal::new(RefusalKind::LanguageDataMissing { lang }, e);
         }
-        if low.contains("ffmpeg is not installed") {
-            return Refusal::new(RefusalKind::ToolMissing { tool: "ffmpeg".into() }, e);
-        }
-        
         if low.starts_with("qari: model files not found") || low.starts_with("qari: needs an x86-64") || low.starts_with("qari: this cpu lacks") {
             return Refusal::new(RefusalKind::ToolMissing { tool: "Qari".into() }, e);
         }

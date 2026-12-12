@@ -81,13 +81,13 @@ pub const FEATURES: &[FeatureSpec] = &[
         ar: "هذا التحويل يحتاج إلى أداة Qari، وهي غير مثبتة على هذا الجهاز. لم يُكتب شيء.",
     },
     FeatureSpec {
-        id: "video_audio",
-        title: "audio and video through ffmpeg",
-        requires: "ffmpeg on PATH",
-        when_missing: "unavailable for those pairs, nothing written",
-        kind: "REFUSAL",
-        en: "This conversion needs ffmpeg, and it is not installed on this machine. Nothing was written.",
-        ar: "هذا التحويل يحتاج إلى أداة ffmpeg، وهي غير مثبتة على هذا الجهاز. لم يُكتب شيء.",
+        id: "video_codecs",
+        title: "video and sound conversion",
+        requires: "nothing outside the program",
+        when_missing: "a stream this build does not decode is refused by name and nothing is written",
+        kind: "DEGRADED / NAMED",
+        en: "Video and sound are converted by this program's own code, with nothing installed on the machine. H.264 is decoded for I and P slices with the 4x4 transform, and MPEG-4 Part 2; an H.264 file with B slices or the 8x8 transform, and HEVC, VP8 or VP9, are refused by name rather than converted by another program.",
+        ar: "يُحوَّل الفيديو والصوت بكود البرنامج نفسه، ولا شيء خارجي مثبَّت على الجهاز. يُفكّ ترميز H.264 لشرائح I وP بتحويل 4x4، وMPEG-4 Part 2؛ أما ملف H.264 فيه شرائح B أو تحويل 8x8، وHEVC وVP8 وVP9، فتُرفض بالاسم ولا يحوّلها برنامج آخر.",
     },
     FeatureSpec {
         id: "builtin",
@@ -141,7 +141,13 @@ pub const FONT_FILES: &[&str] = &[
 ];
 
 const SCRIPT_FONTS: &[(&str, &str)] = &[("Chinese, Japanese or Korean", "fonts/NotoSansCJK-Regular.otf")];
-pub const TOOLS: &[&str] = &["ffmpeg"];
+/// Programs outside this build that the doctor probes for.
+///
+/// Empty on purpose: converting, reading and writing are done by this build's
+/// own code, so there is no tool on the machine whose absence changes what a
+/// conversion does. The OCR engine is named by its own feature line, because it
+/// is a model and a CPU requirement rather than a program on the PATH.
+pub const TOOLS: &[&str] = &[];
 fn lib_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     if let Ok(p) = std::env::var("LD_LIBRARY_PATH") {
@@ -328,10 +334,6 @@ pub fn pdf_output_line(
     }
 }
 
-fn tool_found(env: &Env, name: &str) -> bool {
-    env.tools.iter().any(|(n, p)| n == name && p.is_some())
-}
-
 fn spec(id: &str) -> &'static FeatureSpec {
     FEATURES.iter().find(|f| f.id == id).expect("known feature id")
 }
@@ -430,11 +432,10 @@ pub fn verdicts(env: &Env) -> Vec<Line> {
         Err(e) => out.push(bad("ocr_qari", Verdict::Unavailable, e.clone(), "Qari")),
     }
 
-    if tool_found(env, "ffmpeg") {
-        out.push(good("video_audio", "ffmpeg found".into()));
-    } else {
-        out.push(bad("video_audio", Verdict::Unavailable, "ffmpeg not on PATH".into(), "ffmpeg"));
-    }
+    out.push(good(
+        "video_codecs",
+        "this build's own decoder and encoder; a stream it does not decode is refused by name".into(),
+    ));
 
     out.push(good("builtin", "no external program involved".into()));
     out
@@ -511,6 +512,9 @@ pub fn render(env: &Env) -> String {
     s.push('\n');
 
     s.push_str("[external tools]\n");
+    if env.tools.is_empty() {
+        s.push_str("none: every conversion here is this program's own code\n");
+    }
     for (name, found) in &env.tools {
         match found {
             Some(p) => s.push_str(&format!("{name}: found at {p}\n")),

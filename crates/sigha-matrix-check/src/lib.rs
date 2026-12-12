@@ -117,7 +117,6 @@ fn state_name(state: State) -> &'static str {
     match state {
         State::Direct => "direct",
         State::ByCodec => "by-codec",
-        State::ByCodecProgram => "by-codec-program",
         State::NeedsProgram => "needs-program",
         State::Refused(Why::NoDecoder) => "no-decoder",
         State::Refused(Why::NoReader) => "no-reader",

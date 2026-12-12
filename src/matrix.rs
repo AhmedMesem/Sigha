@@ -20,9 +20,6 @@ pub enum State {
     /// In-tree, but only for the codecs this build decodes inside that
     /// format. Other codecs in the same format are refused by name.
     ByCodec,
-    /// In-tree for the codecs this build decodes, and through a program
-    /// outside the build for everything else.
-    ByCodecProgram,
     /// Only through a program outside the build.
     NeedsProgram,
     /// Always refused, for the reason carried.
@@ -47,7 +44,6 @@ impl State {
         match self {
             State::Direct => '=',
             State::ByCodec => '~',
-            State::ByCodecProgram => '*',
             State::NeedsProgram => '?',
             State::Refused(_) => 'x',
             State::Absent => '.',
@@ -332,14 +328,16 @@ fn state_of(kind: &str, ext: &str, target: &str, offered: bool) -> State {
                 return State::Absent;
             }
             match target {
-                // The one target with a way out for codecs we do not decode:
-                // the transcode route falls back to a program outside the
-                // build, and refuses only when that program is not installed.
+                // No target has a way out for a codec this build does not
+                // decode: the transcode route is this build's own decoder,
+                // encoder and muxer, and a stream it cannot read is refused by
+                // name. A container this build reads is by-codec; one it does
+                // not read is refused for the reader.
                 "mp4" => {
                     if VIDEO_DECODES.contains(&ext) {
-                        State::ByCodecProgram
+                        State::ByCodec
                     } else {
-                        State::NeedsProgram
+                        State::Refused(Why::NoDecoder)
                     }
                 }
                 "wav" | "flac" => {
@@ -452,9 +450,6 @@ pub struct Counts {
     pub direct: usize,
     /// In-tree for the codecs this build decodes, refused for the rest.
     pub by_codec: usize,
-    /// In-tree for those codecs, through a program outside the build for the
-    /// rest.
-    pub by_codec_program: usize,
     /// Only through a program outside the build.
     pub needs_program: usize,
     /// Refused cells the window still lists, so a person sees the refusal.
@@ -489,7 +484,6 @@ pub fn counts() -> Counts {
             match cell.state {
                 State::Direct => c.direct += 1,
                 State::ByCodec => c.by_codec += 1,
-                State::ByCodecProgram => c.by_codec_program += 1,
                 State::NeedsProgram => c.needs_program += 1,
                 State::Refused(why) => {
                     match why {
@@ -538,9 +532,8 @@ pub fn report() -> String {
     ));
     s.push_str(&format!(
         "  of the routed pairs: {} in-tree, {} in-tree for the codecs this build decodes, \
-{} in-tree for those and through a program for the rest, {} only through a program, \
-{} always refused\n",
-        c.direct, c.by_codec, c.by_codec_program, c.needs_program, c.refused_listed
+{} only through a program outside the build, {} always refused\n",
+        c.direct, c.by_codec, c.needs_program, c.refused_listed
     ));
     s.push_str(&format!(
         "  {} pairs are refused and never listed, {} have no route, {} cells in all\n",
@@ -558,7 +551,6 @@ pub fn report() -> String {
     ));
     s.push_str("  =  in-tree, nothing outside the build\n");
     s.push_str("  ~  in-tree for the codecs this build decodes, refused for the rest\n");
-    s.push_str("  *  in-tree for those codecs, through a program outside the build for the rest\n");
     s.push_str("  ?  only through a program outside the build\n");
     s.push_str("  x  always refused\n");
     s.push_str("  .  no route at all\n");
