@@ -19,7 +19,7 @@
 //! pieces: spellings DER does not allow, because a second spelling of an object
 //! is a second set of bytes that no signature covers.
 //!
-//!   cargo run -p harness --bin der_check
+//!   cargo run -p harness --features checks --bin der_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

@@ -13,7 +13,7 @@
 //! one, which is what proves the comparison is what fails rather than something
 //! earlier.
 //!
-//!   cargo run -p harness --bin aead_check
+//!   cargo run -p harness --features checks --bin aead_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

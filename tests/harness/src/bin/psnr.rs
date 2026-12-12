@@ -5,7 +5,7 @@
 //! not used for it: given two raw inputs whose frame rates are not forced it
 //! pairs the wrong frames and the answer depends on how it was invoked.
 //!
-//! usage: cargo run --release -p harness --bin psnr -- <a.yuv> <b.yuv> <width> <height> [frames]
+//! usage: cargo run --release -p harness --features checks --bin psnr -- <a.yuv> <b.yuv> <width> <height> [frames]
 use std::io::Read;
 
 fn main() {

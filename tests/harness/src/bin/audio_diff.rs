@@ -6,10 +6,10 @@
 //! instead of hiding in an alignment search.
 //!
 //! usage:
-//!   cargo run --release -p harness --bin audio_diff -- diff <ours.wav> <ref.wav>
-//!   cargo run --release -p harness --bin audio_diff -- enc <in.wav> <wav|flac|aac|ogg>
-//!   cargo run --release -p harness --bin audio_diff -- frames <ours.wav> <ref.wav> <frame_len> <tolerance_lsb> [reference_offset_samples]
-//!   cargo run --release -p harness --bin audio_diff -- tracks <file>
+//!   cargo run --release -p harness --features checks --bin audio_diff -- diff <ours.wav> <ref.wav>
+//!   cargo run --release -p harness --features checks --bin audio_diff -- enc <in.wav> <wav|flac|aac|ogg>
+//!   cargo run --release -p harness --features checks --bin audio_diff -- frames <ours.wav> <ref.wav> <frame_len> <tolerance_lsb> [reference_offset_samples]
+//!   cargo run --release -p harness --features checks --bin audio_diff -- tracks <file>
 //!
 //! frames walks the two files frame by frame so a divergence is located, not
 //! just summed. Its optional offset skips that many samples of the reference

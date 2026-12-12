@@ -42,7 +42,7 @@
 //! Each one is refused, and the check asserts which refusal, because a refusal is
 //! only worth having if it is the one that was asked for.
 //!
-//!   cargo run -p harness --bin x509_check
+//!   cargo run -p harness --features checks --bin x509_check
 //!
 //! Exit code is the number of failed checks, capped at 1, so a gate can read it.
 

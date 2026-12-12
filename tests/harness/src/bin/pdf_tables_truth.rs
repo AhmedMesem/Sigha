@@ -1,6 +1,6 @@
 //! Score the PDF table reader against truth read off the rendered page.
 //!
-//! `cargo run -p harness --bin pdf_tables_truth` scores every document named in
+//! `cargo run -p harness --features checks --bin pdf_tables_truth` scores every document named in
 //! `fixtures/pdf-tables/truth/manifest.tsv` and prints, per document,
 //! cells exact, wrong, missed and invented, merges exact, and the class the
 //! document belongs to. It also compares the run with the numbers pinned at the

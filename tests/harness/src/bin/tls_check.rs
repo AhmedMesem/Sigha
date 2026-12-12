@@ -18,7 +18,7 @@
 //!   window, and that is checked first, so that a stale recording says it is stale
 //!   instead of failing as if the certificate were the wrong one.
 //!
-//!   cargo run -p harness --bin tls_check
+//!   cargo run -p harness --features checks --bin tls_check
 //!
 //! Exit code is 1 if anything failed.
 
