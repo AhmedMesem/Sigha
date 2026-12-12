@@ -151,7 +151,7 @@ fn run_check(dir: &Path, run_dir: &Path, label: &str, program: &str, args: &[&st
 
 fn two_checks(dir: &Path, run_dir: &Path, label: &str, resume: bool) -> Vec<Outcome> {
     vec![
-        run_check(dir, run_dir, &format!("{label}-build"), "cargo", &["check", "--offline", "--workspace", "--all-targets"], resume),
+        run_check(dir, run_dir, &format!("{label}-build"), "cargo", &["check", "--offline", "--workspace", "--all-targets", "--features", "harness/checks"], resume),
         run_check(dir, run_dir, &format!("{label}-ra-real"), "cargo", &["xtask", "ra-real", "--fail-on-errors"], resume),
     ]
 }

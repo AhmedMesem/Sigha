@@ -158,6 +158,10 @@ pub(crate) fn capture() -> Result<String, i32> {
             "--offline",
             "--workspace",
             "--all-targets",
+            // The harness binaries are behind a feature `cargo test` does not turn
+            // on: without it their clippy sites leave the count.
+            "--features",
+            "harness/checks",
             "--message-format=json",
             "--",
             "--cap-lints",
@@ -526,6 +530,10 @@ pub(crate) fn capture_with(extra_lint: Option<&str>) -> Result<String, i32> {
         "--offline",
         "--workspace",
         "--all-targets",
+        // The harness binaries are behind a feature `cargo test` does not turn on:
+        // without it their clippy sites leave the count.
+        "--features",
+        "harness/checks",
         "--message-format=json",
         "--",
         "--cap-lints",
