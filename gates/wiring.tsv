@@ -14,6 +14,12 @@ perf	the baselines are per-machine, and a CI runner is not the machine they were
 # 162 rows behind a fresh run - the tree had removed tests it still listed, and
 # the analyzer had moved. `cargo xtask ra-diagnostics` still parses a capture and
 # prints the numbers, and `cargo xtask ra-baseline` still writes one locally.
+# retired: `cargo xtask sweeps`. It ran the root crate's slow corpus targets one
+# at a time, and on 12 December 2026 the root crate's last test target
+# (`decoder_sweep`) left with the tests no cell names (6bf224d). What was left
+# printed `0 test targets` and exited 0 on every run, which is a green line over
+# nothing; the name now says it was retired and exits 2. `cargo test --workspace`
+# runs every test the tree still has.
 hooks	the hook is installed into a checkout, not run by a runner: a workflow has no .git/hooks/pre-push to compare, so the check that matters is `cargo xtask hooks install` in the setup a person runs
 memory-graph	the diagram lives in a MEMORY.md this repository has never had (1327 commits, none of them touching it), and the command now fails when the file is missing: the step comes back the day a MEMORY.md lands
 prepush	run by `cargo xtask push` before its gates, and by no workflow: the base a commit was built on is a fact about the push, and a step that goes red on a pull request because main moved after it was written is a step the pull request cannot fix

@@ -58,20 +58,16 @@ description = "Offline file converter (images, documents, PDF, OCR) with first-c
 license = "MIT"
 publish = false
 autobins = false
-# Both of these are needed and neither is enough on its own: `autotests = false`
-# stops Cargo discovering every file under `tests/` as its own binary, and the
-# `[[test]]` blocks below name the one merged binary plus the eight files that
-# have to stay separate. With only the flag, nothing is built; with only the
-# blocks, the seventy files are still discovered and the merged binary is built
-# twice.
-autotests = false
+# `autotests` is not set. It was here for the one merged test binary the root
+# package had; on 12 December 2026 the root package's tests left the tree
+# (6bf224d) and no `[[test]]` block is left to name them. Left at `false` with
+# nothing to name, a file added to `tests/` would compile nowhere and no shard
+# would report it, so cargo's default is the safer half of the trade now.
 
 [lib]
 name = "fileconv"
 path = "src/lib.rs"
 
-# The merged binary: `tests/main.rs` is one module per file, so a test that was
-# `foo` in the binary `pdf_type3` is now `pdf_type3::foo` here.
 [features]
 devtools = ["sigha-codecs/devtools"]
 

@@ -281,7 +281,6 @@ automatic barrier, and they run after the push. Each check is its own command:
 cargo xtask laws --check      # the source-shape lists under gates/laws/
 cargo xtask mutate --check    # one deliberate change at a time
 cargo xtask fuzz              # every reader, every crash ever found
-cargo xtask sweeps            # the root crate's corpus targets
 cargo xtask harness-checks    # the harness binaries cargo test never runs
 cargo xtask warnings          # distinct warnings, against WARNING_PIN
 ```

@@ -118,7 +118,6 @@ fn main() {
             eprintln!("  cargo xtask tables --check              the six checks that read the tree against a list");
             eprintln!("  cargo xtask mutate --check              the mutation run");
             eprintln!("  cargo xtask fuzz                        every reader, every crash ever found");
-            eprintln!("  cargo xtask sweeps                      the root crate's corpus targets");
             eprintln!("  cargo xtask harness-checks              the harness binaries");
             eprintln!("  cargo xtask warnings                    distinct warnings against the pin");
             eprintln!("  cargo xtask git-identity --trailers     the trailers on the commits ahead of main");
@@ -131,7 +130,14 @@ fn main() {
         Some("harness-checks") => std::process::exit(gates::harness_checks()),
         Some("warnings") => std::process::exit(gates::warnings()),
         Some("fuzz") => std::process::exit(gates::fuzz()),
-        Some("sweeps") => std::process::exit(gates::sweeps()),
+        Some("sweeps") => {
+            eprintln!(
+                "xtask: `sweeps` was retired on 12 December 2026 with the root crate's test \
+                 targets: `decoder_sweep` was the last one, and it left with the tests no cell \
+                 names (6bf224d). `cargo test --workspace` runs every test the tree still has."
+            );
+            std::process::exit(2);
+        }
         Some("casts") => std::process::exit(casts::run(&args[1..])),
         Some("tables") => std::process::exit(tables::run(&args[1..])),
         Some("clippy") => std::process::exit(clippy::run(&args[1..])),
@@ -187,7 +193,6 @@ fn main() {
             eprintln!("       cargo xtask harness-checks");
             eprintln!("       cargo xtask warnings");
             eprintln!("       cargo xtask fuzz");
-            eprintln!("       cargo xtask sweeps");
         eprintln!("       cargo xtask predictions");
             eprintln!("       cargo xtask perf --self-test | --write-baseline | --check [--tolerance 0.35]");
         eprintln!("       cargo xtask memory-graph [--file PATH] [--check]");
