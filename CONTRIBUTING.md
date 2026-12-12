@@ -395,3 +395,10 @@ from `cargo test --no-run --message-format=json`, one comparing the before and
 after lists — because a tool that runs four times and then stays in the repository
 is a cost, not an asset. The measurement on the root package, `cargo clean -p
 sigha` then `cargo test --no-run -p sigha --tests`: 40 s before, 24 s after.
+
+A file added to `tests/` after this rule landed is not built until one of the two
+names it: a `mod` line in `tests/main.rs` for the merged binary, or a `[[test]]`
+block in `Cargo.toml` for a file that has to stay its own binary. `autotests =
+false` makes a file that is neither **dead in silence** — it compiles nowhere and
+no shard reports it — so `cargo xtask sweeps` refuses a file with a test or a
+`main` that neither list carries, and names it.
