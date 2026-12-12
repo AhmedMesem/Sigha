@@ -626,8 +626,8 @@ fn root_test_targets() -> Result<Vec<String>, String> {
                 .unwrap_or_default();
             if stem.is_empty()
                 || stem == "common"
-                || declared.iter().any(|d| *d == stem)
-                || modules.iter().any(|m| *m == stem)
+                || declared.contains(&stem)
+                || modules.contains(&stem)
             {
                 continue;
             }
