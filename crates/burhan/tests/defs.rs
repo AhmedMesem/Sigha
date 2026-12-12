@@ -152,13 +152,15 @@ fn a_name_used_wrongly_is_refused() {
 
 /// Nothing was added to the trusted base to make definitions work.
 ///
-/// The count is 30, not 15: `z_intro` and `z_elim` are the integer lane's two
+/// The count is 35, not 15: `z_intro` and `z_elim` are the integer lane's two
 /// rules, `imp_intro` and `imp_elim` the implication lane's two,
 /// `or_intro_left`, `or_intro_right` and `or_elim` the disjunction lane's three,
 /// `and_intro`, `and_elim_left` and `and_elim_right` the conjunction lane's
 /// three, `false_elim` and `succ_ne_zero` the false lane's two,
-/// `exists_intro` and `exists_elim` the existential lane's two, and `lit_ne` the
-/// numerals lane's one, none of them this lane's. The claim this test makes is that *definitions* add
+/// `exists_intro` and `exists_elim` the existential lane's two, `lit_ne` the
+/// numerals lane's one, and `pow_zero`, `pow_succ`, `pow_zero_inv`,
+/// `pow_succ_inv` and `pow_congr` the power lane's five, none of them this
+/// lane's. The claim this test makes is that *definitions* add
 /// nothing: the rules the other lanes moved are named here by name, and the
 /// count itself is pinned at compile time in `peano.rs`.
 #[test]
