@@ -95,3 +95,5 @@ mul_fits_from	applied	bounds.rs
 shift_fits_from	applied	bounds.rs
 sum_fits_from	applied	bounds.rs
 ceil_by_eight_exists	applied	crates/burhan/src/tiff.rs
+shift_entry_is_a_bit	applied	bits.rs
+two_positions_are_two_bits	applied	bits.rs

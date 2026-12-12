@@ -148,6 +148,11 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("pow_unique", pow_unique(&Expr::var("a"))?),
         ("pow_add_all", pow_add_all()?),
         ("mask_is_the_fields_top", crate::bits::mask_is_the_fields_top(8)?),
+        ("shift_entry_is_a_bit", crate::bits::shift_entry_is_a_bit(9)?),
+        (
+            "two_positions_are_two_bits",
+            crate::bits::two_positions_are_two_bits(1, 9)?,
+        ),
     ])
 }
 
