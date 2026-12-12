@@ -12,10 +12,17 @@ name: landing
 # real: until this change release.yml's copy shipped no fonts in any of its four
 # packages, while this one ships the six bundled faces in all of them.
 #
-# What a landing publishes: one prerelease named `preview-latest`, and one tag, and every landing
-# moves both. The tag is fixed and so is the release that carries it: each push replaces the
-# files behind that one address and moves the tag to the new head, so a commit leaves no
-# release and no tag of its own behind.
+# What a landing publishes: one prerelease per build, named `preview-<sha7>`, carrying that
+# build's files once and never edited again. It is created as a draft, its files are uploaded
+# to the draft, and it is published only once the list matches what the build produced: a
+# published release is locked. The previous build's release is deleted after the new one is
+# complete, so the page holds one preview, and the bytes behind a name never change - which
+# is the shape releases have to have here, because releases on this repository are immutable.
+# That setting is a switch in the repository's own settings, turned on by hand; nothing in
+# this workflow turns it on, and the workflow does the same thing whether it is on or off. The `preview-latest` tag still moves to every landing: it is the memory the
+# notes diff against, and it carries no release of its own. The versioned releases (`v*`) are
+# published by release.yml, not here; this job prunes them to their ten newest and builds
+# none of them.
 #
 # The names are one scheme, `sigha-<version>-<commit>-<os>-<arch>.<ext>`, spelled once in
 # tools/asset-name.sh and nowhere else; that script also reads the architecture out of the
@@ -775,7 +782,7 @@ jobs:
           {
             echo "Built from \`$SHORT\`: $subject"
             echo
-            echo "Version $VERSION. This is the preview of main: every landing moves the \`preview-latest\` tag to the new head and replaces the files here, so the page holds one prerelease and one tag rather than one of each per commit. A version tag (\`v*\`) still gets a release of its own."
+            echo "Version $VERSION. This is the preview of main: each landing publishes its own prerelease, named for its commit, and the one before it is deleted once this one is complete. The \`preview-latest\` tag still moves to every landing, so the notes above always describe one build. A version tag (\`v*\`) still gets a release of its own."
             echo
             echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
             echo
@@ -821,75 +828,153 @@ jobs:
           gh release list --limit 100 --json tagName,isPrerelease \
             --jq '.[] | "\(.tagName) prerelease=\(.isPrerelease)"'
 
-      - name: move the preview tag, and put this build behind it
+      # One release per build, published once and never edited. The previous shape moved a
+      # single `preview-latest` release's assets in place, which works only while the release
+      # is mutable: on 2026-12-12 the repository's releases are immutable, so replacing a
+      # file on a published release is the thing that cannot be done. A release per commit
+      # is also the only shape where the bytes behind a name never change, which is what a
+      # digest is for.
+      #
+      # Draft, upload, publish - in that order, because a published release is locked. The
+      # release is created as a draft (a draft is mutable: files can be added to it), every
+      # file is uploaded to it, the list is checked against the files this landing built,
+      # and only then is it published. From that moment nothing is added to it, ever.
+      #
+      # The order below is the whole safety of it: create, upload, confirm, publish, and only
+      # then delete anything. A run that cannot confirm its files publishes nothing and
+      # deletes nothing, and the ten releases that were on the page stay on it.
+      - name: publish this build as its own release
         id: publish
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHORT: ${{ needs.build.outputs.short }}
+          BUILT_AT: ${{ needs.build.outputs.built_at }}
         run: |
           set -euo pipefail
-          tag=preview-latest
-          title="preview $SHORT ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          # The commit this job checked out, which is the commit the build job built
+          # (`workflow_run.head_sha`), not `GITHUB_SHA`: on a `workflow_run` event the
+          # latter is the head of main at the moment the run starts, which a push during
+          # the build can move past the commit the files came from.
+          sha="$(git rev-parse HEAD)"
+          tag="preview-$SHORT"
+          title="preview $SHORT ($BUILT_AT)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # The tag moves first, by git, and the release is then edited to follow it.
-          # `gh release edit --target` cannot do this: GitHub reads target_commitish only
-          # when it creates a tag, so editing the target of a release whose tag already
-          # exists leaves the tag where it was. A forced tag push is what actually moves it,
-          # and the check below reads the tag back from the remote rather than assuming.
-          git tag -f "$tag" "$GITHUB_SHA"
-          git push --force origin "refs/tags/$tag"
+
           if gh release view "$tag" >/dev/null 2>&1; then
-            # --clobber replaces each file in place, so the release is never empty while a
-            # landing is happening: the old bytes stay readable until the new ones are there
-            gh release upload "$tag" upload/* --clobber
-            gh release edit "$tag" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
+            # A re-run of this commit's landing. If the earlier run stopped before it
+            # published, the draft is still a draft and gets finished here; if it published,
+            # there is nothing left to do to it and the prune below still runs.
             echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "$tag already exists: this commit's landing created it"
           else
-            gh release create "$tag" --prerelease --verify-tag \
+            gh release create "$tag" --draft --prerelease --target "$sha" \
               --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            # No --clobber on this path and never will be: a file that is already on this
+            # release is a file this run did not mean to publish twice.
             gh release upload "$tag" upload/*
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
-          # the tag as the remote holds it, which is what the release is attached to
-          remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
-          echo "tag $tag -> $remote, this build -> $GITHUB_SHA"
-          if [ "$remote" != "$GITHUB_SHA" ]; then
-            echo "::error::the preview tag points at $remote, not at this build ($GITHUB_SHA)"
+          # Every file this landing built is on the release before it is published and before
+          # anything is deleted. `if-no-files-found` has no equivalent here, so the list is
+          # compared by name.
+          gh release view "$tag" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/on_release.txt"
+          ( cd upload && ls -1 ) | sort > "$RUNNER_TEMP/wanted.txt"
+          if ! diff -u "$RUNNER_TEMP/wanted.txt" "$RUNNER_TEMP/on_release.txt"; then
+            echo "::error::the release $tag does not hold exactly the files this landing built. It stays a draft, nothing is published and nothing is deleted; the previous release is still the one on the page."
             exit 1
           fi
-          gh release view "$tag" --json tagName,isPrerelease,assets \
-            --jq '{tag: .tagName, prerelease: .isPrerelease, assets: [.assets[] | {name, size}]}'
+          echo "on $tag: $(wc -l < "$RUNNER_TEMP/on_release.txt") files, all of them this build's"
 
-      - name: the page holds this landing's names and nothing else
+          # The draft becomes a release here and is locked from here on. `--prerelease` is
+          # passed again because the edit replaces the flag rather than adding to it.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$tag" --draft=false --prerelease
+            echo "published $tag"
+          fi
+
+          # The tag is not the release any more, it is the memory of the previous landing:
+          # the notes above diff against it, and it has to move for the next landing's notes
+          # to be about one build. `gh release edit --target` cannot move it - GitHub reads
+          # target_commitish only when it creates a tag - so it is moved by git, and read
+          # back from the remote rather than assumed. It carries no release, which is what
+          # keeps it movable under a repository whose releases are immutable.
+          git tag -f preview-latest "$sha"
+          git push --force origin "refs/tags/preview-latest"
+          remote="$(git ls-remote origin refs/tags/preview-latest | cut -f1)"
+          echo "preview-latest -> $remote, this build -> $sha"
+          if [ "$remote" != "$sha" ]; then
+            echo "::error::preview-latest points at $remote, not at this build ($sha)"
+            exit 1
+          fi
+
+      # After the new release is complete, and never before. Two pages are pruned here, by
+      # two different rules: the previews keep the one this landing just published, and the
+      # versioned releases keep their ten newest. A `v*` release is published by release.yml
+      # and this job does not build one, but this is the only job that runs on every landing
+      # and a page that grows without a ceiling is a page nobody prunes.
+      #
+      # Deleting a preview takes its tag with it (`--cleanup-tag`) because the tag names one
+      # build and nothing reads it. `preview-latest` keeps its tag and loses its release: that
+      # tag is the memory the notes diff against. A versioned release keeps its tag too -
+      # deleting the release takes it off the page, and the tag is the record that the version
+      # existed, which a git history and a changelog may still name.
+      - name: the page keeps this preview and the ten newest releases
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ steps.publish.outputs.tag }}
         run: |
           set -euo pipefail
-          # GitHub keeps an asset until something deletes it, and `--clobber` only replaces a
-          # name it is handed: a file published under a name this landing no longer uses stays
-          # on the page beside the new ones. That is how the page came to hold four naming
-          # conventions at once, and the Windows zip - built and kept as an artifact, not
-          # published - is the same case. So after the upload, anything on the release that is
-          # this workflow's file and is not one of the names just published is deleted.
-          # Only names starting with `sigha` or `SHA256SUMS` are touched: an asset someone put
-          # on the release by hand is not this step's to remove.
-          keep="$RUNNER_TEMP/keep.txt"
-          ( cd upload && ls -1 ) > "$keep"
-          gh release view preview-latest --json assets --jq '.assets[].name' | while read -r name; do
-            case "$name" in
-              sigha* | SHA256SUMS*) ;;
-              *) continue ;;
+
+          # 1. Previews: one, the one this landing published.
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | select(.tagName | startswith("preview")) | .tagName' \
+            > "$RUNNER_TEMP/previews.txt"
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            [ "$tag" = "$KEEP" ] && continue
+            case "$tag" in
+              preview-latest)
+                gh release delete "$tag" --yes
+                echo "deleted the release $tag, kept its tag"
+                ;;
+              preview-*)
+                gh release delete "$tag" --yes --cleanup-tag
+                echo "deleted $tag and its tag"
+                ;;
+              *)
+                echo "left $tag alone: it is not a preview this job publishes"
+                ;;
             esac
-            if grep -qxF "$name" "$keep"; then
-              echo "kept $name"
-            else
-              gh release delete-asset preview-latest "$name" --yes
-              echo "deleted $name, which this landing does not publish"
-            fi
-          done
+          done < "$RUNNER_TEMP/previews.txt"
+          previews="$(gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease) | select(.tagName | startswith("preview"))] | length')"
+          echo "preview releases now: $previews (ceiling: 1)"
+          if [ "$previews" != "1" ]; then
+            echo "::error::$previews preview releases are on the page and exactly one build should be. The newest release is complete; this is the prune that did not finish."
+            exit 1
+          fi
+
+          # 2. Versioned releases: their ten newest. Newest first by creation time, so the
+          #    first ten are the ones the page keeps.
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("v"))] | sort_by(.createdAt) | reverse | .[].tagName' \
+            > "$RUNNER_TEMP/versions.txt"
+          tail -n "+11" "$RUNNER_TEMP/versions.txt" > "$RUNNER_TEMP/old-versions.txt"
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            gh release delete "$tag" --yes
+            echo "deleted the release $tag, kept its tag"
+          done < "$RUNNER_TEMP/old-versions.txt"
+          kept="$(gh release list --limit 200 --json tagName \
+            --jq '[.[] | select(.tagName | startswith("v"))] | length')"
+          echo "versioned releases now: $kept (ceiling: 10)"
+          if [ "$kept" -gt "10" ]; then
+            echo "::error::$kept versioned releases are on the page and the ceiling is 10. This is the prune that did not finish."
+            exit 1
+          fi
 
       - name: say what is on the page now
         if: github.ref == 'refs/heads/main'
@@ -903,12 +988,13 @@ jobs:
             echo "- commit: \`$GITHUB_SHA\` (${{ needs.build.outputs.short }})"
             echo "- run: $GITHUB_RUN_ID"
             echo "- version: ${{ needs.build.outputs.version }}"
-            echo "- release created by this run: ${{ steps.publish.outputs.created }}"
+            echo "- release: ${{ steps.publish.outputs.tag }} (created by this run: ${{ steps.publish.outputs.created }})"
+            echo "- the previous preview release was deleted after this one was complete; \`preview-latest\` keeps its tag and no longer carries a release"
             echo "- reproducible: .tar.gz, .deb and .AppImage across two builds of one commit; .rpm not measured"
             echo
             echo "| asset | bytes |"
             echo "| --- | --- |"
-            gh release view preview-latest --json assets \
+            gh release view "${{ steps.publish.outputs.tag }}" --json assets \
               --jq '.assets[] | "| \(.name) | \(.size) |"'
             echo
             echo "sha256, as uploaded:"
