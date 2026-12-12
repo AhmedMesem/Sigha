@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 35 `mod`, 804 `use`, 780 path expressions written in the code. Glob imports in this tree: **74**, in **43** of the 499 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
+Edges: 36 `mod`, 804 `use`, 795 path expressions written in the code. Glob imports in this tree: **75**, in **44** of the 502 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
 
 ## Crates
 
@@ -66,9 +66,7 @@ Edges: 35 `mod`, 804 `use`, 780 path expressions written in the code. Glob impor
 | `sigha-formats` | `sigha-scene` | normal |
 | `sigha-formats` | `sigha-text` | normal |
 | `sigha-fuzz` | `sigha-base` | normal |
-| `sigha-inflate` | `sigha-guardmax` | normal |
 | `sigha-ipc` | `sigha-base` | normal |
-| `sigha-kinds` | `sigha-base` | normal |
 | `sigha-limits` | `sigha-guardmax` | normal |
 | `sigha-matrix-check` | `sigha` | normal |
 | `sigha-net` | `sigha-base` | normal |
@@ -76,11 +74,10 @@ Edges: 35 `mod`, 804 `use`, 780 path expressions written in the code. Glob impor
 | `sigha-raster` | `sigha-base` | normal |
 | `sigha-scene` | `sigha-base` | normal |
 | `sigha-squashfs` | `sigha-base` | normal |
-| `sigha-squashfs` | `sigha-inflate` | normal |
 | `sigha-text` | `sigha-base` | normal |
 | `sigha-text` | `sigha-guardmax` | normal |
+| `xtask` | `sigha` | normal |
 | `xtask` | `sigha-base` | normal |
-| `xtask` | `sigha-kinds` | normal |
 
 ### normal and build
 
@@ -98,9 +95,7 @@ graph LR
   sigha_formats(["sigha-formats"])
   sigha_fuzz(["sigha-fuzz"])
   sigha_guardmax(["sigha-guardmax"])
-  sigha_inflate(["sigha-inflate"])
   sigha_ipc(["sigha-ipc"])
-  sigha_kinds(["sigha-kinds"])
   sigha_limits(["sigha-limits"])
   sigha_matrix_check(["sigha-matrix-check"])
   sigha_net(["sigha-net"])
@@ -150,9 +145,7 @@ graph LR
   sigha_formats --> sigha_scene
   sigha_formats --> sigha_text
   sigha_fuzz --> sigha_base
-  sigha_inflate --> sigha_guardmax
   sigha_ipc --> sigha_base
-  sigha_kinds --> sigha_base
   sigha_limits --> sigha_guardmax
   sigha_matrix_check --> sigha
   sigha_net --> sigha_base
@@ -160,11 +153,10 @@ graph LR
   sigha_raster --> sigha_base
   sigha_scene --> sigha_base
   sigha_squashfs --> sigha_base
-  sigha_squashfs --> sigha_inflate
   sigha_text --> sigha_base
   sigha_text --> sigha_guardmax
+  xtask --> sigha
   xtask --> sigha_base
-  xtask --> sigha_kinds
 ```
 
 ### dev, a separate layer
@@ -280,7 +272,7 @@ graph LR
 
 ### `sigha`
 
-112 modules.
+113 modules.
 
 ```mermaid
 graph LR
@@ -323,6 +315,7 @@ graph LR
   crate__jbig2__huffdata(["jbig2::huffdata"])
   crate__jpeg_read(["jpeg_read"])
   crate__jpeg_write(["jpeg_write"])
+  crate__kinds(["kinds"])
   crate__lang(["lang"])
   crate__linebreak(["linebreak"])
   crate__mark_anchors(["mark_anchors"])
@@ -662,16 +655,6 @@ graph LR
   crate(["crate"])
 ```
 
-### `sigha-inflate`
-
-2 modules.
-
-```mermaid
-graph LR
-  crate(["crate"])
-  crate__enc(["enc"])
-```
-
 ### `sigha-ipc`
 
 8 modules.
@@ -686,15 +669,6 @@ graph LR
   crate__stage(["stage"])
   crate__tool(["tool"])
   crate__wire(["wire"])
-```
-
-### `sigha-kinds`
-
-1 modules.
-
-```mermaid
-graph LR
-  crate(["crate"])
 ```
 
 ### `sigha-limits`
@@ -832,13 +806,16 @@ graph LR
 
 ### `xtask`
 
-33 modules.
+38 modules.
 
 ```mermaid
 graph LR
   crate(["crate"])
   crate__build(["build"])
   crate__casts(["casts"])
+  crate__claims(["claims"])
+  crate__claims__tests(["claims::tests"])
+  crate__clippy(["clippy"])
   crate__clippy_sites(["clippy_sites"])
   crate__fixtures(["fixtures"])
   crate__gates(["gates"])
@@ -857,6 +834,7 @@ graph LR
   crate__mutate(["mutate"])
   crate__perf(["perf"])
   crate__predictions(["predictions"])
+  crate__prepush(["prepush"])
   crate__prove(["prove"])
   crate__push(["push"])
   crate__queue(["queue"])
@@ -865,6 +843,7 @@ graph LR
   crate__ra_real(["ra_real"])
   crate__shaders(["shaders"])
   crate__shot(["shot"])
+  crate__tables(["tables"])
   crate__test_measurements(["test_measurements"])
   crate__thread_sweep(["thread_sweep"])
   crate__verify(["verify"])
@@ -877,8 +856,8 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1336 |
-| INFERRED | 283 |
+| EXTRACTED | 1356 |
+| INFERRED | 279 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -1054,8 +1033,6 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-fuzz::crate` | `sigha-base::crate::hash::sha2` | INFERRED |
 | `sigha-fuzz::crate::target` | `sigha-base::crate::deflate` | INFERRED |
 | `sigha-fuzz::crate::target` | `sigha-base::crate::deflate::inflate` | INFERRED |
-| `sigha-inflate::crate` | `sigha-guardmax::crate` | INFERRED |
-| `sigha-inflate::crate::enc` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-ipc::crate::dispatch` | `sigha-base::crate::json` | INFERRED |
 | `sigha-ipc::crate::framing` | `sigha-base::crate` | INFERRED |
 | `sigha-ipc::crate::framing` | `sigha-base::crate::json` | INFERRED |
@@ -1066,7 +1043,6 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-ipc::crate::tool` | `sigha-base::crate::json` | INFERRED |
 | `sigha-ipc::crate::tool` | `sigha-ipc::crate::json` | INFERRED |
 | `sigha-ipc::crate::wire` | `sigha-base::crate::json` | INFERRED |
-| `sigha-kinds::crate` | `sigha-base::crate` | INFERRED |
 | `sigha-limits::crate` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-matrix-check::crate` | `sigha-matrix-check::crate` | INFERRED |
 | `sigha-net::crate::crypto::digest` | `sigha-base::crate::hash::sha2` | INFERRED |
@@ -1082,11 +1058,14 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-scene::crate::mesh::ply` | `sigha-base::crate::buf` | INFERRED |
 | `sigha-scene::crate::mesh::stl` | `sigha-base::crate` | INFERRED |
 | `sigha-squashfs::crate` | `sigha-base::crate` | INFERRED |
-| `sigha-squashfs::crate` | `sigha-inflate::crate` | INFERRED |
+| `sigha-squashfs::crate` | `sigha-base::crate::deflate::inflate` | INFERRED |
 | `sigha-squashfs::crate::write` | `sigha-base::crate` | INFERRED |
 | `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::enc` | INFERRED |
-| `sigha-squashfs::crate::write` | `sigha-inflate::crate` | INFERRED |
+| `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::inflate` | INFERRED |
 | `sigha-text::crate::bidi` | `sigha-base::crate` | INFERRED |
+| `sigha-text::crate::bidi` | `sigha-text::crate::bidi::data` | INFERRED |
+| `sigha-text::crate::cff` | `sigha-base::crate::buf` | INFERRED |
+| `sigha-text::crate::face` | `sigha-base::crate` | INFERRED |
 
 ## Modules with a glob import
 
