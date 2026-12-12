@@ -819,13 +819,7 @@ fn avc1_entry(spec: &VideoSpec) -> Vec<u8> {
 }
 
 pub fn avcc_payload(sps: &[u8], pps: &[u8]) -> Vec<u8> {
-    let mut b = Vec::new();
-    b.push(1); 
-    b.push(sps[1]); 
-    b.push(sps[2]); 
-    b.push(sps[3]); 
-    b.push(0xFC | 3); 
-    b.push(0xE0 | 1); 
+    let mut b = vec![1, sps[1], sps[2], sps[3], 0xFC | 3, 0xE0 | 1];
     b.extend_from_slice(&(sps.len() as u16).to_be_bytes());
     b.extend_from_slice(sps);
     b.push(1); 
