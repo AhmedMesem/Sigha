@@ -12,3 +12,4 @@ publish = false
 
 [dependencies]
 sigha-guardmax = { path = "../sigha-guardmax" }
+sigha-limits = { path = "../sigha-limits" }

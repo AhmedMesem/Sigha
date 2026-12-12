@@ -7,48 +7,22 @@
 /// Bytes a decoded picture may take as RGBA8.
 pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Most pixels one page raster may hold; larger requests are scaled down.
-pub const MAX_RASTER_PIXELS: u64 = 100_000_000;
-
-/// Bytes of a `w` x `h` RGBA8 raster, `None` when the product does not fit in `u64`.
-pub fn rgba_bytes(w: u32, h: u32) -> Option<u64> {
-    u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)
-}
-
-/// Most bytes one PDF page may be rendered into as RGB8.
-///
-/// 512 MiB draws an A0 sheet (841 by 1189 mm) at 300 dpi, which is 9933 by
-/// 14043 pixels and 418 MB of RGB, and it is half of the gigabyte this used to
-/// allow: a page is drawn at a size a person chose, so the number is what the
-/// largest sheet anyone prints needs, not what the largest file did.
-pub const MAX_RENDER_BYTES: u64 = 536_870_912; // 512 MiB
-
-/// Bytes a `w` x `h` RGB8 render takes, `None` when the product does not fit
-/// in `u64`.
-pub fn render_rgb_bytes(w: u32, h: u32) -> Option<u64> {
-    u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
-}
-
-/// Bytes one decoded picture occupies in a frame buffer, which is what
-/// `Frame::new` allocates: a luma plane and two chroma planes, each padded up
-/// to a whole macroblock.
-///
-/// Contract: `384 * ceil(w/16) * ceil(h/16)` bytes, `None` when a product does
-/// not fit in `u64`. The 384 is `16*16 + 2*8*8`: a 16x16 luma macroblock and its
-/// two 8x8 chroma blocks.
-///
-/// This is not the picture's sample count. The samples of a `w` x `h` yuv420p
-/// picture are `w*h + 2*ceil(w/2)*ceil(h/2)` bytes, which is smaller whenever a
-/// side is not a multiple of 16, and a guard that measures the samples admits
-/// allocations over its own budget: at 641x481 the samples are 463_043 and the
-/// allocation is 488_064.
-pub fn padded_picture_bytes(w: u64, h: u64) -> Option<u64> {
-    let wide = w.checked_add(15)? / 16; // ceil(w / 16)
-    let tall = h.checked_add(15)? / 16; // ceil(h / 16)
-    wide.checked_mul(tall)?.checked_mul(384)
-}
+// The byte counts and the two budgets are `sigha-limits`', re-exported rather than copied.
+// That crate is the one the shipped gate reads (`crate::util::check_pixels` asks it for the
+// RGBA count and the pixel limit), the one `sigha_codecs::media::video::h264::frame` allocates
+// by, and the one the burhan proofs are written about. A copy here is a second answer to the
+// same question, and two answers only ever differ by an edit somebody forgot: the copy of
+// this file had a pixel limit of 100_000_000 next to the crate's 80_000_000, and the shipped
+// decoders enforce the crate's. Measured 2026-12-12 on 18235493: the three byte counts were
+// byte-identical to the crate's, which is why this is a re-export and not a port.
+pub use sigha_limits::{
+    MAX_PIXELS, MAX_RENDER_BYTES, padded_picture_bytes, render_rgb_bytes, rgba_bytes,
+};
 
 /// Whether a `w` x `h` RGB8 render fits the bytes a page may draw.
+///
+/// The count and the budget are `sigha-limits`'; the note is this module's, because the
+/// observed maximum is what the guard audit reads and the limits crate does not depend on it.
 pub fn rgb_fits_render_budget(w: u32, h: u32) -> bool {
     let bytes = render_rgb_bytes(w, h);
     if let Some(n) = bytes {
@@ -116,11 +90,6 @@ pub fn fit_pixels(w: u32, h: u32, max_pixels: u64) -> (u32, u32) {
     (u32::try_from(new_w).unwrap_or(w).min(w).max(1), u32::try_from(new_h).unwrap_or(h).min(h).max(1))
 }
 
-/// Most pixels one conversion will open, counted from the RGBA bytes it would
-/// hold. A decoder that reads a width and a height from a file asks here before
-/// it allocates, so the number and the allocation cannot drift apart.
-pub const MAX_PIXELS: u64 = 80_000_000;
-
 /// Refuse a `w` x `h` picture that is past [`MAX_PIXELS`], in a sentence that
 /// names the file's own claim and the limit it passed.
 pub fn check_pixels(what: &str, w: u32, h: u32) -> crate::refusal::Res<()> {
@@ -145,7 +114,11 @@ mod pins {
     #[test]
     fn the_budgets_and_the_boundaries_between_them() {
         assert_eq!(MAX_DECODED_BYTES, 536_870_912);
-        assert_eq!(MAX_RASTER_PIXELS, 100_000_000);
+        // The pixel limit is the crate's, and it is the one the shipped gate enforces. Read
+        // through a value so the two constants are compared at run time, not folded away.
+        let limit = MAX_PIXELS;
+        assert_eq!(limit, sigha_limits::MAX_PIXELS);
+        assert_eq!(limit, 80_000_000);
         assert_eq!(rgba_bytes(1, 1), Some(4));
         assert_eq!(rgba_bytes(u32::MAX, 2), Some(34_359_738_360));
         assert!(!rgba_fits(16384, 16384, MAX_DECODED_BYTES));
@@ -155,9 +128,15 @@ mod pins {
         assert!(!decode_fits(8193, 8192, MAX_DECODED_BYTES));
         assert!(decode_peak_fits(1024, 1024, 16, MAX_DECODED_BYTES));
         assert!(!decode_peak_fits(8000, 8000, 16, MAX_DECODED_BYTES));
-        assert_eq!(fit_pixels(100, 50, MAX_RASTER_PIXELS), (100, 50));
-        assert_eq!(fit_pixels(20_000, 20_000, MAX_RASTER_PIXELS), (10_000, 10_000));
-        assert_eq!(fit_pixels(0, 0, MAX_RASTER_PIXELS), (1, 1));
+        assert_eq!(fit_pixels(100, 50, MAX_PIXELS), (100, 50));
+        // 20_000 x 20_000 is 400 megapixels; scaled down to the one pixel limit the tree has.
+        assert_eq!(fit_pixels(20_000, 20_000, MAX_PIXELS), (8_944, 8_944));
+        let (fw, fh) = fit_pixels(20_000, 20_000, MAX_PIXELS);
+        assert!(u64::from(fw) * u64::from(fh) <= MAX_PIXELS);        assert_eq!(fit_pixels(0, 0, MAX_PIXELS), (1, 1));
+        // The base gate and the shipped one are the same number, at the boundary: 8_944 x 8_944
+        // is 79_995_136 pixels and is allowed, and one more row is 80_004_080 and is not.
+        assert!(check_pixels("test", 8_944, 8_944).is_ok());
+        assert!(check_pixels("test", 8_944, 8_945).is_err());
         assert_eq!(MAX_RENDER_BYTES, 536_870_912);
         assert_eq!(render_rgb_bytes(1, 1), Some(3));
         assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
