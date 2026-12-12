@@ -561,6 +561,7 @@ src/tiff_read.rs|checked|let room = d.len().checked_sub(base)?;
 src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	none: unrecorded
 src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	none: unrecorded
 src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {	none: unrecorded
+src/tiff_read.rs|cmp|if picture_bytes > sigha_limits::MAX_RENDER_BYTES {	none: unrecorded
 src/util.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),	none: unrecorded
 src/util.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
 src/util.rs|cmp|if pid > i32::MAX as u32 {	none: unrecorded
