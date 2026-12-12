@@ -60,3 +60,4 @@ lane/pr206	84267ce	2026-12-12	PR #206 merged; this branch was an earlier state o
 lane/casts-h264	1450059	2026-12-12	PR #208 merged; branch left behind after the merge
 lane/size32-zip	1eaf78b	2026-12-12	PR #222 merged; branch left behind after the merge
 lane/batch-verify-1	b4281cc	2026-12-12	superseded: the five-shard suite it verified is already in main, and the test-binary consolidation it also carries targets a 194-binary suite that the owner's test-deletion removes
+lane/razor-deflate	1c66bffc	2026-12-12	pull request #256 closed: it breaks TIFF reading on Windows after the old decoder goes, and a platform break is a defect to fix, not a pull request to keep open
