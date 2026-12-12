@@ -117,6 +117,19 @@ pub fn run(args: &[String]) -> i32 {
     check(&rows, &sites)
 }
 
+/// Check a captured clippy run against the list, without running clippy.
+///
+/// `cargo xtask clippy --check` runs one pass over the workspace and hands the
+/// same stream to this and to the site count. Two commands that each ran clippy
+/// paid for two passes over the same tree, and the flag this list needs changes
+/// the command line, so both passes were full ones.
+pub(crate) fn check_text(text: &str) -> i32 {
+    let sites = sites(text);
+    let root = crate::repo_root().unwrap_or_else(|| ".".into());
+    let rows = read_rows(&root.join(LIST));
+    check(&rows, &sites)
+}
+
 /// Run clippy with the one lint this list is about.
 ///
 /// `clippy-sites`' capture runs the default set, and `cast_possible_truncation`

@@ -115,7 +115,7 @@ pub fn run(args: &[String]) -> i32 {
 /// both runs print a number with nothing to say which one they are. A count
 /// whose size depends on the cache is not a measurement, so a run that finds a
 /// fresh unit refuses to report one at all.
-fn units(text: &str) -> (usize, usize) {
+pub(crate) fn units(text: &str) -> (usize, usize) {
     let mut total = 0;
     let mut fresh = 0;
     for line in text.lines() {
@@ -136,7 +136,7 @@ fn units(text: &str) -> (usize, usize) {
 /// `--log` counts a captured run, and `--exclude` counts the tree without a
 /// path in it. Both are legitimate questions and neither is the number the pin
 /// is written from, so neither is compared against it.
-fn pin_verdict(count: usize, pin: usize) -> Result<(), String> {
+pub(crate) fn pin_verdict(count: usize, pin: usize) -> Result<(), String> {
     if count > pin {
         return Err(format!(
             "{count} sites against a pin of {pin}; the count may only go down"
@@ -464,7 +464,7 @@ pub fn pin_scan() -> i32 {
     }
 }
 
-fn report(sites: &[Site], excludes: &[String], by_file: bool) {
+pub(crate) fn report(sites: &[Site], excludes: &[String], by_file: bool) {
     if excludes.is_empty() {
         println!("clippy-sites: {} sites", sites.len());
     } else {
@@ -496,6 +496,63 @@ fn report(sites: &[Site], excludes: &[String], by_file: bool) {
         println!("  by file:");
         for (file, n) in &files {
             println!("  {n:>5}  {file}");
+        }
+    }
+}
+
+/// The one lint `casts` needs and the default set does not carry.
+///
+/// `cast_possible_truncation` is pedantic, so a run without `-W` finds none of
+/// them. Enabling it adds its own diagnostics and removes nobody else's, which is
+/// what lets `cargo xtask clippy --check` count sites on a stream that also holds
+/// the cast rows: it drops this lint's rows and is left with the default set.
+pub(crate) const CAST_LINT: &str = "clippy::cast_possible_truncation";
+
+
+/// The same command, plus one lint when a caller needs one.
+///
+/// The flag changes the command line, and cargo re-checks every crate when that
+/// changes, so a run that asks for a lint is a full pass rather than a replay of
+/// whatever the target directory already held.
+///
+/// The command is written out here rather than `capture` taking a parameter: a
+/// row of `gates/laws/casts.txt` is keyed by `path::fn` and the text of the line
+/// the diagnostic is on, and moving `capture` above `collect` re-keys a row in
+/// `collect` - measured, one `new` and one `dead` for a cast that did not move.
+/// The two bodies are the same command with one flag between them.
+pub(crate) fn capture_with(extra_lint: Option<&str>) -> Result<String, i32> {
+    let mut args = vec![
+        "clippy",
+        "--offline",
+        "--workspace",
+        "--all-targets",
+        "--message-format=json",
+        "--",
+        "--cap-lints",
+        "warn",
+    ];
+    if let Some(lint) = extra_lint {
+        args.push("-W");
+        args.push(lint);
+    }
+    let out = std::process::Command::new("cargo")
+        .args(&args)
+        .current_dir(crate::repo_root().unwrap_or_else(|| ".".into()))
+        .output();
+    match out {
+        Ok(o) => {
+            if !o.status.success() {
+                eprintln!(
+                    "clippy-sites: clippy exited {} - the count below is from a failed run and is not the burndown",
+                    o.status.code().unwrap_or(-1)
+                );
+                return Err(1);
+            }
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        }
+        Err(e) => {
+            eprintln!("clippy-sites: could not run cargo: {e}");
+            Err(2)
         }
     }
 }
