@@ -9,14 +9,15 @@
 //! The key is the face's own bytes, so a face replaced on disk is a different
 //! key and the entry for the old one is simply never asked for again. The
 //! counters exist so the saving can be measured rather than asserted: `parses`
-//! counts the faces actually parsed and `lookups` counts every request.
+//! counts the faces actually parsed and `lookups` counts every request, each on
+//! the thread that did it: nothing in the program reads them, and a test's
+//! measurement is its own work rather than every test's at once.
 //!
 //! The shape follows the two caches already in the tree: a `OnceLock` holding
 //! one static, as the system face scan does in `font_source`, and a `Mutex`
 //! over a small map, as the "already said" list does there.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::font::Font;
@@ -29,28 +30,31 @@ fn table() -> &'static Mutex<HashMap<Key, Arc<Font>>> {
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn counted(c: &AtomicUsize) -> usize {
-    c.load(Ordering::Relaxed)
+// The counters are read by tests only, and a process-wide count is every
+// test's work at once: a test comparing the count before its load with the
+// count after it read a face another test parsed as its own parse. Per thread,
+// a test's count is its own work. Nothing in the program asks for the total.
+thread_local! {
+    static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-static PARSES: AtomicUsize = AtomicUsize::new(0);
-static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
-
-/// How many faces have been parsed since the process started, or since the
-/// last reset. The measurement this cache is judged by.
+/// How many faces this thread has parsed since it started, or since the last
+/// reset on it. The measurement this cache is judged by.
 pub fn parses() -> usize {
-    counted(&PARSES)
+    PARSES.with(|c| c.get())
 }
 
-/// How many times a face has been asked for, whether it was parsed or served.
+/// How many times this thread has asked for a face, whether it was parsed or
+/// served.
 pub fn lookups() -> usize {
-    counted(&LOOKUPS)
+    LOOKUPS.with(|c| c.get())
 }
 
 /// Put both counters back to zero, for a measurement that starts now.
 pub fn reset_counters() {
-    PARSES.store(0, Ordering::Relaxed);
-    LOOKUPS.store(0, Ordering::Relaxed);
+    PARSES.with(|c| c.set(0));
+    LOOKUPS.with(|c| c.set(0));
 }
 
 /// The faces that would not parse, by name and reason, one entry per face.
@@ -108,7 +112,7 @@ fn hash(data: &[u8]) -> u64 {
 /// bytes, and a caller that hands over different bytes has to be told about
 /// those rather than about the last failure.
 pub fn parsed(data: &[u8]) -> Result<Arc<Font>, String> {
-    LOOKUPS.fetch_add(1, Ordering::Relaxed);
+    LOOKUPS.with(|c| c.set(c.get() + 1));
     let key = (hash(data), data.len());
     if let Some(font) = table().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok(Arc::clone(font));
@@ -122,7 +126,7 @@ pub fn parsed(data: &[u8]) -> Result<Arc<Font>, String> {
     // that is already there, so one key means one `Arc` for the life of the
     // process, however many threads ask at once.
     let font = Arc::new(Font::parse(data)?);
-    PARSES.fetch_add(1, Ordering::Relaxed);
+    PARSES.with(|c| c.set(c.get() + 1));
     let mut map = table().lock().unwrap_or_else(|e| e.into_inner());
     match map.entry(key) {
         std::collections::hash_map::Entry::Occupied(e) => Ok(Arc::clone(e.get())),
