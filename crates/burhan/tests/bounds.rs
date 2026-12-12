@@ -125,3 +125,29 @@ fn h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take() {
     // The width the reader refuses is the width the kernel refuses too.
     assert!(shift_fits(32, 32).is_err(), "2^32 is past a u32's top, which is why 32 is refused");
 }
+
+/// The HEVC SPS states a bit depth and a smallest coding block, and both are
+/// shift widths in the reader: `1 << (bit_depth - 5)` and `1usize << log2_size`
+/// in `residual.rs`. At the two constants the reader enforces, each shift is
+/// inside the type it is written in, and the number is the same constant the
+/// guard uses, not a second copy of it.
+#[test]
+fn hevc_sps_the_sizes_are_shifts_a_usize_can_take() {
+    let depth = u128::from(sigha_codecs::media::video::hevc::sps::HEVC_MAX_BIT_DEPTH);
+    let cb = u128::from(sigha_codecs::media::video::hevc::sps::HEVC_MAX_LOG2_MIN_CB);
+
+    // `1u32 << (bit_depth - 5)` at the widest bit depth the reader accepts.
+    let (_, depth_shift) = shift_fits(32, depth - 5).expect("the widest bit depth shifts inside a u32");
+    assert_eq!(bound_of(&depth_shift), top(32).expect("the u32's top"));
+
+    // `1usize << log2_size` at the widest smallest coding block.
+    let (_, cb_shift) = shift_fits(64, cb).expect("the widest smallest block shifts inside a u64");
+    assert_eq!(bound_of(&cb_shift), top(64).expect("the u64's top"));
+
+    // How far the bit-depth constant may grow before the shift stops fitting the
+    // u32: 21, and not one more. The kernel is what says so.
+    assert!(
+        shift_fits(32, depth + 21 - 5).is_err(),
+        "a bit depth 21 past the constant shifts past the u32 the value is written in"
+    );
+}

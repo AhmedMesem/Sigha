@@ -268,6 +268,14 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
 /// or a block size this decoder would go on to use.
 /// no-claim: it adds two numbers and refuses a sum past a bound the caller names. It
 /// reads nothing, and the bound is the caller's, so it has no fact of its own to prove.
+/// The widest bit depth the spec states for either plane, which is what
+/// `1 << (bit_depth - 5)` shifts by.
+pub const HEVC_MAX_BIT_DEPTH: u32 = 16;
+
+/// The widest `log2_min_cb_size`, which is what `1usize << log2_size` in
+/// `residual.rs` shifts by at the smallest block.
+pub const HEVC_MAX_LOG2_MIN_CB: u32 = 6;
+
 fn plus_checked(v: u32, add: u32, max: u32, field: &str) -> Result<u32> {
     if v > max {
         return err(format!(
@@ -384,8 +392,8 @@ impl Sps {
         // before anything checks the value, and `1 << (bit_depth - 5)` uses it.
         // The field is what is compared, not the sum: `ue()` reaches u32::MAX - 1,
         // and a sum checked after it was made has already wrapped.
-        s.bit_depth_luma = plus_checked(b.ue()?, 8, 8, "bit_depth_luma_minus8")?;
-        s.bit_depth_chroma = plus_checked(b.ue()?, 8, 8, "bit_depth_chroma_minus8")?;
+        s.bit_depth_luma = plus_checked(b.ue()?, 8, HEVC_MAX_BIT_DEPTH - 8, "bit_depth_luma_minus8")?;
+        s.bit_depth_chroma = plus_checked(b.ue()?, 8, HEVC_MAX_BIT_DEPTH - 8, "bit_depth_chroma_minus8")?;
         s.log2_max_poc_lsb = plus_checked(b.ue()?, 4, 12, "log2_max_poc_lsb_minus4")?;
         // 4..=16, the same range the H.264 set states, and for the same reason:
         // this value is a bit count at `slice.rs` and a shift width here, and
@@ -404,7 +412,7 @@ impl Sps {
         // The spec's ranges are 3..=6 for the minimum and a CTB of at most 6.
         // Without them the two additions below overflow u32 on a stream that
         // says so, which is a panic in debug and a wrong size afterwards.
-        s.log2_min_cb_size = plus_checked(b.ue()?, 3, 3, "log2_min_luma_coding_block_size_minus3")?;
+        s.log2_min_cb_size = plus_checked(b.ue()?, 3, HEVC_MAX_LOG2_MIN_CB - 3, "log2_min_luma_coding_block_size_minus3")?;
         let diff = b.ue()?;
         if diff > 3 {
             return err(format!("hevc: log2_diff_max_min_luma_coding_block_size {diff} is past 3"));
