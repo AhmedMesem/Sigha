@@ -31,5 +31,9 @@ pub mod unit;
 pub mod text_face;
 pub mod json;
 pub mod laws;
+
+// `law!` is defined in `sigha-guardmax` and re-exported here, so `sigha_base::law!`
+// still names it from everywhere it already did.
+pub use sigha_guardmax::law;
 pub use refusal::{Error, Level};
 pub use text_face::GlyphOutlines;

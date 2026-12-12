@@ -11,6 +11,7 @@ name = "sigha_inflate"
 path = "src/lib.rs"
 
 [dependencies]
-# The limit declarations beside the code need the crate that owns the macro.
+# The limit declarations beside the code need the crate that owns the macro,
+# and that crate is the leaf, not the base.
 # This is the only dependency this crate has, and nothing it decodes uses it.
-sigha-base = { path = "../sigha-base" }
+sigha-guardmax = { path = "../sigha-guardmax" }

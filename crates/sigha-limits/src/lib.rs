@@ -15,7 +15,7 @@ pub const MAX_PIXELS: u64 = 80_000_000;
 /// Bytes a `w` x `h` RGBA8 raster takes, `None` when the product does not fit
 /// in `u64`.
 pub fn rgba_bytes(w: u32, h: u32) -> Option<u64> {
-    sigha_base::law!(limits, certified, "this is exactly sigha_limits::rgba_bytes on lane/burhan-limits, and the second property certifies it under (w*h)*4 <= 320_000_000 with picture_fits_budget. The key named `crates/sigha-base/src/pixels.rs` when this row was written and the claim named `sigha_limits::rgba_bytes`; the site the tree has is the one in `sigha-limits`, and the key now says what the claim always said");
+    sigha_guardmax::law!(limits, certified, "this is exactly sigha_limits::rgba_bytes on lane/burhan-limits, and the second property certifies it under (w*h)*4 <= 320_000_000 with picture_fits_budget. The key named `crates/sigha-base/src/pixels.rs` when this row was written and the claim named `sigha_limits::rgba_bytes`; the site the tree has is the one in `sigha-limits`, and the key now says what the claim always said");
     u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)
 }
 
@@ -30,7 +30,7 @@ pub const MAX_RENDER_BYTES: u64 = 536_870_912; // 512 MiB
 /// Bytes a `w` x `h` RGB8 render takes, `None` when the product does not fit
 /// in `u64`.
 pub fn render_rgb_bytes(w: u32, h: u32) -> Option<u64> {
-    sigha_base::law!(limits, provable, "with an extended certificate: the whole product is one expression now and widens both operands at the site - `u64::from(w)` and `u64::from(h)` - so the certificate is the one the old row asked for, with the widening visible instead of implied by the field types. This row was two rows in `src/pdf_raster.rs`, `provable` and `provable with an extended certificate`, for the same three-factor product; the stronger of the two is kept and the other is the same claim written weaker");
+    sigha_guardmax::law!(limits, provable, "with an extended certificate: the whole product is one expression now and widens both operands at the site - `u64::from(w)` and `u64::from(h)` - so the certificate is the one the old row asked for, with the widening visible instead of implied by the field types. This row was two rows in `src/pdf_raster.rs`, `provable` and `provable with an extended certificate`, for the same three-factor product; the stronger of the two is kept and the other is the same claim written weaker");
     u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)
 }
 
@@ -48,17 +48,17 @@ pub fn render_rgb_bytes(w: u32, h: u32) -> Option<u64> {
 /// allocations over its own budget: at 641x481 the samples are 463_043 and the
 /// allocation is 488_064.
 pub fn padded_picture_bytes(w: u64, h: u64) -> Option<u64> {
-    sigha_base::law!(limits, unclassified);
+    sigha_guardmax::law!(limits, unclassified);
     let wide = w.checked_add(15)? / 16; // ceil(w / 16)
-    sigha_base::law!(limits, unclassified);
+    sigha_guardmax::law!(limits, unclassified);
     let tall = h.checked_add(15)? / 16; // ceil(h / 16)
-    sigha_base::law!(limits, unclassified);
+    sigha_guardmax::law!(limits, unclassified);
     wide.checked_mul(tall)?.checked_mul(384)
 }
 
 /// Whether a `w` x `h` RGB8 render fits the bytes a page may draw.
 pub fn rgb_fits_render_budget(w: u32, h: u32) -> bool {
-    sigha_base::law!(limits, unclassified);
+    sigha_guardmax::law!(limits, unclassified);
     matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
 }
 
