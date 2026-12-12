@@ -1,0 +1,20 @@
+# The files that are a function of the tree: written by a command from the
+# commits, the crate or the matrix data, and published with the run that made
+# them. A path here must not be in the tree at all.
+#
+# A committed copy is a file every branch rewrites, and every branch then
+# conflicts on it. Measured on 12 December across the 50 open pull requests: 49
+# conflicted on rebase, 47 of those on `.github/LANES.md` alone, and taking the
+# generated files out of git took the clean rebases from 1 to 14.
+#
+# `docs/lanes.md` was the last of them. The hand-written rows it kept are in git
+# history, and every row a lane adds is its commit's `Lane:` trailer with its
+# paths, printed by `cargo xtask lanes`. GitHub already holds the history, and a
+# file that copies it is a file to maintain for nothing.
+#
+# Read by `cargo xtask generated --check`. One path per line.
+.github/LANES.md
+docs/burhan-matrix.md
+gates/matrix/burhan-statements.tsv
+gates/matrix/burhan.tsv
+docs/lanes.md
