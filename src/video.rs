@@ -321,6 +321,9 @@ pub struct Made {
     /// when the window fitted. A cut that stops early is content the person
     /// asked for and did not get, so it is never silent.
     pub cut_short_ms: u32,
+    /// The stream was carried into another container as it stands, not decoded
+    /// and encoded again. The pictures are the source's own bytes.
+    pub remuxed: bool,
 }
 
 /// Where the output rate came from. Two different facts, said two ways: a rate
@@ -1192,9 +1195,117 @@ fn transcode_ours(
     }
     let file = writer.finish().map_err(|e| Ours::Failed(format!("mp4: {e}")))?;
     write_new(out, &file).map_err(Ours::Failed)?;
-    Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32 })
+    Ok(Made { width: w, height: h, fps, fps_basis, cut_short_ms: (cut.short_by * 1000.0).round() as u32, remuxed: false })
 }
 
+
+/// A video stream this build does not decode, carried into Matroska as it
+/// stands.
+///
+/// The samples are copied byte for byte, so the pictures in the result are the
+/// pictures in the file it came from and nothing is re-encoded. Matroska is the
+/// one container written here that holds a stream whose shape this build does
+/// not know: it carries a codec id, the decoder configuration the source
+/// stated, and the samples between them. A target that needs a configuration
+/// box of its own for that codec - MP4's hvcC, a transport stream's stream
+/// type, AVI's fourcc - has no writer for it yet, and says so by name rather
+/// than writing something a player would refuse.
+fn remux(input: &str, out: &str) -> Result<Made, Ours> {
+    use crate::codecs::media::container::mp4;
+    let out_ext = ext_of(out);
+    let data = std::fs::read(input).map_err(|e| Ours::Failed(format!("read {input}: {e}")))?;
+    if !mp4::is_mp4(&data) {
+        return Err(Ours::NotOurs(format!(
+            "{input}: carrying a stream into Matroska without decoding it is written for MP4 \
+             sources, and this file is not one"
+        )));
+    }
+    let tracks = mp4::tracks(&data).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+    let t = tracks
+        .iter()
+        .find(|t| !t.is_audio())
+        .ok_or_else(|| Ours::NotOurs(format!("{input}: the file has no video track")))?;
+    let (codec_id, private) = match &t.codec {
+        b"hvc1" | b"hev1" => {
+            let hvc_c = t
+                .entry_boxes
+                .iter()
+                .find(|(ty, _, _)| ty == b"hvcC")
+                .map(|(_, start, len)| data[*start..*start + *len].to_vec())
+                .ok_or_else(|| {
+                    Ours::Failed(format!(
+                        "{input}: the HEVC track carries no hvcC box, so the decoder \
+                         configuration a player needs is not in the file"
+                    ))
+                })?;
+            ("V_MPEGH/ISO/HEVC".to_string(), hvc_c)
+        }
+        b"vp09" => ("V_VP9".to_string(), Vec::new()),
+        b"vp08" => ("V_VP8".to_string(), Vec::new()),
+        other => {
+            return Err(Ours::NotOurs(format!(
+                "{input}: the video track is {} - this build reads that stream or refuses it by \
+                 name, so there is nothing here to carry",
+                String::from_utf8_lossy(other)
+            )));
+        }
+    };
+    if out_ext != "mkv" {
+        return Err(Ours::NotWritable(format!(
+            ".{out_ext}: the video stream here is {} and this build does not decode it; Matroska \
+             is the only container written here that carries a stream it does not decode, so \
+             this conversion has no writer yet",
+            String::from_utf8_lossy(&t.codec)
+        )));
+    }
+    if t.width == 0 || t.height == 0 {
+        return Err(Ours::Failed(format!(
+            "{input}: the video track states no picture size, and a Matroska track without one \
+             is a file a player cannot open"
+        )));
+    }
+    let scale = i128::from(t.timescale.max(1));
+    let ns = |v: i64| -> i64 { ((v as i128) * 1_000_000_000 / scale) as i64 };
+    let samples = t.samples();
+    if samples.is_empty() {
+        return Err(Ours::NotOurs(format!("{input}: the video track holds no samples")));
+    }
+    let default_ns = ns(i64::from(samples[0].duration)).max(1) as u64;
+    let mut sink = MkvWriter::new();
+    sink.set_video(mkv_write::VideoTrack {
+        codec_id,
+        codec_private: private,
+        width: u32::from(t.width),
+        height: u32::from(t.height),
+        timescale: 1_000_000_000,
+        default_duration_ns: default_ns,
+    })
+    .map_err(|e| Ours::Failed(format!("mkv video track: {e}")))?;
+    for s in &samples {
+        let start = usize::try_from(s.offset).map_err(|e| Ours::Failed(format!("{input}: {e}")))?;
+        let len = s.size as usize;
+        let end = start
+            .checked_add(len)
+            .filter(|e| *e <= data.len())
+            .ok_or_else(|| Ours::Failed(format!("{input}: a sample points past the end of the file")))?;
+        let duration = u32::try_from(ns(i64::from(s.duration)).max(1))
+            .map_err(|_| Ours::Failed(format!("{input}: a sample lasts longer than a u32 holds")))?;
+        let cts = i32::try_from(ns(s.pts - s.dts).max(0)).unwrap_or(0);
+        sink.push(Sample { bytes: data[start..end].to_vec(), duration, cts, sync: s.key })
+            .map_err(|e| Ours::Failed(format!("mkv sample: {e}")))?;
+    }
+    let file = sink.finish().map_err(|e| Ours::Failed(format!("mkv: {e}")))?;
+    write_new(out, &file).map_err(Ours::Failed)?;
+    let fps = (1_000_000_000.0 / default_ns as f64).round().max(1.0) as u32;
+    Ok(Made {
+        width: u32::from(t.width) as usize,
+        height: u32::from(t.height) as usize,
+        fps,
+        fps_basis: FpsBasis::TwoFrames,
+        cut_short_ms: 0,
+        remuxed: true,
+    })
+}
 
 /// Convert a video file with this build's own decoder, encoder and muxers.
 ///
@@ -1210,6 +1321,17 @@ pub fn transcode(
     mut report: Option<Box<dyn FnMut(f32)>>,
 ) -> Res<Made> {
     ensure_parent(out)?;
+    // A stream this build does not decode is carried into Matroska as it stands
+    // rather than refused. A window asks for pictures the decoder would have to
+    // produce, so a cut goes to the decoder and gets its refusal.
+    if start.is_none() && dur.is_none() {
+        match remux(input, out) {
+            Ok(made) => return Ok(made),
+            Err(Ours::Failed(m)) => return Err(m),
+            // Nothing to carry: the decoder path below has its own answer.
+            Err(Ours::NotOurs(_) | Ours::NotWritable(_)) => {}
+        }
+    }
     let mut relay = |p: f32| {
         if let Some(r) = report.as_mut() {
             (*r)(p);

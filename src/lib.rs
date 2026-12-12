@@ -1260,10 +1260,21 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
             // what a person has to know to judge the result. The rate is worked
             // out, so the line says it was worked out rather than stating it as
             // if the source had said it.
-            let mut line = format!(
-                "{} -> {}  [{}x{}, {} fps",
-                a.input, out, made_info.width, made_info.height, made_info.fps
-            );
+            // A stream carried into another container as it stands is not a
+            // run of this build's encoder, and the report is the one place a
+            // person can see which of the two happened.
+            let mut line = if made_info.remuxed {
+                format!(
+                    "{} -> {}  [{}x{}, carried as it stands: the stream was copied, not re-encoded]",
+                    a.input, out, made_info.width, made_info.height
+                )
+            } else {
+                format!(
+                    "{} -> {}  [{}x{}, {} fps",
+                    a.input, out, made_info.width, made_info.height, made_info.fps
+                )
+            };
+            if !made_info.remuxed {
             line.push_str(match made_info.fps_basis {
                 video::FpsBasis::TwoFrames => {
                     ", taken from the gap between the first two frames of the source"
@@ -1280,6 +1291,7 @@ fn convert_once(a: &Args, allow_repair: bool) -> Result<Outcome, Refusal> {
                 ));
             }
             line.push(']');
+            }
             Ok(line)
         }
         

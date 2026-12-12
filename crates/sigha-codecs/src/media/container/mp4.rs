@@ -57,6 +57,11 @@ pub struct Track {
     pub channels: u16,
     pub bits: u16,
     pub sample_rate: u32,
+    /// The picture size the sample entry states, for a video track. Zero for
+    /// sound. A stream carried into another container without being decoded
+    /// still needs its size: the container states it, and the samples do not.
+    pub width: u16,
+    pub height: u16,
     
     pub object_type: u8,
     
@@ -159,9 +164,26 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
         bits = u16be(d, e + 26)?;
         sample_rate = u32be(d, e + 32)? >> 16; 
     }
+    // A VisualSampleEntry carries the picture size at the same offsets a
+    // SoundSampleEntry carries its channel count and rate: 24 and 26 bytes into
+    // the entry body.
+    let (mut width, mut height) = (0u16, 0u16);
+    if &handler == b"vide" && e + 36 <= d.len() {
+        width = u16be(d, e + 32)?;
+        height = u16be(d, e + 34)?;
+    }
     
     let entry_size = if e + 4 <= d.len() { u32be(d, e)? as usize } else { 0 };
-    let boxes = if entry_size >= 8 { entry_boxes(d, e + 16, e + entry_size) } else { Vec::new() };
+    // A VisualSampleEntry holds 78 bytes of its own before its children, a
+    // SoundSampleEntry 28. Starting both at the same offset was why an HEVC
+    // track's hvcC box could not be found: the scan began inside the picture
+    // size and the compressor name, and a run of those bytes reads as a box.
+    let child_start = if &handler == b"vide" { e + 8 + 78 } else { e + 16 };
+    let boxes = if entry_size >= 8 {
+        entry_boxes(d, child_start.min(e + entry_size), e + entry_size)
+    } else {
+        Vec::new()
+    };
     
     let stsz = need(d, &stbl, b"stsz")?;
     let fixed = u32be(d, stsz.body + 4)?;
@@ -282,7 +304,7 @@ fn parse_trak(d: &[u8], trak: &Bx, movie_timescale: u32) -> Result<Track> {
         if b.body + 8 + n * 4 > b.end { return err("mp4: stss shorter than its entry count"); }
         for i in 0..n { sync.push(u32be(d, b.body + 8 + i * 4)?); }
     }
-    Ok(Track { id, handler, timescale, duration, codec, channels, bits, sample_rate, object_type, asc, packets, edit_start, edit_duration, stts, ctts, sync, entry_boxes: boxes })
+    Ok(Track { id, handler, timescale, duration, codec, channels, bits, sample_rate, width, height, object_type, asc, packets, edit_start, edit_duration, stts, ctts, sync, entry_boxes: boxes })
 }
 
 pub fn tracks(d: &[u8]) -> Result<Vec<Track>> {
