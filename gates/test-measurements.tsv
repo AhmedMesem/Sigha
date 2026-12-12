@@ -8,6 +8,9 @@
 # that built it. Nothing here is computed by hand.
 crates/burhan/src::order::antisym_tests::two_numbers_each_at_most_the_other_are_the_same	assumptions=0 goal_size=13 kernel_steps=203
 crates/burhan/src::prove::tests::one_solved_goal_is_measured	assumptions=0 goal_size=14 kernel_steps=338
+crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64	assumptions=2 goal_size=5 kernel_steps=494
+crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take	assumptions=2 goal_size=5 kernel_steps=429
+crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write	assumptions=2 goal_size=10 kernel_steps=224
 crates/burhan/tests/implication.rs::cancellation_is_statable_and_proved	assumptions=0 goal_size=14 kernel_steps=72
 crates/burhan/tests/integers.rs::symmetry_is_reversible	assumptions=0 goal_size=9 kernel_steps=16
 crates/burhan/tests/integers.rs::two_integer_equalities_compose	assumptions=0 goal_size=5 kernel_steps=406
@@ -18,6 +21,7 @@ crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together	a
 crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation	assumptions=2 goal_size=4 kernel_steps=3
 crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation	assumptions=1 goal_size=4 kernel_steps=9
 crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten	assumptions=1 goal_size=4 kernel_steps=1
+crates/burhan/tests/proofs.rs::a_dividend_that_changed_by_an_equation_keeps_its_division	assumptions=0 goal_size=8 kernel_steps=41
 crates/burhan/tests/proofs.rs::a_nonzero_factor_cancels	assumptions=0 goal_size=16 kernel_steps=1814
 crates/burhan/tests/proofs.rs::a_nonzero_factor_tells_products_apart	assumptions=0 goal_size=17 kernel_steps=1829
 crates/burhan/tests/proofs.rs::a_nonzero_left_factor_cancels	assumptions=0 goal_size=13 kernel_steps=2125
