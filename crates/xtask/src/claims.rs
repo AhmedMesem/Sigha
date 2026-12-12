@@ -88,7 +88,7 @@ enum Surface {
 /// no longer has fails. That is what keeps a hand-kept list honest, and it is
 /// the difference between a decision and a list nobody maintains: a new crate
 /// with a reader in it cannot arrive without somebody saying which it is.
-const CRATES: [(&str, Surface, &str); 22] = [
+const CRATES: [(&str, Surface, &str); 23] = [
     (
         ".",
         Surface::ByName,
@@ -102,10 +102,11 @@ const CRATES: [(&str, Surface, &str); 22] = [
     ("crates/sigha-text", Surface::Whole, "the fonts a document names: CFF, charstring, the OpenType tables"),
     ("crates/sigha-scene", Surface::Whole, "the mesh formats: obj, stl, ply, gltf"),
     ("crates/sigha-base", Surface::Whole, "the byte-level base: base64, LZW, JSON, endian, the hashes"),
+    ("crates/sigha-hash", Surface::Whole, "the digests the base carried: sha256, md5 and the checksums a format states"),
+    ("crates/sigha-compress", Surface::Whole, "the compression the base carried: deflate, zlib, LZW and the inflate paths"),
     ("crates/sigha-draw", Surface::Whole, "DWG and DXF, the precision formats"),
     ("crates/sigha-ipc", Surface::None, "the framing between the application and an agent: a tool call, not a file"),
     ("crates/sigha-cli", Surface::None, "the command line: it chooses which reader runs and reads no byte itself"),
-    ("crates/sigha-limits", Surface::None, "the numbers a raster is allowed to cost, as constants"),
     ("crates/sigha-matrix-check", Surface::None, "the support matrix's own checker"),
     ("crates/sigha-raster", Surface::None, "the drawing vocabulary turned into pixels: it takes commands, not bytes"),
     ("crates/sigha-fuzz", Surface::None, "the fuzz driver: it feeds the readers, so the bytes it carries are the readers' input"),
