@@ -56,9 +56,16 @@ pub fn run(args: &[String]) -> i32 {
     // whose base has moved is refused here, and the run it would have spent is
     // the one the queue would have discovered it on. `--checks-only` is the same
     // refusal with nothing compiled behind it, which is how it is exercised.
-    let refused = crate::prepush::check(&root, &remote_of(&push_args), None);
-    if refused != 0 {
-        return refused;
+    // `--gates-only` is exempt from both refusals: its whole job is to print the
+    // `Gates:` line a commit without one is missing, and refusing it on that line
+    // makes the tool that exists to produce the line refuse to run until the line
+    // is there. The refusal it still owes is `--checks-only`'s, which is the same
+    // check with nothing compiled behind it.
+    if !gates_only {
+        let refused = crate::prepush::check(&root, &remote_of(&push_args), None);
+        if refused != 0 {
+            return refused;
+        }
     }
     if checks_only {
         println!("push: the two checks passed and nothing was compiled (--checks-only)");
@@ -121,7 +128,16 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     if gates_only {
-        println!("Gates: laws,matrix,fixtures,checks-wired,warnings,casts");
+        // The line is built from `GATES` rather than typed: a literal six of the
+        // seven gates was the line `git-identity` refused, because a trailer that
+        // names six of seven says one gate was optional.
+        let named: Vec<&str> = GATES.iter().map(|g| g.split(' ').next().unwrap_or(g)).collect();
+        println!("Gates: {}", named.join(","));
+        // `--gates-only` ran the gates and stopped, and exit 0 on its own reads as
+        // "the push happened": a run that printed `PUSH rc=0` was taken for a
+        // branch that reached origin, and the branch was not there. Say the one
+        // thing the exit code cannot.
+        eprintln!("push: gates only - nothing was pushed, and no branch was written on origin");
         return 0;
     }
 
