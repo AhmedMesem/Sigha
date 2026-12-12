@@ -52,6 +52,7 @@ le_of_eq	applied	order.rs
 lit_le	applied	order.rs
 lit_ne	rule	kernel.rs
 luma_fits_budget	applied	divmod.rs
+mask_is_the_fields_top	applied	bits.rs
 mul_assoc_at	instance	peano.rs
 mul_comm_at	instance	peano.rs
 mul_succ	applied	peano.rs
