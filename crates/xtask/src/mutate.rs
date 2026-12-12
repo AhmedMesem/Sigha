@@ -75,12 +75,13 @@ const TARGETS: &[Target] = &[
 
 /// The lists the fourth mutator deletes a line from. One line out of a list is
 /// a site the law no longer has, which is exactly what `cargo xtask laws
-/// --check` exists to refuse.
-const LAW_LISTS: [&str; 6] = [
-    "gates/laws/castwrite.txt",
-    "gates/laws/catchall.txt",
-    "gates/laws/halfmb.txt",
-    "gates/laws/lzw.txt",
+/// --check` exists to refuse. `catchall`, `lzw`, `halfmb` and `kinds` are not
+/// here: they are declared at the site and have no list, so the mutant that
+/// tests them deletes a declaration rather than a row (`declaration_sites`).
+/// `castwrite.txt` is not here either: the law is retired, the file is gone, and
+/// an entry naming a file that does not exist produced no mutant at all while
+/// still reading as one of the six.
+const LAW_LISTS: [&str; 2] = [
     "gates/laws/limits.txt",
     "gates/laws/readers.txt",
 ];
@@ -434,6 +435,102 @@ fn list_sites(root: &Path) -> Vec<Site> {
     out
 }
 
+/// The line with one `law!(...)` declaration taken out of it, trimmed: `None`
+/// when the declaration is the whole statement, `Some("")` is impossible, and
+/// `Some(rest)` when the line carries code the mutant has to leave alone.
+fn cut_declaration(line: &str, law: &str) -> Option<String> {
+    let needle = format!("law!({law}");
+    let at = line.find(&needle)?;
+    // The path in front of the macro is part of the declaration:
+    // `sigha_base::law!(lzw);` is one statement, not a call on `law!`.
+    let start = line[..at]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+        .map_or(0, |i| i + 1);
+    let open = at + "law!".len();
+    let mut depth = 0i32;
+    let mut end = None;
+    for (i, c) in line[open..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(open + i + 1);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = end?;
+    let mut stop = end;
+    if line[end..].starts_with(';') {
+        stop += 1;
+    }
+    let mut out = String::new();
+    out.push_str(&line[..start]);
+    out.push_str(line[stop..].trim_start());
+    Some(out.trim().to_string())
+}
+
+/// One declaration per law, deleted, to prove the gate refuses it.
+///
+/// A law declared at the site has no row to delete, so the list mutator above
+/// says nothing about it: the control that would have shown the gate can fail is
+/// gone with the file. This is the replacement - it deletes the `law!(...)`
+/// statement itself, and the gate has to notice that the site it sits on no
+/// longer carries a declaration.
+///
+/// One per law and not one per site: this is a control on the gate, not a sweep
+/// of every place a law is written. There are 134 declarations in the tree, and
+/// a mutant each would take this run from three minutes to half an hour without
+/// answering a question the four do not - a law's grammar is what can go blind,
+/// and there are four grammars.
+fn declaration_sites(root: &Path) -> Vec<Site> {
+    const LAWS: [&str; 4] = ["catchall", "lzw", "halfmb", "kinds"];
+    let mut files = crate::laws::tree_files(root);
+    files.sort();
+    let mut out = Vec::new();
+    for law in LAWS {
+        let needle = format!("law!({law}");
+        let found = files.iter().find_map(|(rel, src)| {
+            src.lines().enumerate().find_map(|(i, line)| {
+                let code = line.trim_start();
+                // A line inside a comment is an example, not a declaration, and
+                // the macro's own doc has one for every arm.
+                if !code.starts_with("//") && line.contains(&needle) {
+                    Some((rel.clone(), i + 1, line.trim().to_string()))
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some((file, line, before)) = found {
+            // A declaration is its own statement in some laws and the first
+            // statement of a block in others - `_ => { law!(catchall); Ok(x) }`
+            // is one line, and deleting the line would delete the arm with it,
+            // which is a different change and a worse mutant: the site would
+            // stop existing instead of stopping being declared. So an inline
+            // declaration is cut out of the line and the rest of the line stays.
+            let cut = cut_declaration(&before, law);
+            let (kind, after) = match cut {
+                Some(rest) if !rest.is_empty() => ("declaration-inline", rest),
+                _ => ("declaration", String::new()),
+            };
+            out.push(Site {
+                file,
+                line,
+                function: String::new(),
+                ordinal: None,
+                kind,
+                before,
+                after,
+            });
+        }
+    }
+    out
+}
+
 fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     std::fs::write(path, lines.join("\n"))
 }
@@ -448,7 +545,7 @@ fn apply(root: &Path, site: &Site) -> Result<String, String> {
     if site.line == 0 || site.line > lines.len() {
         return Err(format!("{}: no line {}", site.file, site.line));
     }
-    if site.kind == "list" {
+    if site.kind == "list" || site.kind == "declaration" {
         lines.remove(site.line - 1);
     } else {
         let line = &lines[site.line - 1];
@@ -642,6 +739,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     if only.is_none() {
         sites.extend(list_sites(&root));
+        sites.extend(declaration_sites(&root));
     }
     if sites.is_empty() {
         eprintln!("xtask mutate: no mutation sites in the files it was given, so it would report a clean run over nothing");
@@ -751,7 +849,7 @@ pub fn run(args: &[String]) -> i32 {
         };
         let mut guard = crate::guard::Restore::arm(&root, &site.file, original);
         let t0 = Instant::now();
-        let verdict = if site.kind == "list" {
+        let verdict = if site.kind == "list" || site.kind.starts_with("declaration") {
             law_verdict(&root)
         } else {
             verdict(target_args, &root, &out_dir.join("last.log"))
@@ -766,7 +864,7 @@ pub fn run(args: &[String]) -> i32 {
             Verdict::Unviable => unviable += 1,
             Verdict::TimedOut => timed_out += 1,
             Verdict::Survived => {
-                let command = if site.kind == "list" {
+                let command = if site.kind == "list" || site.kind.starts_with("declaration") {
                     "cargo xtask laws --check".to_string()
                 } else {
                     format!("cargo test --offline {}", target_args.join(" "))
@@ -783,7 +881,11 @@ pub fn run(args: &[String]) -> i32 {
             site.kind,
             site.before.trim(),
             verdict.name(),
-            if site.kind == "list" { " (law list)".to_string() } else { format!(" in {secs}ms") }
+            match site.kind {
+                "list" => " (law list)".to_string(),
+                k if k.starts_with("declaration") => " (law declaration)".to_string(),
+                _ => format!(" in {secs}ms"),
+            }
         );
     }
     let elapsed = started.elapsed().as_secs();
@@ -953,7 +1055,7 @@ mod files_tests {
         let root = std::env::temp_dir().join(format!("xtask-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("gates/laws")).expect("laws dir");
-        std::fs::write(root.join("gates/laws/lzw.txt"), "crates/a.rs:1\n").expect("write");
+        std::fs::write(root.join("gates/laws/readers.txt"), "crates/a.rs:1\n").expect("write");
         let mut sites = list_sites(&root);
         sites.push(Site {
             file: "crates/a.rs".to_string(),
@@ -966,7 +1068,7 @@ mod files_tests {
         });
         let files = files_a_run_rewrites(&sites);
         assert!(files.contains(&"crates/a.rs".to_string()), "{files:?}");
-        assert!(files.contains(&"gates/laws/lzw.txt".to_string()), "{files:?}");
+        assert!(files.contains(&"gates/laws/readers.txt".to_string()), "{files:?}");
         assert_eq!(files.len(), 2, "each file once: {files:?}");
     }
 }

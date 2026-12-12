@@ -75,9 +75,9 @@ The cells these claims actually lean on, and what each one carried:
 | `le/transport` | `le_congr_left`, `le_congr_right` | every numeral written onto a bound |
 | `divmod/transport` (unwritten) | - | **not needed here, and would be next**: a claim that has to move a division across an equation has no rule |
 
-These eleven claims are not cells of `gates/matrix/burhan.tsv`: that matrix is
-one operation against one property, and a claim about a number a program uses is
-not a property of `+` or of `pow`. They are rows in
+These eleven claims are not cells of the matrix: that matrix is one operation
+against one property, and a claim about a number a program uses is not a property
+of `+` or of `pow`. They are rows in
 `gates/matrix/unclaimed.tsv` with the reason `applied`, which is the bucket the
 matrix page names as work that has no home yet. This page is that home's first
 entry, not the matrix.

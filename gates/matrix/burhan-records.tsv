@@ -1,0 +1,23 @@
+# The records a proof left about a cell, in the order the page prints them.
+#
+# A record is not a cell. It says what an estimate or a statement said before a
+# proof read it, or that a cell's wording is not yet a proposition, and it belongs
+# to a cell rather than describing one. The cells are `cell!` declarations in
+# `crates/burhan/src`; these stay in git because a person writes them.
+#
+# kind<TAB>cell<TAB>text
+#
+# kind:
+#   wrong-estimate   a note that guessed the work and was wrong about it
+#   wrong-statement  a statement that was not a proposition, or was false
+#   wording-review   a statement no proof has had to read yet
+#
+# A record naming a cell that is not declared is refused, and a wording-review on a
+# cell that has since been proved is refused: the statement is the theorem's now,
+# and a record that still calls it unwritten hides the cells that still need one.
+wrong-estimate	le/cancellation	said it needed a lemma; the proof needs five rewrites with `add_assoc_at`, `add_comm_at` and `add_cancel_at`
+wrong-estimate	le/distinct	said it needed `zero_sum_at`; `add_cancel_at` on the two witness equations is enough
+wrong-estimate	z/total	said a proof was missing; `z.rs` has no order and no proof can exist
+wrong-statement	pow/associative	said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
+wrong-statement	pow/monotone	said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
+wording-review	pow/commutative	`a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused

@@ -262,6 +262,7 @@ impl MacWin {
                             for c in text.chars() {
                                 let u = c as u32;
                                 if u >= 0x20 && u != 0x7f && !(0xF700..=0xF8FF).contains(&u) {
+                                    sigha_base::law!(limits, unclassified);
                                     out.push(InputEvent::Text(c));
                                 }
                             }

@@ -205,6 +205,7 @@ impl Wl {
         let size = (word >> 16) as usize;
         let op = (word & 0xffff) as u16;
         if size < 8 || !size.is_multiple_of(4) || size > 4096 {
+            sigha_base::law!(limits, unclassified);
             return None;
         }
         let mut body = vec![0u8; size - 8];

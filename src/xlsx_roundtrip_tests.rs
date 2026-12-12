@@ -34,7 +34,7 @@ fn names(doc: &Doc) -> Vec<String> {
         .iter()
         .filter_map(|b| match b {
             Block::Table { name, .. } => name.clone(),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .collect()
 }

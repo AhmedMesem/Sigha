@@ -158,7 +158,7 @@ impl Defs {
     /// something else.
     pub fn expand(&self, e: &Expr) -> Result<Expr, String> {
         match e {
-            Expr::Var(_) | Expr::Lit(_) => Ok(e.clone()),
+            Expr::Var(_) | Expr::Lit(_) => { sigha_base::law!(catchall); Ok(e.clone()) },
             Expr::Succ(a) => Ok(Expr::Succ(Box::new(self.expand(a)?))),
             Expr::Add(a, c) => Ok(Expr::Add(Box::new(self.expand(a)?), Box::new(self.expand(c)?))),
             Expr::Mul(a, c) => Ok(Expr::Mul(Box::new(self.expand(a)?), Box::new(self.expand(c)?))),
@@ -272,7 +272,7 @@ fn free_outside(e: &Expr, params: &[String]) -> Option<String> {
                 Some(v.clone())
             }
         }
-        Expr::Lit(_) => None,
+        Expr::Lit(_) => { sigha_base::law!(catchall); None },
         Expr::Succ(a) => free_outside(a, params),
         Expr::Add(a, c) | Expr::Mul(a, c) => free_outside(a, params).or_else(|| free_outside(c, params)),
         Expr::App(_, args) => args.iter().find_map(|a| free_outside(a, params)),

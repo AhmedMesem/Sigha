@@ -277,7 +277,7 @@ fn probe_mp4(d: &[u8]) -> Result<AudioInfo> {
             let total: u64 = t.packets.iter().map(|&(_, l)| l as u64).sum();
             Some(total / (bytes as u64 * nch))
         }
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     Ok(AudioInfo { format: Format::M4a, sample_rate: t.sample_rate, channels: t.channels, bits, frames })
 }

@@ -56,6 +56,11 @@ pub const SINKS: &[(&str, &str)] = &[
 /// general, and a claim about one call site cannot be spent on the next.
 pub const NO_TEXT: &[(&str, &str, &str)] = &[
     ("vec!", "*", "builds a list: its arguments are values, not text"),
+    (
+        "law!",
+        "*",
+        "a declaration of a decision about the code: it sits where the code is and carries no text the window can show",
+    ),
     ("msg!", "*", "an objective c message send: a selector and its parameters"),
     ("matches!", "*", "a test on a pattern: a value and a pattern"),
     ("cfg!", "*", "a compile time switch, read by the compiler and not by a reader"),
@@ -125,8 +130,27 @@ pub const BACKEND_DETAIL: &str = "the detail of a backend that did not start, pr
 /// sentences are the loss table a person opens next to their exported page.
 pub const EXPORT_NOTE: &str = "a note written into the exported file, read beside the drawing and not in the window";
 
+/// A limit site's declaration carries the reason the site's class is what it is.
+/// The reason is read in the source by whoever asks why the code may do this, and
+/// no path in the window or the command line ever shows it to a person.
+pub const LAW_NOTE: &str = "the reason written beside a limit site's declaration: read in the source, never shown in the window";
+
 /// Sentences that are not interface text, each with the reason it is not.
 pub const NOT_TEXT: &[(&str, &str)] = &[
+    // A limit declaration's reason, moved here from `gates/laws/limits-classes.txt`
+    // when the class went to the site. It is a note to a reader of the code.
+    (
+        "a layout threshold in the window, not a limit on what the tool accepts",
+        LAW_NOTE,
+    ),
+    (
+        "no test of `lawha` reaches rebuild (proved by moving the limit)",
+        LAW_NOTE,
+    ),
+    (
+        "no test of `lawha` reaches hit_cap (proved by moving the limit)",
+        LAW_NOTE,
+    ),
     ("no raw display/window handle", BACKEND_DETAIL),
     ("no SIGHA_BACKEND set and no display, so the CPU raster path draws", BACKEND_DETAIL),
     // A test's ignore reason: a developer reads it in `cargo test -- --ignored`

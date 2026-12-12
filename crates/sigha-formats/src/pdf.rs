@@ -77,7 +77,7 @@ impl Dict {
     pub fn name(&self, key: &str) -> Option<&str> {
         match self.get(key)? {
             Obj::Name(n) => Some(n.as_str()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 
@@ -85,21 +85,21 @@ impl Dict {
         match self.get(key)? {
             Obj::Int(i) => Some(*i),
             Obj::Real(r) => Some(*r as i64),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 
     pub fn dict(&self, key: &str) -> Option<&Dict> {
         match self.get(key)? {
             Obj::Dict(d) => Some(d),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 
     pub fn array(&self, key: &str) -> Option<&[Obj]> {
         match self.get(key)? {
             Obj::Array(a) => Some(a.as_slice()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 }
@@ -109,7 +109,7 @@ impl Obj {
         match self {
             Obj::Dict(d) => Some(d),
             Obj::Stream(s) => Some(&s.dict),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 }
@@ -180,7 +180,7 @@ impl<'a> Lexer<'a> {
                 b"startxref" => Some("startxref"),
                 _ => None,
             },
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         self.i = save;
         found
@@ -784,7 +784,7 @@ impl<'a> Pdf<'a> {
             for k in 0..count {
                 let offset = match lx.next()? {
                     Tok::Num(n) => std::str::from_utf8(n).ok().and_then(|s| s.parse::<usize>().ok()),
-                    _ => None,
+                    _ => { sigha_base::law!(catchall); None },
                 };
                 let _gen = lx.next()?;
                 let kind = lx.next()?;
@@ -813,7 +813,7 @@ impl<'a> Pdf<'a> {
         }
         let prev = match trailer.get("Prev") {
             Some(Obj::Int(p)) if *p > 0 => Some(*p as usize),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         Ok(Some(Section { prev }))
     }
@@ -873,7 +873,7 @@ impl<'a> Pdf<'a> {
         }
         let prev = match s.dict.get("Prev") {
             Some(Obj::Int(p)) if *p > 0 => Some(*p as usize),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         Ok(Some(Section { prev }))
     }
@@ -902,7 +902,7 @@ impl<'a> Pdf<'a> {
         let resolve = |obj: Option<&Obj>| -> Option<Obj> {
             match obj? {
                 Obj::Ref(n, g) => self.object(*n, *g).ok().flatten(),
-                other => Some(other.clone()),
+                other => { sigha_base::law!(catchall); Some(other.clone()) },
             }
         };
         if let Some(Obj::Name(filter)) = resolve(dict.get("Filter"))
@@ -914,7 +914,7 @@ impl<'a> Pdf<'a> {
             match resolve(dict.get(key)) {
                 Some(Obj::Int(i)) => Some(i),
                 Some(Obj::Real(r)) => Some(r as i64),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             }
         };
         let revision = int_field("R").unwrap_or(0);
@@ -931,7 +931,7 @@ impl<'a> Pdf<'a> {
         let name_field = |key: &str| -> Option<String> {
             match resolve(dict.get(key)) {
                 Some(Obj::Name(n)) => Some(n),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             }
         };
         let id0 = match self.trailer.get("ID") {
@@ -949,7 +949,7 @@ impl<'a> Pdf<'a> {
         if version >= 4 {
             let filters: Option<Dict> = match resolve(dict.get("CF")) {
                 Some(Obj::Dict(d)) => Some(d),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             };
             let method_in = |entry: &Dict| -> Method {
                 match entry.name("CFM") {
@@ -1021,7 +1021,7 @@ impl<'a> Pdf<'a> {
         let parms = match dict.get("DecodeParms").or_else(|| dict.get("DP")) {
             Some(Obj::Dict(d)) => Some(d.clone()),
             Some(Obj::Array(a)) => a.get(at).and_then(|o| o.as_dict().cloned()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         let name = parms.as_ref().and_then(|p| p.name("Name")).unwrap_or("Identity");
         if name == "Identity" {
@@ -1158,7 +1158,7 @@ impl<'a> Pdf<'a> {
         let mut lx = Lexer::at(self.bytes, at?);
         match self.parse_dict(&mut lx, 0).ok()? {
             Obj::Dict(d) => Some(d),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 
@@ -1207,7 +1207,7 @@ impl<'a> Pdf<'a> {
     pub fn resolve(&self, o: &Obj) -> Result<Obj, Error> {
         match o {
             Obj::Ref(n, g) => Ok(self.object(*n, *g)?.unwrap_or(Obj::Null)),
-            other => Ok(other.clone()),
+            other => { sigha_base::law!(catchall); Ok(other.clone()) },
         }
     }
 
@@ -1216,7 +1216,7 @@ impl<'a> Pdf<'a> {
         let Some(Obj::Ref(n, g)) = s.dict.get("Length").cloned() else { return Ok(Obj::Stream(s)) };
         let len = match self.object_depth(n, g, depth + 1) {
             Ok(Some(Obj::Int(i))) if i >= 0 => Some(i),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         match len {
             Some(len) => s.dict.set("Length", Obj::Int(len)),
@@ -1235,7 +1235,7 @@ impl<'a> Pdf<'a> {
         match lx.next() { Ok(Tok::Num(_)) => {}, _ => return None }
         match lx.next() { Ok(Tok::Num(_)) => {}, _ => return None }
         match lx.next() { Ok(Tok::Word(b"obj")) => {}, _ => return None }
-        match lx.next() { Ok(Tok::Num(n)) => std::str::from_utf8(n).ok()?.parse::<usize>().ok(), _ => None }
+        match lx.next() { Ok(Tok::Num(n)) => std::str::from_utf8(n).ok()?.parse::<usize>().ok(), _ => { sigha_base::law!(catchall); None }}
     }
 
     fn parse_indirect_at(&self, off: usize) -> Result<(u32, Obj), Error> {
@@ -1279,7 +1279,7 @@ impl<'a> Pdf<'a> {
         let declared = match dict.get("Length") {
             Some(Obj::Int(n)) if *n >= 0 => Some(*n as usize),
             Some(Obj::Ref(n, g)) => self.length_at(*n, *g),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         
         let declared_end_fits = match declared {
@@ -1395,7 +1395,7 @@ impl<'a> Pdf<'a> {
                 b"null" => Obj::Null,
                 _ => Obj::Null,
             }),
-            Tok::Delim(_) => Ok(Obj::Null),
+            Tok::Delim(_) => { sigha_base::law!(catchall); Ok(Obj::Null) },
         }
     }
 
@@ -1487,6 +1487,7 @@ impl<'a> Pdf<'a> {
                 "RunLengthDecode" | "RL" => run_length(&data, MAX_STREAM)?,
                 
                 "LZWDecode" | "LZW" => {
+                    sigha_base::law!(lzw);
                     let early_change =
                         parm_int(s.dict.get("DecodeParms").or_else(|| s.dict.get("DP")), "EarlyChange", 1) != 0;
                     sigha_base::lzw::lzw_decode(&data, early_change, Some(MAX_STREAM))
@@ -1502,7 +1503,7 @@ impl<'a> Pdf<'a> {
             let p = match params {
                 Obj::Dict(d) => Some(d.clone()),
                 Obj::Array(a) => a.first().and_then(|o| o.as_dict().cloned()),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             };
             if let Some(p) = p {
                 data = unpredict(&data, &p)?;
@@ -1725,7 +1726,7 @@ fn parm_int(params: Option<&Obj>, key: &str, default: i64) -> i64 {
     let dict = match params {
         Some(Obj::Dict(d)) => Some(d),
         Some(Obj::Array(a)) => a.first().and_then(|o| o.as_dict()),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     match dict.and_then(|d| d.get(key)) {
         Some(Obj::Int(i)) => *i,

@@ -15,6 +15,7 @@
 pub mod bounds;
 pub mod bits;
 pub mod bridge;
+pub mod cells;
 pub mod chain;
 pub mod defs;
 pub mod divmod;

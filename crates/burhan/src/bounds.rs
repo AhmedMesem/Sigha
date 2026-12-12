@@ -30,6 +30,7 @@ use crate::pow;
 /// The largest value a field of `bits` bits carries.
 pub fn top(bits: u32) -> Result<u128, Error> {
     if bits == 0 || bits >= 127 {
+        sigha_base::law!(limits, format, "a field wider than 126 bits has no top in u128, and bounds::top refuses the width instead of proving a claim about a number the checker cannot hold");
         return Err(Error::Numeral("bounds: a field of 0 bits or of 127 has no top"));
     }
     Ok((1u128 << bits) - 1)

@@ -156,3 +156,127 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("le_cancel_right", le_cancel_right(&x, &y, &z, &Expr::var("k1"))?),
     ])
 }
+
+// The declarations below use this: the import sits with them so that adding
+// a cell moves no theorem down a line.
+use crate::cells::{cell, test, theorem};
+
+// ---------------------------------------------------------------------------
+// The cells of the `le` row: this is the module that defines `<=`.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `le` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "le",
+    column: "commutative",
+    state: "unwritten",
+    evidence: [],
+    risk: "2",
+    shape: "-",
+    note: "false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal",
+}
+
+cell! {
+    row: "le",
+    column: "associative",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "`<=` is a relation, not an operation: there is nothing to associate",
+}
+
+cell! {
+    row: "le",
+    column: "distributive-left",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "le",
+    column: "distributive-right",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "le",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("le_refl", "order.rs", 19), theorem("zero_le", "order.rs", 25)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "le",
+    column: "cancellation",
+    state: "proved",
+    evidence: [theorem("le_cancel_right", "order.rs", 123), test("crates/burhan/tests/proofs.rs::a_term_cancels_on_the_right_of_an_inequality")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "le",
+    column: "monotone",
+    state: "proved",
+    evidence: [theorem("le_trans", "order.rs", 104)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "le",
+    column: "total",
+    state: "proved",
+    evidence: [theorem("le_total", "total.rs", 119), test("crates/burhan/tests/total.rs::every_two_naturals_are_comparable")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "le",
+    column: "distinct",
+    state: "unwritten",
+    evidence: [],
+    risk: "1",
+    shape: "-",
+    note: "le_antisym: `add_cancel_at` on the two witness equations gives `k + j = 0`, and the step from there needs no new lemma - this line said `zero_sum_at` and the proof found otherwise",
+}
+
+cell! {
+    row: "le",
+    column: "injective",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "injectivity is a property of a function; `Le(a, b, k)` is a relation with a witness",
+}
+
+cell! {
+    row: "le",
+    column: "transport",
+    state: "proved",
+    evidence: [theorem("le_congr_left", "order.rs", 89), theorem("le_congr_right", "order.rs", 78)],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}

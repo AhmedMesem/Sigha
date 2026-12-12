@@ -11,3 +11,6 @@ license = "MIT"
 publish = false
 
 [dependencies]
+# The limit declarations beside the code need the crate that owns the macro.
+# This is the only dependency this crate has, and none of its numbers come from it.
+sigha-base = { path = "../sigha-base" }

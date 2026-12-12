@@ -1,7 +1,0 @@
-# The kind registry's own defects, one per row and reason. A row is here only
-# when the bytes cannot do better, never because fixing it was not worth it.
-#
-# Matroska audio and Matroska video are the same EBML document with the same
-# document type. A .mka and a .mkv differ in what the tracks are, not in the
-# bytes this table reads, so the first row wins and the extension decides.
-kinds: Matroska is named as Matroska audio by its own probe

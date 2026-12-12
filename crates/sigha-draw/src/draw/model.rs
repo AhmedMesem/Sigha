@@ -126,7 +126,7 @@ impl Color {
     pub fn own_rgb(self) -> Option<[u8; 3]> {
         match self {
             Color::True(v) => Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }
     }
 }
@@ -632,6 +632,7 @@ impl Drawing {
         out: &mut Vec<(u16, Color, Geometry, Option<f32>, Option<Vec<f64>>)>,
     ) {
         const MAX_DEPTH: u16 = 32;
+        sigha_base::law!(limits, unclassified);
         if depth > MAX_DEPTH {
             return;
         }

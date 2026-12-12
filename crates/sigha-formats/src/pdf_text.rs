@@ -318,7 +318,7 @@ fn page_box(dict: &Dict) -> (f32, f32) {
         .filter_map(|o| match o {
             Obj::Int(i) => Some(*i as f32),
             Obj::Real(r) => Some(*r as f32),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .collect();
     if n.len() < 4 {
@@ -435,7 +435,7 @@ fn decoded(pdf: &Pdf<'_>, s: &crate::pdf::Stream, limit: &mut Option<Error>) -> 
             *limit = Some(e);
             None
         }
-        Err(_) => None,
+        Err(_) => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -445,7 +445,7 @@ fn font_from_dict(pdf: &Pdf<'_>, dict: &Dict, stats: &mut Stats, limit: &mut Opt
             .and_then(|o| pdf.resolve(o).ok())
             .and_then(|o| match o {
                 Obj::Stream(s) => decoded(pdf, &s, limit),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             })
             .map(|bytes| parse_cmap(&bytes));
         if to_unicode.is_some() {
@@ -882,14 +882,14 @@ fn descendant_font(pdf: &Pdf<'_>, dict: &Dict) -> Option<Dict> {
     };
     match array.first().map(|o| pdf.resolve(o)) {
         Some(Ok(Obj::Dict(d))) => Some(d),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
 fn font_descriptor(pdf: &Pdf<'_>, descendant: &Dict) -> Option<Dict> {
     match descendant.get("FontDescriptor").map(|o| pdf.resolve(o)) {
         Some(Ok(Obj::Dict(d))) => Some(d),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -1564,7 +1564,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                 "cm" => {
                     let n: Vec<f64> = operands.iter().rev().take(6).filter_map(|t| match t {
                         Tok::Num(v) => Some(*v),
-                        _ => None,
+                        _ => { sigha_base::law!(catchall); None },
                     }).collect();
                     if let Ok(a) = <[f64; 6]>::try_from(n.as_slice()) {
                         let m = [a[5], a[4], a[3], a[2], a[1], a[0]];
@@ -1586,11 +1586,11 @@ impl<'a, 'b> Extractor<'a, 'b> {
                     self.gs.fill_white = operands.iter().take(3).all(|t| matches!(t, Tok::Num(v) if (*v - 1.0).abs() < 1e-6)) && operands.len() >= 3;
                 }
                 "K" => {
-                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
+                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => { sigha_base::law!(catchall); None }}).collect();
                     self.gs.stroke_white = matches!(v.as_slice(), [a, b, c, d, ..] if a.abs() < 1e-6 && b.abs() < 1e-6 && c.abs() < 1e-6 && (d - 1.0).abs() < 1e-6);
                 }
                 "k" => {
-                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
+                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => { sigha_base::law!(catchall); None }}).collect();
                     self.gs.fill_white = matches!(v.as_slice(), [a, b, c, d, ..] if a.abs() < 1e-6 && b.abs() < 1e-6 && c.abs() < 1e-6 && (d - 1.0).abs() < 1e-6);
                 }
                 "m" => {
@@ -1630,7 +1630,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
                     }
                 }
                 "re" => {
-                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => None }).collect();
+                    let v: Vec<f64> = operands.iter().filter_map(|t| match t { Tok::Num(n) => Some(*n), _ => { sigha_base::law!(catchall); None }}).collect();
                     if let [x, y, w, h, ..] = v.as_slice() {
                         let (x, y, w, h) = (*x, *y, *w, *h);
                         let corners = [self.point(x, y), self.point(x + w, y), self.point(x + w, y + h), self.point(x, y + h)];
@@ -1798,7 +1798,7 @@ impl<'a, 'b> Extractor<'a, 'b> {
             let nums: Vec<f64> = arr.iter().filter_map(|o| match self.pdf.resolve(o).unwrap_or(Obj::Null) {
                 Obj::Real(v) => Some(v),
                 Obj::Int(i) => Some(i as f64),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             }).collect();
             if let Ok(a) = <[f64; 6]>::try_from(nums.as_slice()) {
                 m = a;
@@ -2383,7 +2383,7 @@ fn visual_to_logical_rtl(line: &str) -> String {
 fn last_string(operands: &[Tok]) -> Option<&[u8]> {
     match operands.last()? {
         Tok::Str(s) | Tok::Hex(s) => Some(s),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 

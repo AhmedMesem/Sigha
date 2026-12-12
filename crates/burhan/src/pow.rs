@@ -501,3 +501,127 @@ pub fn pow_total() -> Result<Thm, Error> {
     let t = induction("b", &p, &base, &step)?;
     all_intro("a", &t)
 }
+
+// The declarations below use this: the import sits with them so that adding
+// a cell moves no theorem down a line.
+use crate::cells::{cell, test, theorem};
+
+// ---------------------------------------------------------------------------
+// The cells of the `pow` row: this is the module that defines the power relation.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `pow` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "pow",
+    column: "commutative",
+    state: "unwritten",
+    evidence: [],
+    risk: "3",
+    shape: "-",
+    note: "false: 2^3 = 8 and 3^2 = 9; no test asserts it",
+}
+
+cell! {
+    row: "pow",
+    column: "associative",
+    state: "proved",
+    evidence: [theorem("pow_associative", "pow.rs", 253), test("crates/burhan/tests/proofs.rs::a_power_of_a_power_multiplies_the_exponents")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "pow",
+    column: "distributive-left",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "pow",
+    column: "distributive-right",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "pow",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("pow_identity", "pow.rs", 21), test("crates/burhan/tests/proofs.rs::the_first_power_of_a_base_is_the_base")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "pow",
+    column: "cancellation",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "cancellation presupposes a function; `Pow(a, b, c)` is a relation, so there is no `a^b` to cancel",
+}
+
+cell! {
+    row: "pow",
+    column: "monotone",
+    state: "proved",
+    evidence: [theorem("pow_monotone", "pow.rs", 369), test("crates/burhan/tests/proofs.rs::a_power_grows_with_its_exponent")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "pow",
+    column: "total",
+    state: "proved",
+    evidence: [theorem("pow_total", "pow.rs", 471), test("crates/burhan/tests/proofs.rs::every_power_has_a_value")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "pow",
+    column: "distinct",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "distinctness of exponents presupposes the function `a^b`; the relation gives a value, not a function",
+}
+
+cell! {
+    row: "pow",
+    column: "injective",
+    state: "proved",
+    evidence: [theorem("pow_unique", "pow.rs", 32), test("crates/burhan/tests/pow.rs::a_power_is_a_function_of_its_base_and_exponent"), test("crates/burhan/tests/pow.rs::uniqueness_at_an_exponent_ties_two_values_together"), test("crates/burhan/tests/pow.rs::a_wrong_value_for_a_power_collapses_to_a_false_equation")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "pow",
+    column: "transport",
+    state: "proved",
+    evidence: [theorem("pow_congr", "kernel.rs", 661), test("crates/burhan/tests/pow_congr.rs::an_exponent_is_rewritten_across_an_equation"), test("crates/burhan/tests/pow_congr.rs::a_base_is_rewritten_across_an_equation"), test("crates/burhan/tests/pow_congr.rs::every_occurrence_is_rewritten")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}

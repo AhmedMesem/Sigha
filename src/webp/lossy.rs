@@ -1464,13 +1464,13 @@ pub fn decode_file(data: &[u8]) -> Result<super::Picture, String> {
         .iter()
         .find_map(|(chunk, body)| match chunk {
             super::Chunk::Vp8 => Some(*body),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .ok_or_else(|| "webp: the file carries no lossy bitstream".to_string())?;
     let planes = decode_planes(body)?;
     let alpha = match chunks.iter().find_map(|(chunk, body)| match chunk {
         super::Chunk::Alpha => Some(*body),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }) {
         Some(chunk) => Some(alpha_plane(chunk, planes.width, planes.height)?),
         None => None,

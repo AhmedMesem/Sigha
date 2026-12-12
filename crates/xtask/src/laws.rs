@@ -25,7 +25,7 @@
 //! port and the Python agree site for site on the tree the lists were cut on;
 //! that agreement is the only reason either can be trusted as a spec.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The widths the cast rule needs. usize and isize are 64 here, and the counts
@@ -79,6 +79,15 @@ pub struct Site {
     /// about a shape rather than a place. Empty means the line number is the
     /// site, which is what the two line-list laws want.
     pub label: String,
+    /// Whether the site carries the declaration its law asks for at the site.
+    /// Only `catchall` is declared in the code today; a list in a file is its
+    /// own record and leaves this false.
+    pub declared: bool,
+    /// How many arms at this site the declaration has to cover. A `match` can
+    /// carry more than one `_` arm, and the list held that match as one row;
+    /// the declarations are one per arm, so this is the number they are counted
+    /// against.
+    pub arms: usize,
 }
 
 impl Site {
@@ -107,7 +116,6 @@ pub struct LawResult {
     /// Entries that say no test can drive them.
     pub untestable: usize,
     /// Entries that say the number is not a limit on input at all.
-    pub not_a_limit: usize,
     /// Keys that appear more than once: in the tree, or in the list. A set
     /// comparison cannot see a duplicate, so a row written twice - or two sites
     /// the list folds into one - was invisible and the gate stayed green.
@@ -168,16 +176,26 @@ fn floor_of(name: &str) -> usize {
 /// written next to it. Moving a number down is a repair; moving one up is a
 /// decision that has to be written here.
 const LAW_RATCHET: &[(&str, usize)] = &[
-    ("limits:without a witness", 549),
-    ("limits:untestable", 23),
-    ("limits:not a limit on input", 9),
+    // The limits list's status column moved to `limits-classes.txt` on 12
+    // December, and its three pins came with it. 494 is the tree today: 606
+    // sites, 112 of them classified. It replaces the 549 that counted the same
+    // thing from inside `limits.txt`.
+    // 495 and not 494: main added one limit site in the TIFF pin (606 -> 607),
+    // and a site nobody has classified is what this counts. The pin follows the
+    // site count, and nothing else moves it up.
+    ("limits-classes:sites with no class", 495),
     ("readers:with no recorded foreign fixture", 50),
     ("limits-shared:consts written twice", 1),
+    // Two rows name a guard the walk cannot see: the `pdf.rs` object map's
+    // limit, which is compared inside `ObjectMap::write`, and the `webp` add,
+    // which is a `let` with a saturating add. Lower this when the walk learns
+    // to read one of them; it never goes up.
+    ("limits-classes:off the walk", 2),
 ];
 
 /// The rows each list may still key by a line: what it holds today. The number
 /// is a ratchet and only goes down, so a new row has to name the symbol.
-const LAW_LEGACY: &[(&str, usize)] = &[("castwrite", 175), ("catchall", 120), ("lzw", 3)];
+const LAW_LEGACY: &[(&str, usize)] = &[("castwrite", 175), ("lzw", 3)];
 
 fn legacy_pin_of(name: &str) -> usize {
     LAW_LEGACY.iter().find(|(n, _)| *n == name).map(|(_, p)| *p).unwrap_or(0)
@@ -955,10 +973,50 @@ fn type_before(toks: &[Tok], i: isize) -> Option<&'static str> {
     None
 }
 
+/// An arm's body with its `sigha_base::law!(catchall)` declaration taken out,
+/// and whether it carried one.
+///
+/// The shape it removes is exactly the one the migration wrote - `{ law!(..);
+/// REST }` - so an arm that was already a block is left as it was, and the site
+/// count is the same before and after the declarations went in. A declaration
+/// anywhere else in the body is not a declaration this law reads, and the arm
+/// is counted as carrying none.
+fn without_declaration(body: &str) -> (String, bool) {
+    let t = body.trim();
+    if let Some(rest) = t.strip_prefix('{') {
+        let rest = rest.trim_start();
+        for decl in ["sigha_base::law!(catchall)", "law!(catchall)"] {
+            if let Some(after) = rest.strip_prefix(decl) {
+                let after = after.trim_start();
+                let after = after.strip_prefix(';').unwrap_or(after).trim();
+                if let Some(inner) = after.strip_suffix('}') {
+                    return (inner.trim().to_string(), true);
+                }
+            }
+        }
+        // No declaration, and the braces are still the arm's block: what the arm
+        // answers is inside them. Leaving them on made the arm stop being a site
+        // at all the moment its declaration was deleted, and a site that vanishes
+        // takes its own absence with it - the count matched and the gate said
+        // nothing. Measured: deleting one declaration from
+        // `Expr::Var(_) | Expr::Lit(_) => { sigha_base::law!(catchall); Ok(e.clone()) }`
+        // left `cargo xtask laws --check` at exit 0.
+        if let Some(inner) = rest.strip_suffix('}') {
+            return (inner.trim().to_string(), false);
+        }
+    }
+    (t.to_string(), false)
+}
+
 /// The two lists' sites for one file's tokens.
 fn sites_in(rel: &str, src: &str, index: &EnumIndex,
-            castwrite: &mut Vec<Site>, catchall: &mut Vec<Site>) {
+            castwrite: &mut Vec<Site>, catchall: &mut Vec<Site>,
+            declared: &mut Vec<(String, usize)>) {
     let code = blank(src);
+    // The declarations in this file, counted in the code and not in a comment:
+    // `blank` leaves the offsets alone and takes the prose out, so the example
+    // in `sigha_base::laws`' own doc is not a declaration.
+    declared.push((rel.to_string(), code.matches("law!(catchall").count()));
     let spans = test_spans(src);
     let toks: Vec<Tok> = tokenize(&code)
         .into_iter()
@@ -980,6 +1038,8 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
         // disambiguation, where it belongs.
         let Some((_name, _count)) = enum_for_arm(&pats, index, rel) else { continue };
         let line = toks[start].line;
+        let mut arms = 0usize;
+        let mut declared_here = true;
         for a in aa.iter() {
             let wild = a.pat == "_" || a.pat == "other" || a.pat == "rest" || a.pat.ends_with("(_)");
             if !wild {
@@ -988,22 +1048,29 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
             // The whole body decides what the arm is. A window of the first
             // twelve characters classified `{ log(); panic!("...") }` as an arm
             // that returns, because the marker fell past the window: the guard
-            // was reading a view narrower than the thing it judged.
-            let b = a.body.as_str();
+            // was reading a view narrower than the thing it judged. The
+            // declaration the arm carries is taken out first, because it is the
+            // record and not part of what the arm answers.
+            let (body, carries) = without_declaration(&a.body);
+            let b = body.as_str();
             if ERROR_BODY.iter().any(|x| b.contains(x)) {
                 continue;
             }
             let named = b.contains("format!") || b.contains("Err(");
             if OK_BODY.iter().any(|x| b.starts_with(x)) && !named {
-                // The key is the match's own line and the function around it,
-                // not the arm: one match can carry two `_` arms, and the list
-                // has always held that match as one row. Putting the arm in the
-                // key turned those five matches into ten rows, which is a
-                // different list, not a better one.
-                let text = lines.get(line - 1).copied().unwrap_or("");
-                let label = symbol_key(rel, enclosing_fn(src, line).as_deref(), text);
-                catchall.push(Site { file: rel.to_string(), line, label });
+                arms += 1;
+                declared_here &= carries;
             }
+        }
+        if arms > 0 {
+            // The key is the match's own line and the function around it, not
+            // the arm: one match can carry two `_` arms, and the list has always
+            // held that match as one row. The declarations are one per arm, so
+            // the site carries how many there are and whether all of them are
+            // written.
+            let text = lines.get(line - 1).copied().unwrap_or("");
+            let label = symbol_key(rel, enclosing_fn(src, line).as_deref(), text);
+            catchall.push(Site { file: rel.to_string(), line, label, declared: declared_here, arms });
         }
     }
 
@@ -1028,12 +1095,12 @@ fn sites_in(rel: &str, src: &str, index: &EnumIndex,
         let text = lines.get(toks[i].line - 1).copied().unwrap_or("");
         if writer_file || WRITE_MARKERS.iter().any(|m| text.contains(m)) {
             let label = symbol_key(rel, enclosing_fn(src, toks[i].line).as_deref(), text);
-            castwrite.push(Site { file: rel.to_string(), line: toks[i].line, label });
+            castwrite.push(Site { file: rel.to_string(), line: toks[i].line, label, declared: false, arms: 1 });
         }
     }
 }
 
-fn tree_files(root: &Path) -> Vec<(String, String)> {
+pub(crate) fn tree_files(root: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -1191,11 +1258,15 @@ pub fn limit_sites(files: &[(String, String)]) -> Vec<Site> {
                 continue;
             };
             let label = format!("{}|{}|{}", rel, kind, t);
-            out.push(Site { file: rel.clone(), line: 0, label });
+            // The line is kept, and the key is still the text: two identical
+            // lines in one file are one row, because a row is a decision and the
+            // same decision written twice is one decision. The row names the
+            // first of them, which is the only one a person can find by reading.
+            out.push(Site { file: rel.clone(), line: n, label, declared: false, arms: 1 });
         }
     }
-    out.sort();
-    out.dedup();
+    out.sort_by(|a, b| a.label.cmp(&b.label).then(a.line.cmp(&b.line)));
+    out.dedup_by(|a, b| a.label == b.label);
     out
 }
 
@@ -1507,7 +1578,6 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
         unwitnessed: gaps,
         unrecorded,
         untestable: 0,
-        not_a_limit: 0,
         duplicates,
         rebound,
         rows_without_text,
@@ -1526,7 +1596,7 @@ pub fn check_readers(root: &Path, files: &[(String, String)]) -> LawResult {
     }
 }
 
-pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>) {
+pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<(String, usize)>) {
     let files = tree_files(root);
     let mut index: EnumIndex = HashMap::new();
     for (rel, src) in files.iter() {
@@ -1536,8 +1606,9 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<
     }
     let mut castwrite = Vec::new();
     let mut catchall = Vec::new();
+    let mut declared = Vec::new();
     for (rel, src) in files.iter() {
-        sites_in(rel, src, &index, &mut castwrite, &mut catchall);
+        sites_in(rel, src, &index, &mut castwrite, &mut catchall, &mut declared);
     }
     castwrite.sort();
     castwrite.dedup();
@@ -1548,7 +1619,7 @@ pub fn extract(root: &Path) -> (Vec<Site>, Vec<Site>, Vec<Site>, Vec<Site>, Vec<
     let halfmb = halfmb_sites(&files);
     let lzw = lzw_sites(&files);
     let limits = limit_sites(&files);
-    (castwrite, catchall, halfmb, lzw, limits)
+    (castwrite, catchall, halfmb, lzw, limits, declared)
 }
 
 // ------------------------------------------------------------------ halfmb
@@ -1921,12 +1992,14 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
                     // thrown away nothing outside the extractor could tell
                     // whether it bound a write or an initialization.
                     let line = line_of(p);
+                    let declared = body.contains("law!(halfmb")
+                        && sentence_declarations(src, "halfmb").contains(&why);
                     let label = if why.is_empty() {
                         format!("{rel}:{name}:{f} @{line}")
                     } else {
                         format!("{rel}:{name}:{f} @{line} [{why}]")
                     };
-                    out.push(Site { file: rel.clone(), line, label });
+                    out.push(Site { file: rel.clone(), line, label, declared, arms: 1 });
                 }
             }
         }
@@ -1934,6 +2007,292 @@ pub fn halfmb_sites(files: &[(String, String)]) -> Vec<Site> {
     out.sort();
     out.dedup();
     out
+}
+
+// ------------------------------------------------------- limits-classes
+
+/// The classes a row in `limits-classes.txt` may carry. The vocabulary is the
+/// point of that file: `provable` is not `proven`, `provable with the bridge`
+/// says the theorem it rests on is not registered yet, and `chain` says the
+/// bound came from an earlier statement in the same function. A word outside
+/// this set is a class nobody defined, and it is refused rather than printed.
+const LIMIT_CLASSES: [&str; 11] = [
+    "certified",
+    "provable",
+    "chain",
+    "witness",
+    "not-a-limit",
+    "saturation",
+    // The four the limits list carried before its column moved here: a test
+    // names the test that witnesses the site, `format` says the number is a
+    // field width the format fixes, `untestable` says no test reaches it.
+    "test",
+    "format",
+    "untestable",
+    // The two hypothesis families: a proof that still needs something written
+    // down. `missing axiom` says the bound the site assumes is not in the kernel
+    // yet; `certificate hypothesis` says it is, as a hypothesis the certificate
+    // takes. Neither is `provable`, and the difference is the point of the file.
+    "missing",
+    "certificate",
+];
+
+/// A key with the whitespace taken out. The walk prints the code it tokenized
+/// and the file has whatever a person wrote - `Error::Numeral( )` against
+/// `Error::Numeral()` - so the two are compared without it.
+fn key_without_space(k: &str) -> String {
+    k.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The classification pass: one row per site in the 25 readers and in
+/// `sigha-limits`, with the class that decides what the guard needs before it
+/// can be called done.
+///
+/// Two failures, and a number that is not a failure. A row whose key no site the
+/// walk finds is `dead` - unless it is marked `off-walk`, which is the mark for a
+/// guard the walk cannot see: a `let` with a saturating add, or a limit passed
+/// into a function that compares it. Those are counted and pinned, because a row
+/// nothing can check is a debt with a number on it, not a silence. The pin only
+/// goes down, so the walk learning to read one of them has to lower it.
+/// Every `law!(limits, <class>[, "<why>"])` in the tree, with the line it is on.
+/// The class is an identifier, so it survives `blank`; the reason is a string
+/// literal, so it is read from the source at the same offset.
+fn limit_declarations(files: &[(String, String)]) -> Vec<(String, usize, String, String)> {
+    let needle = "law!(limits,";
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        let code: Vec<char> = blank(src).chars().collect();
+        let orig: Vec<char> = src.chars().collect();
+        let nd: Vec<char> = needle.chars().collect();
+        let mut i = 0;
+        while i + nd.len() <= code.len() {
+            if code[i..i + nd.len()] != nd[..] {
+                i += 1;
+                continue;
+            }
+            let line = code[..i].iter().filter(|c| **c == '\n').count() + 1;
+            // The class is the next identifier after the comma.
+            let mut j = i + nd.len();
+            while j < orig.len() && (orig[j] == ' ' || orig[j] == '\n') {
+                j += 1;
+            }
+            let start = j;
+            // A class word may carry a hyphen: `not-a-limit` is one of the words the
+            // list has always allowed, and the reader has to be able to read it.
+            while j < orig.len() && (orig[j].is_alphanumeric() || orig[j] == '_' || orig[j] == '-') {
+                j += 1;
+            }
+            let class: String = orig[start..j].iter().collect();
+            // The reason, when there is one: the next string literal before the
+            // macro's closing parenthesis.
+            let mut why = String::new();
+            let mut k = j;
+            while k < orig.len() && orig[k] != ')' {
+                if orig[k] == '"' {
+                    let mut e = k + 1;
+                    while e < orig.len() && orig[e] != '"' {
+                        e += 1;
+                    }
+                    why = orig[k + 1..e].iter().collect();
+                    break;
+                }
+                k += 1;
+            }
+            out.push((rel.clone(), line, class, why));
+            i = j.max(i + 1);
+        }
+    }
+    out
+}
+
+fn check_limits_classes(root: &Path, limits: &[Site]) -> LawResult {
+    let path = root.join("gates/laws/limits-classes.txt");
+    let rows = read_rows(&path);
+    // The second source: a site can be classified at the site itself. During the
+    // migration a site has one record and not two - a row in the file or a
+    // declaration beside the code - and a site with both is refused, because two
+    // records of one decision is the thing this whole change is removing.
+    let files = tree_files(root);
+    let decls = limit_declarations(&files);
+    let mut at_line: HashMap<(String, usize), (String, String)> = HashMap::new();
+    for (f, l, class, why) in decls.iter() {
+        at_line.insert((f.clone(), *l), (class.clone(), why.clone()));
+    }
+    // A site is declared when the declaration is the statement above it: the
+    // line before, or the first non-blank, non-comment line before that.
+    let mut declared: HashMap<String, (String, String)> = HashMap::new();
+    let mut used: HashSet<(String, usize)> = HashSet::new();
+    for site in limits.iter() {
+        let src = files
+            .iter()
+            .find(|(rel, _)| *rel == site.file)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
+        let lines: Vec<&str> = src.lines().collect();
+        let mut probe = site.line;
+        let mut found = None;
+        for _ in 0..2 {
+            if probe == 0 {
+                break;
+            }
+            let idx = probe - 1;
+            if let Some((class, why)) = at_line.get(&(site.file.clone(), probe)) {
+                found = Some((class.clone(), why.clone(), probe));
+                let _ = idx;
+                break;
+            }
+            probe -= 1;
+            // skip blank and comment lines going up
+            while probe > 0 {
+                let t = lines.get(probe - 1).map(|l| l.trim()).unwrap_or("");
+                if t.is_empty() || t.starts_with("//") {
+                    probe -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        // A site that opens a block - a match arm, a function body whose tail
+        // expression is the limit - carries its declaration as the first
+        // statement inside that block, which is below the line and not above it.
+        if found.is_none() {
+            let t = lines
+                .get(site.line.saturating_sub(1))
+                .map(|l| l.trim())
+                .unwrap_or("");
+            if t.ends_with('{') {
+                let mut probe = site.line + 1;
+                while probe <= lines.len() {
+                    let lt = lines.get(probe - 1).map(|l| l.trim()).unwrap_or("");
+                    if lt.is_empty() || lt.starts_with("//") {
+                        probe += 1;
+                        continue;
+                    }
+                    if let Some((class, why)) = at_line.get(&(site.file.clone(), probe)) {
+                        found = Some((class.clone(), why.clone(), probe));
+                    }
+                    break;
+                }
+            }
+        }
+        if let Some((class, why, line)) = found {
+            used.insert((site.file.clone(), line));
+            declared.insert(site.key(), (class, why));
+        }
+    }
+    let mut stray_decls: Vec<String> = decls
+        .iter()
+        .filter(|(f, l, _, _)| !used.contains(&(f.clone(), *l)))
+        .map(|(f, l, c, _)| {
+            format!("{f}:{l}: `law!(limits, {c})` is not the statement above a site this law finds")
+        })
+        .collect();
+    stray_decls.sort();
+    let known: Vec<String> = limits.iter().map(|s| key_without_space(&s.key())).collect();
+    let mut off_walk = 0usize;
+    let mut dead = Vec::new();
+    let mut bad_status = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut by_key: HashMap<String, &Site> = HashMap::new();
+    for site in limits.iter() {
+        by_key.insert(site.key(), site);
+    }
+    for (key, class) in rows.iter() {
+        let head = class.split(':').next().unwrap_or("").trim();
+        let marked = head.starts_with("off-walk");
+        let rest = head.strip_prefix("off-walk").unwrap_or(head).trim();
+        let base = rest
+            .split(|c: char| c == ' ' || c == ',' || c == '(')
+            .next()
+            .unwrap_or("");
+        if !LIMIT_CLASSES.contains(&base) {
+            bad_status.push(format!(
+                "{key}: `{head}` is not one of {}",
+                LIMIT_CLASSES.join(", ")
+            ));
+        }
+        seen.push(key.clone());
+        if declared.contains_key(key) {
+            // One decision, two records. The row and the declaration say the
+            // same thing in two places, and a site with two records is exactly
+            // what this change is removing.
+            dead.push(format!(
+                "{key}: has a row here and a `law!(limits, ...)` beside the code; a site has one record"
+            ));
+            continue;
+        }
+        if marked {
+            off_walk += 1;
+        } else if !known.contains(&key_without_space(key)) {
+            dead.push(format!(
+                "{key}: names no site `cargo xtask laws --list limits` finds"
+            ));
+        }
+    }
+    // The declarations, for the class word and for the count.
+    let mut with_class = 0usize;
+    for (key, (class, _why)) in declared.iter() {
+        if !LIMIT_CLASSES.contains(&class.as_str()) && class != "unclassified" {
+            let at = by_key.get(key).map(|s| format!("{}:{}", s.file, s.line)).unwrap_or_else(|| key.clone());
+            bad_status.push(format!(
+                "{at}: `law!(limits, {class})` - the class is one of {} or `unclassified`",
+                LIMIT_CLASSES.join(", ")
+            ));
+        }
+        // `unclassified` is not a failure and not a missing record: the site is
+        // declared, and what it says is that nobody has read it yet. A site with
+        // no declaration at all is a different thing - it is not recorded - and
+        // during the move that is a number, not a failure, because most sites are
+        // still rows. The two are counted apart on purpose: the gain of this
+        // change is that every site has a place to be read, not that every site
+        // has an answer.
+        if class != "unclassified" {
+            with_class += 1;
+        }
+    }
+    dead.extend(stray_decls);
+    let mut duplicates = duplicates_of(&seen);
+    duplicates.sort();
+    let checked = rows.len();
+    // The other direction, and the number this file exists to bring down: a
+    // site the limits list names that no row here has classified. It was 548
+    // `none: unrecorded` rows inside `limits.txt` before the column moved; it is
+    // one number now, and the ratchet only goes down.
+    let named = rows
+        .iter()
+        .filter(|(k, _)| known.contains(&key_without_space(k)))
+        .count()
+        + with_class;
+    let unclassified = limits.len().saturating_sub(named);
+    LawResult {
+        name: "limits-classes",
+        checked,
+        new: Vec::new(),
+        dead,
+        unwitnessed: unclassified,
+        // How many sites have moved from a row to a declaration. Not a failure
+        // and not a pin: it is the migration's own counter, and it reaches the
+        // site count when the last row is gone.
+        unrecorded: declared.len(),
+        // A row the walk cannot see is not a failure of the row: it is a row
+        // this gate cannot test yet, and the number is pinned below.
+        untestable: off_walk,
+        duplicates,
+        rebound: Vec::new(),
+        rows_without_text: 0,
+        below_floor: None,
+        ratchet: ratchet_of("limits-classes", "off the walk", off_walk)
+            .into_iter()
+            .chain(ratchet_of(
+                "limits-classes",
+                "sites with no class",
+                unclassified,
+            ))
+            .collect(),
+        bad_status,
+        missing_tests: Vec::new(),
+        legacy: 0,
+    }
 }
 
 /// The rows of a list with their second column: the text of the line the row
@@ -1964,6 +2323,14 @@ fn line_text(root: &Path, key: &str) -> Option<String> {
 /// The rows whose stored line text no longer matches the tree. A row marked
 /// `!ack: <reason>` is one somebody looked at and kept.
 fn rebound_rows(root: &Path, path: &Path) -> (Vec<String>, usize) {
+    // A list with no second column at all has nothing to compare a line
+    // against, so this says nothing about it rather than counting every row as
+    // missing its text. `limits.txt` is that shape since its class column moved
+    // to `limits-classes.txt`.
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    if !text.lines().any(|l| l.contains('\t')) {
+        return (Vec::new(), 0);
+    }
     let mut out = Vec::new();
     let mut no_text = 0usize;
     for (key, stored) in read_rows(path) {
@@ -2073,16 +2440,6 @@ fn unwitnessed(path: &Path) -> usize {
 /// The rows nobody has written a second column for. These are not sites without
 /// a witness: they are sites nobody examined, and the difference is the whole
 /// point of the column.
-fn unrecorded(path: &Path) -> usize {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter(|l| l.split('\t').nth(1).unwrap_or("").trim().is_empty())
-        .count()
-}
-
 /// Check one list against the tree.
 
 /// The kind registry's law: a row that says how its bytes are recognised must be
@@ -2096,12 +2453,24 @@ fn unrecorded(path: &Path) -> usize {
 ///
 /// Each site is labelled by the row and the defect, not by a line number: the
 /// table is data and its rows move whenever a format is added above them.
-fn kinds() -> Vec<Site> {
+fn kinds(root: &Path) -> Vec<Site> {
     let mut out = Vec::new();
     let mut seen: HashMap<String, String> = HashMap::new();
     let file = "crates/sigha-kinds/src/lib.rs";
+    // The defects are computed from the table, so the declaration cannot be
+    // found by looking around it: it carries the sentence, and the sentence is
+    // the key. A defect whose row does not declare it is a site with no
+    // declaration, and a sentence no row computes is a declaration about
+    // nothing - which is what a row in the old list was, without the check.
+    let declared = sentence_declarations(
+        &std::fs::read_to_string(root.join(file)).unwrap_or_default(),
+        "kinds",
+    );
     for row in sigha_kinds::KINDS {
-        let site = |what: String| Site { file: file.to_string(), line: 0, label: what };
+        let site = |what: String| {
+            let declared = declared.contains(&what);
+            Site { file: file.to_string(), line: 0, label: what, declared, arms: 1 }
+        };
         if row.identifiable() == row.probe.is_empty() {
             out.push(site(format!(
                 "kinds: {} has {} probe",
@@ -2132,6 +2501,172 @@ fn kinds() -> Vec<Site> {
         }
     }
     out
+}
+
+/// The catch-all law, declared at the arm instead of listed in a file.
+///
+/// Two directions, and the second is the one a file could not do. A `match` on
+/// an enum whose `_` arm answers `Ok` or `None` for a shape it does not know is
+/// a decision, and every such arm carries `sigha_base::law!(catchall)`: an arm
+/// without one is a decision nobody wrote down. And a declaration has to sit in
+/// such an arm: one in a file whose arms do not add up to it is a line guarding
+/// nothing, which is what a row keyed by `file:line` becomes the moment an edit
+/// above it moves the line.
+///
+/// The site is the `match`, as it was when the list held one row per match.
+/// `arms` is how many `_` arms that match answers with, so a match with two of
+/// them needs two declarations, and the counts are compared per file: a
+/// declaration the site does not cover is the only way to see one that came
+/// loose.
+/// The sentence a declaration carries: `law!(halfmb, "…")`. The gate computes
+/// the same sentence at the site, so the two can be compared, and a declaration
+/// whose sentence no site computes is a declaration about nothing.
+///
+/// The literal is read from the source and not from `blank`ed code, because
+/// `blank` takes string literals out along with the prose; the declaration
+/// itself is found in the blanked code, so an example in a comment is not one.
+fn sentence_declarations(src: &str, law: &str) -> Vec<String> {
+    let code: Vec<char> = blank(src).chars().collect();
+    let orig: Vec<char> = src.chars().collect();
+    let needle: Vec<char> = format!("law!({law},").chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + needle.len() <= code.len() {
+        if code[i..i + needle.len()] == needle[..] {
+            let mut j = i + needle.len();
+            while j < orig.len() && orig[j] != '"' {
+                j += 1;
+            }
+            let mut k = j + 1;
+            while k < orig.len() && orig[k] != '"' {
+                k += 1;
+            }
+            if j < orig.len() && k < orig.len() {
+                out.push(orig[j + 1..k].iter().collect());
+            }
+            i = k.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A law declared at the site, the same shape as `catchall` and the same two
+/// failures: a site that carries no declaration, and a declaration that sits
+/// where no site is. What differs between the laws is how the two are found;
+/// what a person reads is the same sentence either way.
+fn declared_list(name: &'static str, sites: &[Site], stray: Vec<String>) -> LawResult {
+    let mut new = Vec::new();
+    for s in sites {
+        if !s.declared {
+            new.push(format!("{}:{}: {}", s.file, s.line, s.label));
+        }
+    }
+    let mut duplicates = duplicates_of(&sites.iter().map(|s| s.key()).collect::<Vec<_>>());
+    duplicates.sort();
+    let checked = sites.len();
+    let floor = floor_of(name);
+    LawResult {
+        name,
+        checked,
+        new,
+        dead: stray,
+        unwitnessed: 0,
+        unrecorded: 0,
+        untestable: 0,
+        duplicates,
+        rebound: Vec::new(),
+        rows_without_text: 0,
+        below_floor: if checked < floor { Some((floor, checked)) } else { None },
+        ratchet: Vec::new(),
+        bad_status: Vec::new(),
+        missing_tests: Vec::new(),
+        legacy: 0,
+    }
+}
+
+/// The declarations counted against the sites in the same file: a file that
+/// carries two declarations and one site has one declaration about nothing, and
+/// a site in a file that carries none is a site nobody decided about.
+fn count_strays(name: &str, sites: &[Site], files: &[(String, String)]) -> Vec<String> {
+    let needle = format!("law!({name}");
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        let declared = blank(src).matches(needle.as_str()).count();
+        let here = sites.iter().filter(|s| &s.file == rel).count();
+        if declared != here {
+            out.push(format!(
+                "{rel}: {declared} declaration(s) and {here} site(s) this law finds; a declaration is about the site it sits in, and a site is decided at the site"
+            ));
+        }
+    }
+    out
+}
+
+/// The stray half of a law whose declaration carries the sentence the gate
+/// computes: every sentence written in the tree, against every sentence the
+/// sites computed.
+fn sentence_strays(sites: &[Site], files: &[(String, String)], law: &str) -> Vec<String> {
+    let labels: Vec<&str> = sites.iter().map(|s| s.label.as_str()).collect();
+    let mut out = Vec::new();
+    for (rel, src) in files {
+        for d in sentence_declarations(src, law) {
+            // A site's sentence is the whole label for `kinds`, and the reason
+            // in brackets at the end of the label for `halfmb`.
+            let named = labels
+                .iter()
+                .any(|l| *l == d || l.ends_with(&format!("[{d}]")));
+            if !named {
+                out.push(format!(
+                    "{rel}: the declaration `law!({law}, {d:?})` names no site this law finds"
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn catchall_declared(sites: &[Site], declared: &[(String, usize)]) -> LawResult {
+    let mut new = Vec::new();
+    let mut covered: BTreeMap<&str, usize> = BTreeMap::new();
+    for s in sites {
+        if s.declared {
+            *covered.entry(s.file.as_str()).or_insert(0) += s.arms;
+        } else {
+            new.push(format!("{}:{}: {}", s.file, s.line, s.label));
+        }
+    }
+    let mut dead = Vec::new();
+    for (file, found) in declared {
+        let here = covered.get(file.as_str()).copied().unwrap_or(0);
+        if *found != here {
+            dead.push(format!(
+                "{file}: {found} declaration(s) and {here} arm(s) that answer for a shape they do not know; every such arm carries one, and a declaration where no such arm is guards nothing"
+            ));
+        }
+    }
+    let mut duplicates = duplicates_of(&sites.iter().map(|s| s.key()).collect::<Vec<_>>());
+    duplicates.sort();
+    let checked = sites.len();
+    let floor = floor_of("catchall");
+    LawResult {
+        name: "catchall",
+        checked,
+        new,
+        dead,
+        unwitnessed: 0,
+        unrecorded: 0,
+        untestable: 0,
+        duplicates,
+        rebound: Vec::new(),
+        rows_without_text: 0,
+        below_floor: if checked < floor { Some((floor, checked)) } else { None },
+        ratchet: Vec::new(),
+        bad_status: Vec::new(),
+        missing_tests: Vec::new(),
+        legacy: 0,
+    }
 }
 
 fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
@@ -2169,15 +2704,14 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     let checked = now.len();
     let floor = floor_of(name);
     let below_floor = if checked < floor { Some((floor, checked)) } else { None };
-    let (unwitnessed_n, untestable_n, not_a_limit_n, unrecorded_n) = (
+    let (unwitnessed_n, untestable_n, unrecorded_n) = (
         unwitnessed(path),
         count_status(path, "untestable:"),
-        count_status(path, "not-a-limit:"),
-        // Only a list that has a status column can have a row with none. The
-        // four lists that are `file:line` and nothing else have no second column
-        // to leave empty, and counting them here would say every row of every
-        // one of them is unexamined.
-        if name == "limits" { unrecorded(path) } else { 0 },
+        // Only a list that has a status column can have a row with none, and
+        // `limits` has none any more: the class of a limit lives in
+        // `limits-classes.txt` and nowhere else, and the count of sites nobody
+        // has classified is made there, against the sites this list names.
+        0,
     );
     let (cast_empty, cast_bad, cast_missing) = if name == "castwrite" {
         let (empty, bad) = cast_statuses(path);
@@ -2193,7 +2727,7 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     for (key, n) in [
         ("without a witness", unwitnessed_n),
         ("untestable", untestable_n),
-        ("not a limit on input", not_a_limit_n),
+
         ("without a status", cast_empty),
     ] {
         if let Some(r) = ratchet_of(name, key, n) {
@@ -2208,7 +2742,6 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
         unwitnessed: unwitnessed_n,
         unrecorded: unrecorded_n,
         untestable: untestable_n,
-        not_a_limit: not_a_limit_n,
         duplicates,
         rebound,
         rows_without_text,
@@ -2220,8 +2753,6 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
     }
 }
 
-/// The gate's view: check both lists and return the results, printing the
-/// number each law counted. A law without a number is a slogan.
 // ------------------------------------------------------------------ lzw
 
 /// Where LZW is decoded, and nowhere else.
@@ -2244,11 +2775,19 @@ pub fn lzw_sites(files: &[(String, String)]) -> Vec<Site> {
         if rel == LZW_DEFINITION {
             continue;
         }
+        // A call is declared when the function that makes it carries the
+        // declaration. The site is a line, and the line moves; the function is
+        // what a person means when they say where the decoder is called from.
+        let fns = functions(&blank(src));
         for (i, line) in src.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             if LZW_CALLS.iter().any(|c| code.contains(c)) {
-                let label = symbol_key(rel, enclosing_fn(src, i + 1).as_deref(), line);
-                out.push(Site { file: rel.clone(), line: i + 1, label });
+                let fname = enclosing_fn(src, i + 1);
+                let declared = fname.as_deref().is_some_and(|f| {
+                    fns.iter().any(|(n, _, body, _)| n == f && body.contains("law!(lzw"))
+                });
+                let label = symbol_key(rel, fname.as_deref(), line);
+                out.push(Site { file: rel.clone(), line: i + 1, label, declared, arms: 1 });
             }
         }
     }
@@ -2415,7 +2954,6 @@ pub fn check_shared_limits(root: &Path) -> LawResult {
         unwitnessed: sites,
         unrecorded: 0,
         untestable: 0,
-        not_a_limit: 0,
         duplicates,
         rebound: Vec::new(),
         rows_without_text: 0,
@@ -2443,13 +2981,18 @@ pub const RETIRED: &[(&str, &str)] = &[(
      false positives",
 )];
 
+/// The gate's view: check every list and return the results, printing the
+/// number each law counted. A law without a number is a slogan.
 pub fn check(root: &Path) -> Vec<LawResult> {
-    let (_castwrite, catchall, halfmb, lzw, limits) = extract(root);
+    let (_castwrite, catchall, halfmb, lzw, limits, declared) = extract(root);
+    let files = tree_files(root);
+    let kinds = kinds(root);
     vec![
-        check_one("catchall", &catchall, &root.join("gates/laws/catchall.txt")),
-        check_one("halfmb", &halfmb, &root.join("gates/laws/halfmb.txt")),
-        check_one("kinds", &kinds(), &root.join("gates/laws/kinds.txt")),
-        check_one("lzw", &lzw, &root.join("gates/laws/lzw.txt")),
+        catchall_declared(&catchall, &declared),
+        declared_list("lzw", &lzw, count_strays("lzw", &lzw, &files)),
+        declared_list("halfmb", &halfmb, sentence_strays(&halfmb, &files, "halfmb")),
+        declared_list("kinds", &kinds, sentence_strays(&kinds, &files, "kinds")),
+        check_limits_classes(root, &limits),
         check_one("limits", &limits, &root.join("gates/laws/limits.txt")),
         check_readers(root, &tree(root)),
         check_shared_limits(root),
@@ -2475,13 +3018,39 @@ pub fn report(results: &[LawResult]) -> bool {
                 r.new.len(),
                 r.dead.len()
             );
+        } else if r.name == "catchall" {
+            println!(
+                "xtask laws: catchall: {} sites checked, {} with an arm that carries no declaration, {} declarations where no such arm is",
+                r.checked, r.new.len(), r.dead.len()
+            );
+        } else if r.name == "limits-classes" {
+            println!(
+                "xtask laws: limits-classes: {} rows, {} classified against the walk, {} off the walk, {} naming no site this walk finds; {} sites the limits list names have no class",
+                r.checked,
+                r.checked - r.untestable - r.dead.len(),
+                r.untestable,
+                r.dead.len(),
+                r.unwitnessed
+            );
+            println!(
+                "xtask laws: limits-classes: {} sites carry a declaration beside the code",
+                r.unrecorded
+            );
+        } else if matches!(r.name, "lzw" | "halfmb" | "kinds") {
+            println!(
+                "xtask laws: {}: {} sites checked, {} carrying no declaration, {} declarations where no site is",
+                r.name,
+                r.checked,
+                r.new.len(),
+                r.dead.len()
+            );
         } else {
             println!(
                 "xtask laws: {}: {} sites checked, {} not in the list, {} dead entries",
                 r.name, r.checked, r.new.len(), r.dead.len()
             );
         }
-        if r.unrecorded > 0 {
+        if r.unrecorded > 0 && r.name != "limits-classes" {
             println!(
                 "xtask laws: {}: {} rows with no status recorded (nobody has examined them)",
                 r.name, r.unrecorded
@@ -2500,11 +3069,16 @@ pub fn report(results: &[LawResult]) -> bool {
                 );
             }
         }
+        let (undeclared, stray) = if r.name == "catchall" {
+            ("no law", "stray ")
+        } else {
+            ("new    ", "gone   ")
+        };
         for s in &r.new {
-            eprintln!("xtask laws: new    {s}");
+            eprintln!("xtask laws: {undeclared} {s}");
         }
         for s in &r.dead {
-            eprintln!("xtask laws: gone   {s}");
+            eprintln!("xtask laws: {stray} {s}");
         }
         if r.name == "readers" {
             println!(
@@ -2516,12 +3090,6 @@ pub fn report(results: &[LawResult]) -> bool {
             println!(
                 "xtask laws: limits-shared: {} groups over {} sites, each site carrying the group's number",
                 r.checked, r.unwitnessed
-            );
-        }
-        if r.name == "limits" {
-            println!(
-                "xtask laws: limits: {} without a witness, {} recorded untestable, {} not a limit on input",
-                r.unwitnessed, r.untestable, r.not_a_limit
             );
         }
         if r.name == "castwrite" {
@@ -2571,9 +3139,21 @@ pub fn report(results: &[LawResult]) -> bool {
             // the whole difference between a five-second repair and a fifteen-minute CI round
             // trip. A law whose failure does not say how to satisfy it is a puzzle.
             match r.name {
-                "catchall" | "halfmb" | "lzw" => eprintln!(
-                    "xtask laws: {} is regenerated by: cargo xtask laws --list {} > gates/laws/{}.txt",
-                    r.name, r.name, r.name
+                // Declared in the code: the fix is at the arm, and there is no
+                // file to regenerate.
+                "catchall" => eprintln!(
+                    "xtask laws: catchall is declared where the arm is: put `sigha_base::law!(catchall);` \
+                     as the first statement of the `_` arm's block, and take out a declaration that has no arm"
+                ),
+                "halfmb" | "kinds" => eprintln!(
+                    "xtask laws: {} is declared at the site: the sentence in `law!({}, ...)` has to be the one this gate computes, or the site is not declared and the sentence names nothing",
+                    r.name, r.name
+                ),
+                "lzw" => eprintln!(
+                    "xtask laws: lzw is declared in the function that calls the decoder: `law!(lzw);` is a statement in that function, one per call site in the file"
+                ),
+                "limits-classes" => eprintln!(
+                    "xtask laws: limits-classes is keyed by the sites `cargo xtask laws --list limits` prints, with the whitespace taken out. A row whose guard the walk cannot see is marked `off-walk` and counted against the pin; a class word outside the set is refused"
                 ),
                 // These two carry a column a person writes - the witness for a limit, the
                 // provenance for a reader - so the tool prints the keyed rows and the column
@@ -2602,6 +3182,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut rewrite = false;
     let mut write = false;
     let mut list: Option<String> = None;
+    let mut sites_of: Option<String> = None;
     let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut i = 0;
     while i < args.len() {
@@ -2613,6 +3194,16 @@ pub fn run(args: &[String]) -> i32 {
                 i += 1;
                 if i < args.len() {
                     list = Some(args[i].clone());
+                }
+            }
+            // Every site a law finds, with the line it found it on. A law whose
+            // record moves from a file to the site has to know where each site
+            // sits before it can say what the move costs, and the line is the
+            // one thing the key does not carry.
+            "--sites" => {
+                i += 1;
+                if i < args.len() {
+                    sites_of = Some(args[i].clone());
                 }
             }
             "--root" => {
@@ -2632,7 +3223,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         i += 1;
     }
-    let (castwrite, catchall, halfmb, lzw, limits) = extract(&root);
+    let (castwrite, catchall, halfmb, lzw, limits, _declared) = extract(&root);
     if rewrite {
         // In place, not through a redirect: `castwrite` carries a second column a
         // person wrote, and `> gates/laws/castwrite.txt` deletes it. A row the
@@ -2668,6 +3259,25 @@ pub fn run(args: &[String]) -> i32 {
             println!("xtask laws: nothing written; pass --write to rewrite the lists in place");
         }
         return if unresolved > 0 { 1 } else { 0 };
+    }
+    if let Some(which) = sites_of {
+        let sites = match which.as_str() {
+            "castwrite" => &castwrite,
+            "catchall" => &catchall,
+            "halfmb" => &halfmb,
+            "lzw" => &lzw,
+            "limits" => &limits,
+            other => {
+                eprintln!("laws: --sites knows castwrite, catchall, halfmb, lzw, limits; not `{other}`");
+                return 2;
+            }
+        };
+        for s in sites {
+            let src = std::fs::read_to_string(root.join(&s.file)).unwrap_or_default();
+            let f = enclosing_fn(&src, s.line).unwrap_or_else(|| "-".to_string());
+            println!("{}:{}\t{}\t{}", s.file, s.line, f, s.label);
+        }
+        return 0;
     }
     if let Some(which) = list {
         // Every one of these lists is a walk over the source, not a proof, and a
@@ -2853,9 +3463,10 @@ mod tests {
     /// The ratchet fires in the direction that matters: one more than the pin.
     #[test]
     fn the_ratchet_names_a_number_past_its_pin() {
-        let (what, now, pin) = ratchet_of("limits", "without a witness", 550).expect("pinned");
-        assert_eq!(what, "limits:without a witness");
-        assert!(now > pin, "550 is past the pin of {pin}");
+        let (what, now, pin) =
+            ratchet_of("limits-classes", "sites with no class", 496).expect("pinned");
+        assert_eq!(what, "limits-classes:sites with no class");
+        assert!(now > pin, "496 is past the pin of {pin}");
     }
 
     /// A bare set of variant names is matched against every definition of the
@@ -2867,7 +3478,9 @@ mod tests {
     /// recorded. When it moved to crates/sigha-text/src/bidi.rs, the walk
     /// reached crates/sigha-base/src/mesh/loss.rs first, tested that definition,
     /// found no RLO in it, and stopped: the site stopped being recorded and its
-    /// entry in gates/laws/catchall.txt read dead.
+    /// row in the catch-all list read dead. That list is a declaration at the arm
+    /// now, and the same stop would leave an arm that answers for a shape it does
+    /// not know with no declaration - which is the same failure, one direction on.
     #[test]
     fn a_bare_variant_set_is_matched_against_every_definition_of_the_name() {
         let mut index: EnumIndex = HashMap::new();
@@ -3045,7 +3658,7 @@ impl Thing {
 ";
 
     fn site(file: &str, line: usize, label: &str) -> Site {
-        Site { file: file.to_string(), line, label: label.to_string() }
+        Site { file: file.to_string(), line, label: label.to_string(), declared: false, arms: 1 }
     }
 
     fn scratch(name: &str, list: &str) -> PathBuf {

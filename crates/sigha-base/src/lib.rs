@@ -5,6 +5,11 @@
 // unwrap_used and indexing_slicing are never allowed in tests, and a site that has
 // one gets a check or a message instead of an exception.
 
+// A declaration names its crate, so a file inside this one writes
+// `sigha_base::law!(..)` exactly as every other crate does, instead of a second
+// spelling for the crate the macro lives in.
+extern crate self as sigha_base;
+
 pub mod audio;
 pub mod base64;
 pub mod bits;
@@ -25,5 +30,6 @@ pub mod refusal;
 pub mod unit;
 pub mod text_face;
 pub mod json;
+pub mod laws;
 pub use refusal::{Error, Level};
 pub use text_face::GlyphOutlines;
