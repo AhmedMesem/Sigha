@@ -1265,7 +1265,10 @@ fn remux(input: &str, out: &str) -> Result<Made, Ours> {
         )));
     }
     let scale = i128::from(t.timescale.max(1));
-    let ns = |v: i64| -> i64 { ((v as i128) * 1_000_000_000 / scale) as i64 };
+    let ns = |v: i64| -> i64 {
+        let scaled = (v as i128) * 1_000_000_000 / scale;
+        scaled.clamp(i64::MIN as i128, i64::MAX as i128) as i64
+    };
     let samples = t.samples();
     if samples.is_empty() {
         return Err(Ours::NotOurs(format!("{input}: the video track holds no samples")));
