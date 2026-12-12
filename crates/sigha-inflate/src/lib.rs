@@ -220,6 +220,7 @@ impl Huff {
     fn new(lengths: &[u8]) -> Result<Huff, InflateError> {
         let mut counts = [0u16; MAX_CODE_BITS + 1];
         for &l in lengths {
+            sigha_base::law!(limits, format, "RFC 1951 bounds a code length at 15 bits");
             if l as usize > MAX_CODE_BITS {
                 return Err(InflateError::BadCodeLength(l));
             }
@@ -392,6 +393,7 @@ fn codes_block(
 ) -> Result<(), InflateError> {
     loop {
         let sym = lit.decode(bits)?;
+        sigha_base::law!(limits, format, "RFC 1951 splits the literal/length alphabet at 256");
         if sym < 256 {
             push_byte(out, sym as u8, limit)?;
             continue;

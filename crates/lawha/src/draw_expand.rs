@@ -223,6 +223,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
             continue;
         }
         if verts.len() / VERTEX_BYTES - chunk_start > CHUNK_LIMIT {
+            sigha_base::law!(limits, unclassified);
             chunk_start = verts.len() / VERTEX_BYTES;
         }
         let base = (verts.len() / VERTEX_BYTES - chunk_start) as u16;
@@ -400,6 +401,7 @@ pub fn expand(cmds: &[Cmd], p: &ExpandParams) -> Expanded {
                 while i < order.len() {
                     let used = verts.len() / VERTEX_BYTES - chunk_start;
                     if used > 0 && used + 3 * (order.len() - i) > CHUNK_LIMIT {
+                        sigha_base::law!(limits, untestable, "no test of `lawha` reaches expand (proved by moving the limit)");
                         chunk_start = verts.len() / VERTEX_BYTES;
                     }
                     let room = (CHUNK_LIMIT - (verts.len() / VERTEX_BYTES - chunk_start)) / 3;

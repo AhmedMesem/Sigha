@@ -480,12 +480,14 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
     while let Some((ni, parent, depth)) = stack.pop() {
         visits += 1;
         if visits > MAX_NODE_VISITS {
+            sigha_base::law!(limits, unclassified);
             return Err(mal(
                 "nodes",
                 format!("the scene reaches more than {} node visits (limit {}); a node listed as a child by several parents expands without bound", MAX_NODE_VISITS, MAX_NODE_VISITS),
             ));
         }
         if depth > 256 {
+            sigha_base::law!(limits, unclassified);
             return Err(mal("nodes", "node hierarchy deeper than 256 or cyclic"));
         }
         let n = nodes.get(ni).ok_or_else(|| mal("nodes", format!("node {} does not exist", ni)))?;
@@ -516,6 +518,7 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
         let prims = list(m, "primitives");
         primitive_instances = primitive_instances.saturating_add(prims.len());
         if primitive_instances > MAX_PRIMITIVE_INSTANCES {
+            sigha_base::law!(limits, unclassified);
             return Err(mal(
                 "meshes",
                 format!("the instanced meshes pass {} primitives (limit {}); every instance of a mesh reads every one of its primitives, and a primitive that draws no triangle never reaches the triangle or vertex limit", primitive_instances, MAX_PRIMITIVE_INSTANCES),
@@ -593,9 +596,11 @@ fn read_with(bytes: &[u8], resolver: Resolver) -> Result<(Mesh, Report), Error> 
                 }
             };
             if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED_TRIANGLES {
+                sigha_base::law!(limits, unclassified);
                 return Err(mal(&loc, format!("the instanced meshes pass {} triangles (limit {})", MAX_INSTANCED_TRIANGLES, MAX_INSTANCED_TRIANGLES)));
             }
             if mesh.positions.len().saturating_add(count) > MAX_INSTANCED_VERTICES {
+                sigha_base::law!(limits, unclassified);
                 return Err(mal(&loc, format!("the instanced meshes pass {} vertices (limit {})", MAX_INSTANCED_VERTICES, MAX_INSTANCED_VERTICES)));
             }
             let (nm, sg) = normal_transform(&world);

@@ -621,9 +621,9 @@ pub fn simple_code_to_gid(pdf: &Pdf<'_>, font: &Dict, data: &[u8]) -> Option<Vec
             Obj::Name(n) => Some(n),
             Obj::Dict(d) => match d.get("BaseEncoding").map(|o| pdf.resolve(o).unwrap_or(Obj::Null)) {
                 Some(Obj::Name(n)) => Some(n),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             },
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .and_then(|n| crate::pdf_text::base_encoding(&n));
     let table_chars = base.unwrap_or(&crate::pdf_text::STANDARD);

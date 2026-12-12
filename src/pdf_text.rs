@@ -624,7 +624,7 @@ pub(crate) fn has_embedded_program(doc: &Pdf, id: Oid) -> bool {
     let fd = match d.get("FontDescriptor") {
         Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
         Some(Obj::Dict(x)) => Some(x.clone()),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let Some(fd) = fd else { return false };
     fd.get("FontFile2").is_some() || fd.get("FontFile3").is_some() || fd.get("FontFile").is_some()
@@ -770,9 +770,9 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                 Some(Obj::Array(a)) => Some(a.clone()),
                 Some(Obj::Ref(n, g)) => match acc::object(doc, (*n, *g)) {
                     Some(Obj::Array(a)) => Some(a),
-                    _ => None,
+                    _ => { sigha_base::law!(catchall); None },
                 },
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             };
             if let Some(ws) = widths {
                 for (i, w) in ws.iter().enumerate() {
@@ -834,9 +834,9 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
                     Some(Obj::Array(a)) => Some(a.clone()),
                     Some(Obj::Ref(n, g)) => match acc::object(doc, (*n, *g)) {
                         Some(Obj::Array(a)) => Some(a),
-                        _ => None,
+                        _ => { sigha_base::law!(catchall); None },
                     },
-                    _ => None,
+                    _ => { sigha_base::law!(catchall); None },
                 };
                 if let Some(diff) = diff {
                     let mut code = 0u32;
@@ -915,7 +915,7 @@ pub(crate) fn build_decoder(doc: &Pdf, id: Oid) -> Decoder {
 fn int_of(o: &Obj) -> Option<i64> {
     match o {
         Obj::Int(i) => Some(*i),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -1075,7 +1075,7 @@ pub(crate) fn page_resources(doc: &Pdf, page: &RawPage) -> Dict {
     for key in ["Font", "XObject"] {
         let target = match res.get(key) {
             Some(Obj::Ref(n, g)) => acc::dict_at(doc, (*n, *g)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         if let Some(d) = target {
             res.set(key, Obj::Dict(d));

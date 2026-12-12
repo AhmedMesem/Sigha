@@ -408,7 +408,7 @@ struct Cs {
 fn stream_at(pdf: &Pdf, id: Oid) -> Option<Stream> {
     match pdf.object(id.0, id.1).ok().flatten()? {
         Obj::Stream(s) => Some(s),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -435,7 +435,7 @@ fn cs_info(pdf: &Pdf, o: &Obj) -> Cs {
                         .map(|x| deref(pdf, x))
                         .and_then(|x| match x {
                             Obj::Stream(st) => st.dict.int("N"),
-                            _ => None,
+                            _ => { sigha_base::law!(catchall); None },
                         })
                         .unwrap_or(3) as usize;
                     Cs { n, palette: None }
@@ -751,9 +751,9 @@ fn decode_jbig2(pdf: &Pdf, stream: &Stream) -> Option<Vec<u8>> {
         Some(Obj::Dict(d)) => Some(d),
         Some(Obj::Array(a)) => a.first().and_then(|o| match deref(pdf, o) {
             Obj::Dict(d) => Some(d),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let globals: Option<Vec<u8>> = parms.as_ref().and_then(|p| {
         let (n, g) = match p.get("JBIG2Globals")? {
@@ -775,9 +775,9 @@ fn decode_ccitt(pdf: &Pdf, stream: &Stream) -> Option<Vec<u8>> {
         Some(Obj::Dict(d)) => Some(d),
         Some(Obj::Array(a)) => a.first().and_then(|x| match deref(pdf, x) {
             Obj::Dict(d) => Some(d),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         }),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let int = |key: &str, default: i64| -> i64 {
         dict.as_ref().and_then(|d| d.get(key)).map(|o| deref(pdf, o)).and_then(|o| int_of(&o)).unwrap_or(default)
@@ -810,7 +810,7 @@ fn filter_name(stream: &Stream) -> String {
             .iter()
             .filter_map(|o| match o {
                 Obj::Name(n) => Some(n.clone()),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             })
             .collect::<Vec<_>>()
             .join(","),
@@ -879,7 +879,7 @@ pub fn failed_pages(pages: &[TextPageOutcome]) -> Vec<(u32, PageCause)> {
         .iter()
         .filter_map(|p| match p.outcome {
             PageBody::Failed(cause) => Some((p.page, cause)),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         })
         .collect()
 }

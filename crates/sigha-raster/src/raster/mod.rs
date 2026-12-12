@@ -387,6 +387,7 @@ pub fn blend_over(dst: &mut [u8; 4], src: [f32; 4]) {
 
 #[inline]
 pub fn blend_over_at(fb: &mut [u8], at: usize, src: [f32; 4]) {
+    sigha_base::law!(limits, unclassified);
     let end = match at.checked_add(4) {
         Some(e) => e,
         None => return,

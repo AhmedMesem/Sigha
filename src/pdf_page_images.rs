@@ -35,7 +35,7 @@ pub(crate) fn annotation_placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6
         let annot = match a {
             Obj::Ref(n, g) => pdf.object(*n, *g).ok().flatten().and_then(|o| o.as_dict().cloned()),
             Obj::Dict(d) => Some(d.clone()),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         let Some(annot) = annot else { continue };
         
@@ -52,13 +52,13 @@ pub(crate) fn annotation_placements(pdf: &Pdf, page: &Page) -> Vec<(Oid, [f32; 6
                 }
                 if ok { Some(r) } else { None }
             }
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         let Some(r) = rect else { continue };
         
         let ap = match annot.get("AP").map(|o| deref(pdf, o)) {
             Some(Obj::Dict(d)) => Some(d),
-            _ => None,
+            _ => { sigha_base::law!(catchall); None },
         };
         let Some(ap) = ap else { continue };
         
@@ -174,7 +174,7 @@ fn walk(
                     let xobjs = res.get("XObject").and_then(|o| deref_dict(pdf, o));
                     let id = xobjs.as_ref().and_then(|d| d.get(nm.as_str())).and_then(|o| match o {
                         Obj::Ref(n, g) => Some((*n, *g)),
-                        _ => None,
+                        _ => { sigha_base::law!(catchall); None },
                     });
                     if let Some(id) = id
                         && let Some(Obj::Stream(stream)) = pdf.object(id.0, id.1).ok().flatten() {
@@ -211,21 +211,21 @@ pub(crate) fn float_of(o: &Obj) -> Option<f32> {
     match o {
         Obj::Int(i) => Some(*i as f32),
         Obj::Real(f) => Some(*f as f32),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
 pub(crate) fn int_of(o: &Obj) -> Option<i64> {
     match o {
         Obj::Int(i) => Some(*i),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
 fn deref_dict(pdf: &Pdf, o: &Obj) -> Option<Dict> {
     match deref(pdf, o) {
         Obj::Dict(d) => Some(d),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 

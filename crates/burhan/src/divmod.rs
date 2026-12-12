@@ -465,3 +465,127 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ),
     ])
 }
+
+// The declarations below use this: the import sits with them so that adding
+// a cell moves no theorem down a line.
+use crate::cells::{cell, test, theorem};
+
+// ---------------------------------------------------------------------------
+// The cells of the `divmod` row: this is the module that defines division with remainder.
+//
+// One `cell!` per column, in the order the matrix prints them. A pull request
+// that proves something about `divmod` edits this block and no other file, which
+// is the point: the matrix was one tsv that every theorem pull request edited.
+// `cargo xtask matrix --check` refuses a cell declared twice, a malformed one,
+// and one the generated page does not carry.
+// ---------------------------------------------------------------------------
+
+cell! {
+    row: "divmod",
+    column: "commutative",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "`DivMod(a, k, q, r, w)` is a 5-ary relation whose two naturals have different roles, dividend and divisor; swapping them is a different division, not the same law",
+}
+
+cell! {
+    row: "divmod",
+    column: "associative",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "there is no nested division to associate: the relation fixes one divisor",
+}
+
+cell! {
+    row: "divmod",
+    column: "distributive-left",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "divmod",
+    column: "distributive-right",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "a relation does not distribute over an operation",
+}
+
+cell! {
+    row: "divmod",
+    column: "identity",
+    state: "proved",
+    evidence: [theorem("divmod_identity", "divmod.rs", 172), test("crates/burhan/tests/proofs.rs::dividing_by_one_keeps_the_number")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "divmod",
+    column: "cancellation",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "cancellation presupposes a function from (a, k) to a quotient; `DivMod` is a relation, so there is no `a/k` to cancel on",
+}
+
+cell! {
+    row: "divmod",
+    column: "monotone",
+    state: "proved",
+    evidence: [theorem("remainder_le_divisor", "divmod.rs", 39), theorem("quotient_le_dividend", "divmod.rs", 47)],
+    risk: "-",
+    shape: "-",
+    note: "two monotonicities: the remainder against the divisor, the quotient against the dividend",
+}
+
+cell! {
+    row: "divmod",
+    column: "total",
+    state: "proved",
+    evidence: [theorem("divmod_total", "divmod.rs", 255), test("crates/burhan/tests/proofs.rs::division_is_total")],
+    risk: "-",
+    shape: "-",
+    note: "-",
+}
+
+cell! {
+    row: "divmod",
+    column: "distinct",
+    state: "proved",
+    evidence: [theorem("remainder_under_two", "divmod.rs", 56)],
+    risk: "-",
+    shape: "-",
+    note: "the divisor is the literal 2; there is no lemma for a general divisor",
+}
+
+cell! {
+    row: "divmod",
+    column: "injective",
+    state: "undefined",
+    evidence: [],
+    risk: "-",
+    shape: "operation",
+    note: "same: injectivity presupposes the function the relation does not give",
+}
+
+cell! {
+    row: "divmod",
+    column: "transport",
+    state: "unwritten",
+    evidence: [],
+    risk: "1",
+    shape: "-",
+    note: "no rule rewrites a DivMod or a Ceil, and every other shape has one (trans, le_congr_*, z_trans, pow_congr). docs/what-proves-what.md keeps the containment law a source check until it exists",
+}

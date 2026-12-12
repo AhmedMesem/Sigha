@@ -268,7 +268,7 @@ pub fn refusal(stream_type: u8) -> Option<&'static str> {
         0x87 => Some("E-AC-3 audio: the sync frame and its size codes are not parsed here"),
         0x06 => Some("private data this reader does not identify: the map names no codec and the payload has no sync this reader knows"),
         t if kind_of(t) == Kind::Other => Some("a stream type this reader does not know: it is named by its PID and left unread"),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 

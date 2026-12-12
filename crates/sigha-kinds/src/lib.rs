@@ -144,7 +144,10 @@ pub static KINDS: &[Kind] = &[
     Kind { kind: "video", format: "MP4", ext: "mp4", aliases: &["m4v", "mpeg4"], magic: Magic::Mp4Brand(&[b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"dash", b"MSNV"]), probe: b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00" },
     Kind { kind: "video", format: "QuickTime", ext: "mov", aliases: &["qt"], magic: Magic::Mp4Brand(&[b"qt  "]), probe: b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00" },
     Kind { kind: "video", format: "3GPP", ext: "3gp", aliases: &["3g2", "3gpp"], magic: Magic::Mp4Brand(&[b"3gp4", b"3gp5", b"3gp6", b"3gg6"]), probe: b"\x00\x00\x00\x18ftyp3gp4\x00\x00\x00\x00" },
-    Kind { kind: "video", format: "Matroska", ext: "mkv", aliases: &["mk3d"], magic: Magic::EbmlDoc(&[b"matroska"]), probe: b"\x1A\x45\xDF\xA3\x8Bmatroska" },
+    {
+        sigha_base::law!(kinds, "kinds: Matroska is named as Matroska audio by its own probe");
+        Kind { kind: "video", format: "Matroska", ext: "mkv", aliases: &["mk3d"], magic: Magic::EbmlDoc(&[b"matroska"]), probe: b"\x1A\x45\xDF\xA3\x8Bmatroska" }
+    },
     Kind { kind: "video", format: "WebM", ext: "webm", aliases: &[], magic: Magic::EbmlDoc(&[b"webm"]), probe: b"\x1A\x45\xDF\xA3\x84webm" },
     Kind { kind: "video", format: "FLV", ext: "flv", aliases: &[], magic: Magic::Prefix(b"FLV\x01"), probe: b"FLV\x01\x05\x00\x00\x00\x09" },
     Kind { kind: "video", format: "MPEG transport stream", ext: "ts", aliases: &["mts"], magic: Magic::Ts188, probe: b"G\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00G" },
@@ -220,8 +223,14 @@ fn matches(magic: &Magic, b: &[u8]) -> bool {
                 None => false,
             }
         }
-        Magic::Ts188 => b.len() > 188 && b[0] == 0x47 && b[188] == 0x47,
-        Magic::Ts192 => b.len() > 192 && b[0] == 0x47 && b[192] == 0x47,
+        Magic::Ts188 => {
+            sigha_base::law!(limits, unclassified);
+            b.len() > 188 && b[0] == 0x47 && b[188] == 0x47
+        }
+        Magic::Ts192 => {
+            sigha_base::law!(limits, unclassified);
+            b.len() > 192 && b[0] == 0x47 && b[192] == 0x47
+        }
         Magic::AnnexB(which) => annex_b(b, *which),
         Magic::Zip => b.starts_with(b"PK\x03\x04"),
         Magic::None => false,
@@ -259,6 +268,7 @@ pub fn mpeg_audio_layer(b: &[u8]) -> Option<u8> {
 
 /// Whether these bytes start an ADTS frame: 12 sync bits, layer 00.
 pub fn adts(b: &[u8]) -> bool {
+    sigha_base::law!(limits, unclassified);
     b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0
 }
 

@@ -72,6 +72,7 @@ pub fn read(bytes: &[u8]) -> Result<(Mesh, Report), Error> {
 }
 
 fn f32_at(b: &[u8], o: usize) -> Option<f64> {
+    sigha_base::law!(limits, unclassified);
     let at: [u8; 4] = b.get(o..o.checked_add(4)?)?.try_into().ok()?;
     Some(f32::from_le_bytes(at) as f64)
 }

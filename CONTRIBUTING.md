@@ -30,14 +30,78 @@ check names the command and the tree it ran on.
 
 ### The laws
 
-`castwrite` is a narrowing cast written straight into an output buffer, and
-`catchall` a catch-all match arm that answers `Ok` or `None` for a shape it does
-not handle. Each law checks the tree against a baseline in `gates/laws/` and
-prints the number of sites it checked and the number that are not in its list.
-Both directions fail: a site the tree has and the baseline does not is a decision
-nobody wrote down, and a baseline entry the tree no longer has is a list that
-stopped being true, so deleting a file cannot shrink the law. `cargo xtask laws
---list castwrite` prints the current list.
+`castwrite` is a narrowing cast written straight into an output buffer. `catchall`
+is a catch-all match arm that answers `Ok` or `None` for a shape it does not
+handle; `lzw` is a call into the one LZW decoder; `halfmb` is a write to the
+macroblock being parsed that lands after a helper which reads it; `kinds` is a
+defect the kind table is known for. Each law prints the number of sites it
+checked and how the tree disagrees with its record, and both directions fail: a
+site with no declaration is a decision nobody wrote down, and a declaration with
+no site is a record that stopped being true, so deleting the code cannot shrink
+the law.
+
+Four of them are declared where the site is, and their lists are gone with the
+rows they held - `catchall.txt` 120, `lzw.txt` 3, `halfmb.txt` 1, `kinds.txt` 1:
+
+    _ => { sigha_base::law!(catchall); Ok(None) }            // at the arm
+    sigha_base::law!(lzw);                                  // in the calling function
+    sigha_base::law!(halfmb, "the write is loop-carried and comes after the call");
+    sigha_base::law!(kinds, "kinds: Matroska is named as Matroska audio by its own probe");
+
+`halfmb` and `kinds` carry the sentence the gate computes at the site, so a
+declaration whose sentence no site computes is refused, and a reason cannot drift
+away from the code it is about. `lzw` is declared by position: the functions that
+call the decoder are what that law is.
+
+Why a row could not do this job, measured on 12 December 2026. On the tree at
+`5cfd1a5`, inserting one comment line above a `match` that carries a catch-all
+arm - changing no decision - printed
+
+    xtask laws: catchall: 120 sites checked, 2 not in the list, 2 dead entries
+
+and exited 1, because the two rows were keyed to the lines the comment moved and
+both arms were still there. The same insertion on a tree where the arms carry
+`law!(catchall)` prints
+
+    xtask laws: catchall: 120 sites checked, 0 with an arm that carries no declaration, 0 declarations where no such arm is
+
+and exits 0.
+
+The rest are still lists in `gates/laws/` - `limits`, `readers`, `limits-shared` -
+and `cargo xtask laws --list limits` prints one. `limits.txt` is 606 keys and
+nothing else: the class of a limit is written in `limits-classes.txt` and nowhere
+else, because a site with two columns in two files is a site with two answers. `casts.txt` is a list too, for the
+reason written in it: it is generated, and 1,772 of its 1,842 rows are unexamined.
+
+`limits-classes` is read as well, and it is the one list whose rows are not a
+whitelist: each row names a site the limits walk prints and the class that decides
+what that guard still needs - for all 606 sites the limits list names, not only
+the readers - `certified`, `provable`, `chain`, `witness`,
+`not-a-limit`, `saturation`, and `certificate hypothesis` for a site that is
+provable once the bound it assumes is written down. `provable` is not `proven`, and
+`provable with the bridge` is not either; that difference is why the file exists.
+
+A limit's class is moving to the site, one crate at a time. `law!(limits, witness,
+"the witness must name the input")` above the statement the limit is in is the same
+row the file held, written where the code is; `law!(limits, unclassified)` says the
+site has been found and not yet read. While the move is under way a site has one
+record and not two - a row in the file or a declaration beside the code - and a site
+that has both is refused, because two records of one decision is the thing this is
+removing. `sigha-squashfs` is converted: 9 sites, 3 classified and 6 `unclassified`.
+
+The counts as they stand on 12 December, for a reader and not for the gate: 111
+rows, 109 of them keyed to a site the walk finds, 20 `untestable`, 23
+`not-a-limit`, and 494 of the 606 sites with no class at all. Only the last is a
+pin. The two class counts are written here rather than pinned because a site moving
+from `untestable` to `witness` is a reclassification and not a regression, and a pin
+per word would demand a rebaseline for the change that is the work.
+
+A row whose guard the walk cannot see says `off-walk` and is counted against a pin
+that only goes down. Two rows are there today: `pdf.rs`'s object map, whose limit
+is compared inside `ObjectMap::write` where the walk sees a call rather than a
+comparison, and `webp/lossy.rs`, whose guard is a `let` with a saturating add. The
+walk does not read a `let`-bound guard yet; that is work still to do, not a thing
+this file can fix.
 
 ### The fixtures
 
@@ -274,10 +338,16 @@ a night after that paragraph was written and the conflicts did not stop: measure
 12 December, 47 of the 50 open pull requests conflicted on it, and taking it and the
 two generated matrix files out of git took the clean rebases from 1 to 14.
 
-The three data files the matrix is read from - `gates/matrix/burhan.tsv`,
-`unclaimed.tsv` and `unbound-tests.tsv` - stay in git, because a claim is written by
-a person. The page and the statements file `cargo xtask matrix` derives from them
-and from the crate are written to `target/matrix/` and published the same way.
+The matrix's cells are not a file: each one is a `cell!` declaration in
+`crates/burhan/src`, beside the theorem it is about, so a pull request that proves
+something edits the file it already edits and the 66 cells no longer meet in one
+tsv. Measured on 12 December, every merge conflict across the 34 open pull requests
+was in a shared data file - `gates/matrix/burhan.tsv`, `gates/laws/*.txt`,
+`docs/lanes.md` - and none was in code. The two lists beside the cells
+(`unclaimed.tsv`, `unbound-tests.tsv`) and the records of what a proof corrected
+(`burhan-records.tsv`) stay in git, because a person writes them. The page and the
+statements file `cargo xtask matrix` derives from all of it are written to
+`target/matrix/` and published the same way.
 
 The trailer is what a person needs, and it is checked: every commit a lane hands
 over carries `Lane:` and `Checked-by:`. What the checker no longer does is compare

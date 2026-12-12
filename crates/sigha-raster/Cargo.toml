@@ -12,3 +12,7 @@ name = "sigha_raster"
 path = "src/lib.rs"
 
 [dependencies]
+# For `law!`: the one limit in this crate records its class beside the code it
+# bounds. A declaration has to name the crate that owns the macro, and the
+# alternative is a law that is the exception to the grammar.
+sigha-base = { path = "../sigha-base" }

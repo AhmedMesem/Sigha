@@ -746,6 +746,7 @@ pub fn succ_inj(t: &Thm) -> Result<Thm, Error> {
 
 /// `S(Lit n) = Lit (n + 1)`: the numeral reading of a successor.
 pub fn succ_lit(n: u128) -> Result<Thm, Error> {
+    sigha_base::law!(limits, unclassified);
     let next = n.checked_add(1).ok_or(Error::Numeral("successor of u128::MAX, refused"))?;
     conclude(&[], &[], Prop::Eq(Expr::Succ(b(&Expr::Lit(n))), Expr::Lit(next)))
 }

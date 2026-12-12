@@ -9,14 +9,14 @@ pub(crate) fn object(pdf: &Pdf, id: Oid) -> Option<Obj> {
 pub(crate) fn dict_at(pdf: &Pdf, id: Oid) -> Option<Dict> {
     match object(pdf, id)? {
         Obj::Dict(d) => Some(d),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
 pub(crate) fn stream_at(pdf: &Pdf, id: Oid) -> Option<Stream> {
     match object(pdf, id)? {
         Obj::Stream(s) => Some(s),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -27,7 +27,7 @@ pub(crate) fn data_or_raw(pdf: &Pdf, s: &Stream) -> Vec<u8> {
 pub(crate) fn oid(o: &Obj) -> Option<Oid> {
     match o {
         Obj::Ref(n, g) => Some((*n, *g)),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn num(o: &Obj) -> Option<f32> {
     match o {
         Obj::Int(i) => Some(*i as f32),
         Obj::Real(r) => Some(*r as f32),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
@@ -49,14 +49,14 @@ pub(crate) fn deref(pdf: &Pdf, o: &Obj) -> Obj {
 pub(crate) fn deref_dict(pdf: &Pdf, o: &Obj) -> Option<Dict> {
     match deref(pdf, o) {
         Obj::Dict(d) => Some(d),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 
 pub(crate) fn name_str(o: &Obj) -> Option<&str> {
     match o {
         Obj::Name(n) => Some(n.as_str()),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     }
 }
 

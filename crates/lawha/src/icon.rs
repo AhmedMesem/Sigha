@@ -40,6 +40,7 @@ fn inside(x: f32, y: f32) -> bool {
         
         let ang = dx.atan2(-dy).to_degrees().rem_euclid(360.0);
         if (ang - start).rem_euclid(360.0) <= sweep {
+            sigha_base::law!(limits, unclassified);
             return true;
         }
     }

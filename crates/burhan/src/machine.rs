@@ -76,7 +76,7 @@ pub fn certify_no_overflow(expr: &Expr, pre: &[Prop], proofs: &[Thm]) -> Result<
 }
 fn walk(e: &Expr, pre: &[Prop], proofs: &[Thm], n: &mut usize) -> Result<(), CertError> {
     match e {
-        Expr::Var(_) => Ok(()),
+        Expr::Var(_) => { sigha_base::law!(catchall); Ok(()) },
         Expr::App(_, _) => Err(CertError::Named(e.clone())),
         Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
         Expr::Succ(a) => {

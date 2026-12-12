@@ -427,7 +427,7 @@ pub fn read(bytes: &[u8]) -> Result<(Drawing, Report), Error> {
             let b = match &e.kind {
                 Geometry::Insert { block, .. } => Some(*block),
                 Geometry::Dimension { block: Some(b), .. } => Some(*b),
-                _ => None,
+                _ => { sigha_base::law!(catchall); None },
             };
             if let Some(i) = b
                 && let Some(slot) = placed.get_mut(i as usize)
@@ -619,6 +619,7 @@ fn layer_row(r: &mut Reader<'_>, rec: &[(i32, &[u8])]) {
     };
     let mut layer = Layer::new(name.clone(), color);
     layer.linetype = s_of(rec, 6).map(|b| text_of(trim(b), &mut r.non_utf8));
+    sigha_base::law!(limits, unclassified);
     layer.lineweight_mm = i_of(rec, 370).filter(|v| *v > 0).map(|v| v as f32 / 100.0);
     layer.off = i_of(rec, 62).map(|c| c < 0).unwrap_or(false);
     layer.frozen = flags & 1 != 0;
@@ -850,7 +851,7 @@ fn entity_record(r: &mut Reader<'_>, kind: &str, rec: &[(i32, &[u8])], sink: Sin
             s_of(rec, 2).map(|b| text_of(trim(b), &mut r.non_utf8))
         }
         Geometry::Dimension { block: None, .. } => s_of(rec, 2).map(|b| text_of(trim(b), &mut r.non_utf8)),
-        _ => None,
+        _ => { sigha_base::law!(catchall); None },
     };
     let index = match sink {
         Sink::Model => r.dwg.entities.len(),

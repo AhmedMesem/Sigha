@@ -114,6 +114,7 @@ fn header(bytes: &[u8]) -> Result<(Encoding, Vec<Element>, usize), Error> {
         }
         lines.push(text.to_string());
         if lines.len() > 4096 {
+            sigha_base::law!(limits, unclassified);
             return Err(mal("header", "the header is longer than any PLY header"));
         }
     }
@@ -183,6 +184,7 @@ impl Body<'_> {
                 tok.parse::<f64>().map_err(|_| mal(what, format!("{} is not a number", tok)))
             }
             None => {
+                sigha_base::law!(limits, unclassified);
                 let end = self.at.checked_add(ty.size()).ok_or_else(|| mal(what, "offset overflow"))?;
                 let b = self.bin.get(self.at..end).ok_or_else(|| mal(what, "the file ends before the data does"))?;
                 self.at = end;
@@ -193,6 +195,7 @@ impl Body<'_> {
     fn index(&mut self, ty: Ty, what: &str) -> Result<usize, Error> {
         let v = self.number(ty, what)?;
         if !(v >= 0.0) || v.fract() != 0.0 || v > 4_294_967_295.0 {
+            sigha_base::law!(limits, unclassified);
             return Err(mal(what, format!("{} is not an index", v)));
         }
         Ok(v as usize)

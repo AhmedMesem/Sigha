@@ -1,12 +1,34 @@
 //! The claims matrix, checked in both directions.
 //!
-//! `gates/matrix/burhan.tsv` is one line per cell: the row, the column, the
-//! state, the evidence, a risk and a note. `gates/matrix/unclaimed.tsv` is one
-//! line per theorem of the crate that no cell names, with the reason it is not
-//! a cell. This command reads both and checks them against the tree.
+//! A cell is a `cell!` declaration in `crates/burhan`: the row, the column, the
+//! state, the evidence, a risk, a shape and a note, written beside the theorem it
+//! is about. `gates/matrix/unclaimed.tsv` is one line per theorem of the crate
+//! that no cell names, with the reason it is not a cell, and
+//! `gates/matrix/unbound-tests.tsv` is the same for a test. This command reads
+//! all three and checks them against the tree.
 //!
-//! Three rules, and each one exists because the other direction is invisible:
+//! Why the cells are read out of the source and not out of a data file: the
+//! matrix was `gates/matrix/burhan.tsv`, 66 cells in one file, and every theorem
+//! pull request edited it. Measured on 12 December, every merge conflict across
+//! the 34 open pull requests was in a shared data file - that tsv,
+//! `gates/laws/*.txt`, `docs/lanes.md` - and none was in code. Collecting the
+//! declarations at run time would take `inventory` or `linkme` and this tree
+//! takes no third-party code, so the reader is this scan.
 //!
+//! A scan can lose a cell without saying so, which is what the rules below are
+//! for, and each one exists because the other direction is invisible:
+//!
+//! - A declaration must be readable. The reader refuses a `cell!` it cannot
+//!   parse, a field it does not know, a word that is not one of the vocabulary's,
+//!   and a state whose shape or risk contradicts it. It never skips: a scan that
+//!   skips what it does not understand reports a table it did not see.
+//! - A cell is one claim. The same `(row, column)` declared twice is refused, and
+//!   so is a place in the grid - `ROWS` by `COLUMNS` - that nobody declared,
+//!   because the page would print `undefined` there and nobody would have decided
+//!   it.
+//! - A declaration the page does not carry is refused. The page check names the
+//!   cell, so a renderer that drops a row, a column or a mark is a failure and not
+//!   a page that looks complete.
 //! - A cell's evidence must resolve. A `proved` cell names a theorem and the
 //!   file it is in; a `refuted` cell names a test, because a counterexample
 //!   nobody asserts is a claim and not a finding. A theorem that moved to
@@ -24,8 +46,8 @@
 //! were, and every pull request regenerated them, so every pull request conflicted
 //! with every other one on them. Measured on 12 December: 47 of the 50 open pull
 //! requests conflicted on `.github/LANES.md` alone, and rebasing them with the
-//! generated files resolved took the clean ones from 1 to 14. The three data files
-//! stay in git - a claim is written by a person - and the two generated files are
+//! generated files resolved took the clean ones from 1 to 14. The two lists stay
+//! in git - a reason is written by a person - and the two generated files are
 //! written to `target/matrix/` and published by the run that checked them.
 //!
 //! `--check` therefore verifies what it just produced instead of comparing it with
@@ -33,18 +55,23 @@
 //! diff against the last commit: a renderer that changed its prose without
 //! changing a cell is no longer refused, and it is visible in the published page
 //! instead. What it keeps is every rule below, and the page itself: every row, one
-//! mark per column, and each mark the state the data gives that cell.
+//! mark per column, and each mark the state the declaration gives that cell.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const CELLS: &str = "gates/matrix/burhan.tsv";
+const CELL_TREE: &str = "crates/burhan";
+const RECORDS: &str = "gates/matrix/burhan-records.tsv";
 const UNCLAIMED: &str = "gates/matrix/unclaimed.tsv";
 const UNBOUND: &str = "gates/matrix/unbound-tests.tsv";
 const TESTS: &str = "crates/burhan/tests";
 const SRC: &str = "crates/burhan/src";
 const PAGE: &str = "target/matrix/burhan-matrix.md";
 const STATEMENTS: &str = "target/matrix/burhan-statements.tsv";
+
+/// The rows, in the order the page prints them. A row a declaration names and
+/// this list does not is a row nobody decided where to put.
+const ROWS: [&str; 6] = ["add", "mul", "le", "divmod", "pow", "z"];
 
 /// The columns, in the order the page prints them. A column the data has and
 /// this list does not is a column nobody decided where to put.
@@ -85,11 +112,28 @@ const TEST_REASONS: [&str; 7] = [
 
 const STATES: [&str; 4] = ["proved", "refuted", "unwritten", "undefined"];
 
+/// The risks: the three a cell that is not proved can carry, and `-` on every
+/// cell that is not `unwritten`. A risk on a proved cell is a number nobody
+/// reads, and the page would not print it, so the reader refuses it.
+const RISKS: [&str; 4] = ["1", "2", "3", "-"];
+
+/// The records a proof leaves about a cell, in `gates/matrix/burhan-records.tsv`:
+/// what an estimate said before the proof read it, what a statement said, and the
+/// wording a proof has not yet had to read.
+const RECORD_KINDS: [&str; 3] = ["wrong-estimate", "wrong-statement", "wording-review"];
+
 /// The three category errors a cell can be. An `undefined` cell that does not
 /// say which one it is has not been read, and a cell that is not `undefined`
 /// cannot be any of them.
 const SHAPES: [&str; 3] = ["order", "operation", "second-operation"];
 
+/// One cell, as a `cell!` declaration wrote it.
+///
+/// The fields are text: the reader is a source scan, so the words arrive as the
+/// author wrote them, and each one is checked against the vocabulary before it
+/// reaches the page. `at` is where the declaration is, for a message that has to
+/// point at one of two.
+#[derive(Debug)]
 struct Cell {
     row: String,
     column: String,
@@ -98,74 +142,594 @@ struct Cell {
     risk: String,
     note: String,
     shape: String,
+    at: String,
 }
 
 impl Cell {
     /// The name every message uses. A cell is `row/column` everywhere: in the
-    /// data, in the generated page, and in a failure.
+    /// declaration, in the generated page, and in a failure.
     fn name(&self) -> String {
         format!("{}/{}", self.row, self.column)
     }
+
+    /// Everything the declaration said, in one line, for the fingerprint: two
+    /// cell sets that differ anywhere must hash differently. The line the
+    /// declaration is on is left out - a line moves and a cell does not.
+    fn canonical(&self) -> String {
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\n",
+            self.name(),
+            self.state,
+            self.evidence,
+            self.risk,
+            self.shape,
+            self.note
+        )
+    }
 }
 
-fn read_cells(path: &Path) -> Result<Vec<Cell>, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut out = Vec::new();
-    for (n, line) in text.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 7 {
-            return Err(format!(
-                "{}:{}: a cell has seven columns (row, column, state, evidence, risk, note, shape); this line has {}",
-                path.display(),
-                n + 1,
-                f.len()
-            ));
-        }
-        if f[2] == "undefined" && !SHAPES.contains(&f[6]) {
-            return Err(format!(
-                "{}:{}: an `undefined` cell says which category error it is ({}); this one says `{}`",
-                path.display(),
-                n + 1,
-                SHAPES.join(", "),
-                f[6]
-            ));
-        }
-        if f[2] != "undefined" && f[6] != "-" {
-            return Err(format!(
-                "{}:{}: `{}` carries the shape `{}`, and only an `undefined` cell has one",
-                path.display(),
-                n + 1,
-                f[2],
-                f[6]
-            ));
-        }
-        if !STATES.contains(&f[2]) {
-            return Err(format!(
-                "{}:{}: `{}` is not a state; the four are {}",
-                path.display(),
-                n + 1,
-                f[2],
-                STATES.join(", ")
-            ));
-        }
-        out.push(Cell {
-            row: f[0].to_string(),
-            column: f[1].to_string(),
-            state: f[2].to_string(),
-            evidence: f[3].to_string(),
-            risk: f[4].to_string(),
-            note: f[5].to_string(),
-            shape: f[6].to_string(),
-        });
+/// The seven fields a declaration carries, in the order a message lists them.
+const FIELD_NAMES: [&str; 7] = ["row", "column", "state", "evidence", "risk", "shape", "note"];
+
+/// A reader over the inside of one `cell!`.
+///
+/// It is not a Rust parser: it reads the one shape a declaration is written in,
+/// and it answers an error for anything else rather than skipping to the next
+/// field. Skipping is the failure this whole module exists to refuse - a scan
+/// that walks past what it does not understand reports a table it did not see.
+struct Fields<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl<'a> Fields<'a> {
+    fn new(text: &'a str) -> Self {
+        Fields { text, at: 0 }
     }
-    if out.is_empty() {
-        return Err(format!("{}: no cells", path.display()));
+
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    /// Whitespace, `//` to the end of the line, and `/* */` including the nesting
+    /// Rust allows. A comment between two fields is not a field, and anything else
+    /// ends the trivia: it is the next field's name, a brace, or the end.
+    fn trivia(&mut self) -> Result<(), String> {
+        loop {
+            let Some(b) = self.peek() else { return Ok(()) };
+            let next = self.text.as_bytes().get(self.at + 1).copied();
+            if b.is_ascii_whitespace() {
+                self.at += 1;
+            } else if b == b'/' && next == Some(b'/') {
+                self.at = past_line_comment(self.text.as_bytes(), self.at);
+            } else if b == b'/' && next == Some(b'*') {
+                self.at = past_block_comment(self.text.as_bytes(), self.at)?;
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    fn ident(&mut self) -> Option<String> {
+        let start = self.at;
+        while let Some(b) = self.peek() {
+            if b.is_ascii_alphanumeric() || b == b'_' {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+        if self.at == start {
+            None
+        } else {
+            Some(self.text[start..self.at].to_string())
+        }
+    }
+
+    fn number(&mut self) -> Option<u32> {
+        let start = self.at;
+        while let Some(b) = self.peek() {
+            if b.is_ascii_digit() {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+        if self.at == start {
+            None
+        } else {
+            self.text[start..self.at].parse().ok()
+        }
+    }
+
+    fn eat(&mut self, b: u8) -> bool {
+        if self.peek() == Some(b) {
+            self.at += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, b: u8, what: &str) -> Result<(), String> {
+        if self.eat(b) {
+            Ok(())
+        } else {
+            Err(format!("expected {what}, and the declaration has {}", self.found()))
+        }
+    }
+
+    /// What is here, for a message: the next few bytes, or the end.
+    fn found(&self) -> String {
+        if self.peek().is_none() {
+            return "nothing left".to_string();
+        }
+        let end = (self.at + 12).min(self.text.len());
+        format!("`{}`", String::from_utf8_lossy(&self.text.as_bytes()[self.at..end]))
+    }
+
+    /// A string literal, unescaped. The four escapes are the four a declaration
+    /// needs; anything else is refused rather than passed through, because a
+    /// value the reader guesses is a value the page prints wrong.
+    fn string(&mut self) -> Result<String, String> {
+        self.expect(b'"', "a string literal")?;
+        let mut out = String::new();
+        loop {
+            match self.peek() {
+                None => return Err("a string literal is never closed".to_string()),
+                Some(b'"') => {
+                    self.at += 1;
+                    return Ok(out);
+                }
+                Some(b'\\') => {
+                    self.at += 1;
+                    match self.peek() {
+                        Some(b'n') => {
+                            out.push('\n');
+                            self.at += 1;
+                        }
+                        Some(b't') => {
+                            out.push('\t');
+                            self.at += 1;
+                        }
+                        Some(b'\\') => {
+                            out.push('\\');
+                            self.at += 1;
+                        }
+                        Some(b'"') => {
+                            out.push('"');
+                            self.at += 1;
+                        }
+                        _ => {
+                            return Err(
+                                "a string literal carries an escape the reader does not know; it knows \\n, \\t, \\\\ and \\\""
+                                    .to_string(),
+                            );
+                        }
+                    }
+                }
+                Some(_) => {
+                    let ch = match self.text[self.at..].chars().next() {
+                        Some(c) => c,
+                        None => return Err("a string literal ends early".to_string()),
+                    };
+                    out.push(ch);
+                    self.at += ch.len_utf8();
+                }
+            }
+        }
+    }
+}
+
+/// Every `.rs` file under `dir`, sorted, with `target/` left out.
+///
+/// The population is the whole crate and not a list of files: a declaration in a
+/// file the reader was not told about is a cell the page would not carry, and a
+/// list of files is a thing to forget.
+fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut here: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    here.sort();
+    for path in here {
+        if path.is_dir() {
+            if path.file_name().and_then(|n| n.to_str()) == Some("target") {
+                continue;
+            }
+            rs_files(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// The index just past a `//` comment that starts at `at`: the newline, or the
+/// end of the file.
+fn past_line_comment(bytes: &[u8], at: usize) -> usize {
+    let mut i = at;
+    while i < bytes.len() && bytes[i] != b'\n' {
+        i += 1;
+    }
+    i
+}
+
+/// The index just past a `/* */` comment that starts at `at`, nesting included.
+fn past_block_comment(bytes: &[u8], at: usize) -> Result<usize, String> {
+    let mut i = at + 2;
+    let mut nest = 1usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            nest += 1;
+            i += 2;
+        } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+            nest -= 1;
+            i += 2;
+            if nest == 0 {
+                return Ok(i);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    Err("a `/*` comment is never closed".to_string())
+}
+
+/// The index just past a string literal that starts at `at`.
+fn past_string(bytes: &[u8], at: usize) -> usize {
+    let mut i = at + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+/// Every `cell!` invocation in one file's text, with the line each one starts on.
+///
+/// The reader finds the token `cell!` in code and not in a comment or a string,
+/// takes the braces that follow it, and hands the inside to `parse_cell`. A
+/// `cell!` in code with no braces after it is a failure and not a skip: it is a
+/// declaration somebody wrote that this reader could not see.
+fn invocations(text: &str) -> Result<Vec<(usize, String)>, String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => i = past_line_comment(bytes, i),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => i = past_block_comment(bytes, i)?,
+            b'"' => i = past_string(bytes, i),
+            b'c' if bytes[i..].starts_with(b"cell!") => {
+                let before = if i == 0 { b' ' } else { bytes[i - 1] };
+                if before.is_ascii_alphanumeric() || before == b'_' {
+                    i += 1;
+                    continue;
+                }
+                let line = 1 + bytes[..i].iter().filter(|b| **b == b'\n').count();
+                let mut skip = Fields::new(text);
+                skip.at = i + 5;
+                skip.trivia().map_err(|e| format!("line {line}: {e}"))?;
+                if bytes.get(skip.at) != Some(&b'{') {
+                    return Err(format!(
+                        "line {line}: `cell!` is not followed by `{{`, and the reader takes the braces that follow it"
+                    ));
+                }
+                let (body, after) = braced(text, skip.at).map_err(|e| format!("line {line}: {e}"))?;
+                out.push((line, body));
+                i = after;
+            }
+            _ => i += 1,
+        }
     }
     Ok(out)
+}
+
+/// The text between the brace at `at` and the one that closes it, and where that
+/// closing brace ends. Strings and comments are walked over, so a brace in a note
+/// is not a brace.
+fn braced(text: &str, at: usize) -> Result<(String, usize), String> {
+    let bytes = text.as_bytes();
+    let mut i = at;
+    let mut depth = 0usize;
+    let start = at + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    return Ok((text[start..i - 1].to_string(), i));
+                }
+            }
+            b'"' => i = past_string(bytes, i),
+            b'/' if bytes.get(i + 1) == Some(&b'/') => i = past_line_comment(bytes, i),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => i = past_block_comment(bytes, i)?,
+            _ => i += 1,
+        }
+    }
+    Err("a `cell!` is never closed: the braces that follow it do not balance".to_string())
+}
+
+/// One `cell!` body, as a `Cell`.
+///
+/// Every field is required and no field may be written twice. The words are
+/// checked against the vocabulary the page can print, and the three pairs that
+/// have to agree do: `undefined` with a shape and only `undefined` with one,
+/// `unwritten` with a risk and only `unwritten` with one. A word outside the
+/// vocabulary is refused here even though the crate would not compile either -
+/// the page is what this command produces, and a page with a state it cannot
+/// render is a page that says something nobody decided.
+fn parse_cell(rel: &str, line: usize, body: &str) -> Result<Cell, String> {
+    let at = |m: String| format!("{rel}:{line}: {m}");
+    let mut f = Fields::new(body);
+    let mut got: BTreeMap<String, String> = BTreeMap::new();
+    let mut evidence: Vec<String> = Vec::new();
+    f.trivia().map_err(at)?;
+    while f.peek().is_some() {
+        let name = match f.ident() {
+            Some(n) => n,
+            None => {
+                return Err(at(format!(
+                    "a field name is expected, and the declaration has {}",
+                    f.found()
+                )));
+            }
+        };
+        if !FIELD_NAMES.contains(&name.as_str()) {
+            return Err(at(format!(
+                "`{name}` is not a field of a cell; the seven are {}",
+                FIELD_NAMES.join(", ")
+            )));
+        }
+        if got.contains_key(&name) {
+            return Err(at(format!("`{name}` is written twice")));
+        }
+        f.trivia().map_err(at)?;
+        f.expect(b':', "`:` after a field name").map_err(at)?;
+        f.trivia().map_err(at)?;
+        if name == "evidence" {
+            f.expect(b'[', "`[` after `evidence:`").map_err(at)?;
+            loop {
+                f.trivia().map_err(at)?;
+                if f.eat(b']') {
+                    break;
+                }
+                let kind = match f.ident() {
+                    Some(k) => k,
+                    None => {
+                        return Err(at(format!(
+                            "an evidence piece is `theorem(..)` or `test(..)`, and the declaration has {}",
+                            f.found()
+                        )));
+                    }
+                };
+                f.trivia().map_err(at)?;
+                f.expect(b'(', "`(` after an evidence kind").map_err(at)?;
+                match kind.as_str() {
+                    "theorem" => {
+                        f.trivia().map_err(at)?;
+                        let tname = f.string().map_err(at)?;
+                        f.trivia().map_err(at)?;
+                        f.expect(b',', "`,` between a theorem's name and its file")
+                            .map_err(at)?;
+                        f.trivia().map_err(at)?;
+                        let file = f.string().map_err(at)?;
+                        f.trivia().map_err(at)?;
+                        f.expect(b',', "`,` between a theorem's file and its line")
+                            .map_err(at)?;
+                        f.trivia().map_err(at)?;
+                        let number = match f.number() {
+                            Some(n) => n,
+                            None => return Err(at("a theorem's line is a number".to_string())),
+                        };
+                        f.trivia().map_err(at)?;
+                        f.expect(b')', "`)` after a theorem's line").map_err(at)?;
+                        evidence.push(format!("theorem {tname} {file}:{number}"));
+                    }
+                    "test" => {
+                        f.trivia().map_err(at)?;
+                        let path = f.string().map_err(at)?;
+                        f.trivia().map_err(at)?;
+                        f.expect(b')', "`)` after a test's path").map_err(at)?;
+                        evidence.push(format!("test {path}"));
+                    }
+                    other => {
+                        return Err(at(format!(
+                            "`{other}` is not an evidence kind; the two are theorem and test"
+                        )));
+                    }
+                }
+                f.trivia().map_err(at)?;
+                if f.eat(b',') {
+                    continue;
+                }
+                f.expect(b']', "`,` or `]` after an evidence piece").map_err(at)?;
+                break;
+            }
+            got.insert(name, String::new());
+        } else {
+            let value = f.string().map_err(at)?;
+            got.insert(name, value);
+        }
+        f.trivia().map_err(at)?;
+        if f.eat(b',') {
+            f.trivia().map_err(at)?;
+            continue;
+        }
+        break;
+    }
+    f.trivia().map_err(at)?;
+    if f.peek().is_some() {
+        return Err(at(format!(
+            "the declaration carries {} after its last field",
+            f.found()
+        )));
+    }
+    let missing: Vec<&str> = FIELD_NAMES
+        .iter()
+        .copied()
+        .filter(|n| !got.contains_key(*n))
+        .collect();
+    if !missing.is_empty() {
+        return Err(at(format!(
+            "a cell carries {}; this one has no {}",
+            FIELD_NAMES.join(", "),
+            missing.join(", ")
+        )));
+    }
+    let row = got["row"].clone();
+    let column = got["column"].clone();
+    let state = got["state"].clone();
+    let risk = got["risk"].clone();
+    let shape = got["shape"].clone();
+    let note = got["note"].clone();
+    if !ROWS.contains(&row.as_str()) {
+        return Err(at(format!("`{row}` is not a row; the six are {}", ROWS.join(", "))));
+    }
+    if !COLUMNS.contains(&column.as_str()) {
+        return Err(at(format!(
+            "`{column}` is not a column; the eleven are {}",
+            COLUMNS.join(", ")
+        )));
+    }
+    if !STATES.contains(&state.as_str()) {
+        return Err(at(format!(
+            "`{state}` is not a state; the four are {}",
+            STATES.join(", ")
+        )));
+    }
+    if !RISKS.contains(&risk.as_str()) {
+        return Err(at(format!(
+            "`{risk}` is not a risk; the four are {}",
+            RISKS.join(", ")
+        )));
+    }
+    if shape != "-" && !SHAPES.contains(&shape.as_str()) {
+        return Err(at(format!(
+            "`{shape}` is not a shape; the three are {}, and every cell that is not undefined says -",
+            SHAPES.join(", ")
+        )));
+    }
+    if state == "undefined" && shape == "-" {
+        return Err(at(
+            "an `undefined` cell says which category error it is; this one says `-`".to_string(),
+        ));
+    }
+    if state != "undefined" && shape != "-" {
+        return Err(at(format!(
+            "`{state}` carries the shape `{shape}`, and only an `undefined` cell has one"
+        )));
+    }
+    if state == "unwritten" && risk == "-" {
+        return Err(at(
+            "an `unwritten` cell carries the risk it would be: 1, 2 or 3".to_string(),
+        ));
+    }
+    if state != "unwritten" && risk != "-" {
+        return Err(at(format!(
+            "`{state}` carries the risk `{risk}`, and only an `unwritten` cell has one"
+        )));
+    }
+    if note.trim().is_empty() {
+        return Err(at("a cell's note is at least `-`".to_string()));
+    }
+    Ok(Cell {
+        row,
+        column,
+        state,
+        evidence: if evidence.is_empty() {
+            "-".to_string()
+        } else {
+            evidence.join("; ")
+        },
+        risk,
+        note,
+        shape,
+        at: format!("{rel}:{line}"),
+    })
+}
+
+/// Every cell one file's text declares.
+fn cells_in_text(rel: &str, text: &str) -> Result<Vec<Cell>, String> {
+    let mut out = Vec::new();
+    for (line, body) in invocations(text).map_err(|e| format!("{rel}: {e}"))? {
+        out.push(parse_cell(rel, line, &body)?);
+    }
+    Ok(out)
+}
+
+/// Every cell the crate declares, from every `.rs` file under it.
+fn scan_cells(root: &Path) -> Result<Vec<Cell>, String> {
+    let mut files = Vec::new();
+    rs_files(&root.join(CELL_TREE), &mut files)?;
+    files.sort();
+    let mut out = Vec::new();
+    for path in &files {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.extend(cells_in_text(&rel, &text)?);
+    }
+    if out.is_empty() {
+        return Err(format!(
+            "{CELL_TREE}: no `cell!` declaration in the crate, and the matrix is the whole of it"
+        ));
+    }
+    // The page's order is the order of `ROWS` and `COLUMNS`, not the order of the
+    // files and not the order the declarations were written in: a cell that moves
+    // between files, or a theorem that gains its cell later, does not move on the
+    // page. Sorting here is what makes every table below it stable.
+    let row_of = |name: &str| ROWS.iter().position(|r| *r == name).unwrap_or(ROWS.len());
+    let column_of = |name: &str| COLUMNS.iter().position(|c| *c == name).unwrap_or(COLUMNS.len());
+    out.sort_by_key(|c| (row_of(&c.row), column_of(&c.column)));
+    Ok(out)
+}
+
+/// The rules that need the whole set: one cell per place in the grid, and no
+/// place declared twice.
+///
+/// The grid is `ROWS` by `COLUMNS` and every place in it is a claim, so a place
+/// nobody declared is a cell the page would print as `undefined` without anyone
+/// having decided it. That is the direction a scan loses without saying so, and
+/// it is why this is a failure and not a note.
+fn grid_failures(cells: &[Cell]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut places: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for c in cells {
+        places.entry(c.name()).or_default().push(c.at.as_str());
+    }
+    for (name, at) in &places {
+        if at.len() > 1 {
+            out.push(format!(
+                "{name}: declared {} times, at {}, and a cell is one claim",
+                at.len(),
+                at.join(" and ")
+            ));
+        }
+    }
+    for row in ROWS {
+        for column in COLUMNS {
+            let name = format!("{row}/{column}");
+            if !places.contains_key(&name) {
+                out.push(format!(
+                    "{name}: the grid is {} rows by {} columns and this cell is not declared",
+                    ROWS.len(),
+                    COLUMNS.len()
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// `(name, reason, file)` for every theorem no cell names.
@@ -271,19 +835,72 @@ fn tests_in(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 
-/// The estimates the proofs corrected, from the data file's own header. A
-/// record, because a table that only shows what is still wrong teaches nobody
-/// how wrong it was.
-fn wrong_estimates(path: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("# wrong-estimate ") {
-                out.push(rest.trim().to_string());
-            }
+/// One record a proof left about a cell.
+///
+/// A record is not a cell: it says what an estimate or a statement said before a
+/// proof read it, and it belongs to a cell rather than describing one. It stays in
+/// git because it is written by a person, and it is read strictly so that a record
+/// about a cell that does not exist is refused instead of printed under a heading
+/// that has lost its subject.
+struct Record {
+    kind: String,
+    cell: String,
+    text: String,
+}
+
+impl Record {
+    /// The line the page prints. A wording review reads as a sentence about the
+    /// cell (`pow/identity: ...`); a record of what an estimate said already
+    /// begins with a verb (`le/cancellation said it needed a lemma`).
+    fn line(&self) -> String {
+        if self.kind == "wording-review" {
+            format!("{}: {}", self.cell, self.text)
+        } else {
+            format!("{} {}", self.cell, self.text)
         }
     }
-    out
+}
+
+/// `kind<TAB>cell<TAB>text` for every record, in the order the file writes them.
+fn read_records(path: &Path) -> Result<Vec<Record>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 3 {
+            return Err(format!(
+                "{}:{}: a record is kind, cell and text; this line has {}",
+                path.display(),
+                n + 1,
+                f.len()
+            ));
+        }
+        if !RECORD_KINDS.contains(&f[0]) {
+            return Err(format!(
+                "{}:{}: `{}` is not a record kind; the three are {}",
+                path.display(),
+                n + 1,
+                f[0],
+                RECORD_KINDS.join(", ")
+            ));
+        }
+        if f[1].trim().is_empty() || f[2].trim().is_empty() {
+            return Err(format!(
+                "{}:{}: a record names a cell and says something about it",
+                path.display(),
+                n + 1
+            ));
+        }
+        out.push(Record {
+            kind: f[0].to_string(),
+            cell: f[1].to_string(),
+            text: f[2].trim().to_string(),
+        });
+    }
+    Ok(out)
 }
 
 /// The crate has to build before any cell in it is `proved`. A cell says a
@@ -360,9 +977,10 @@ fn crate_fingerprint(root: &Path) -> Result<String, String> {
     //
     // What it must include is everything that can change the output. That is the
     // theorem names (a new or renamed theorem changes `unclaimed` and can claim a
-    // cell) and the test names (they are what `unbound-tests.tsv` counts). If a
-    // future reading is added, it goes in here, or the stamp passes a change that
-    // matters - which is worse than re-measuring too often.
+    // cell), the test names (they are what `unbound-tests.tsv` counts) and the
+    // cells (they are the page). If a future reading is added, it goes in here, or
+    // the stamp passes a change that matters - which is worse than re-measuring
+    // too often.
     let mut files: Vec<PathBuf> = Vec::new();
     for dir in [SRC, TESTS] {
         let path = root.join(dir);
@@ -407,6 +1025,15 @@ fn crate_fingerprint(root: &Path) -> Result<String, String> {
             h ^= b'\t' as u64;
             h = h.wrapping_mul(0x100_0000_01b3);
         }
+        // The cells are the page now, so a cell that changes is a change of the
+        // thing the stamp is about. The declaration's text and not its line: a
+        // cell that moved is the same cell.
+        for cell in cells_in_text(&name, &text).unwrap_or_default() {
+            for b in cell.canonical().bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+        }
     }
     Ok(format!("{h:016x}"))
 }
@@ -439,47 +1066,25 @@ fn test_names(text: &str) -> Vec<String> {
 /// What `origin/main` says each cell is. A branch that turns a `proved` cell back
 /// into `unwritten` is not a conflict, it is a regression: the numbers get worse
 /// when it lands, and nothing in the diff says so.
+///
+/// It reads the declarations main carries, not a data file: `git ls-tree` names
+/// the crate's files on main and `git show` gives each one's text. Until the
+/// declarations landed on main this answers with no cells, which makes the rule
+/// silent for exactly the patch that moves them; the floor and the grid check are
+/// what hold that patch.
 fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
-    let text = git(root, &["show", &format!("origin/main:{CELLS}")])?;
+    let listing = git(root, &["ls-tree", "-r", "--name-only", "origin/main", CELL_TREE])?;
     let mut out = BTreeMap::new();
-    for line in text.lines() {
-        if line.starts_with('#') || line.trim().is_empty() {
+    for path in listing.lines() {
+        if !path.ends_with(".rs") {
             continue;
         }
-        let f: Vec<&str> = line.split('\t').collect();
-        if f.len() >= 3 {
-            out.insert(format!("{}/{}", f[0], f[1]), f[2].to_string());
+        let text = git(root, &["show", &format!("origin/main:{path}")])?;
+        for cell in cells_in_text(path, &text).ok()? {
+            out.insert(cell.name(), cell.state);
         }
     }
     Some(out)
-}
-
-/// The statements the proofs corrected, from the data file's own header.
-fn wrong_statements(path: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("# wrong-statement ") {
-                out.push(rest.trim().to_string());
-            }
-        }
-    }
-    out
-}
-
-/// The cells whose wording is not yet a proposition, from the data file's own
-/// header. A statement that names a value the relation does not give, or that is
-/// false at zero, costs a proof before anyone notices.
-fn wording_review(path: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("# wording-review ") {
-                out.push(rest.trim().to_string());
-            }
-        }
-    }
-    out
 }
 
 
@@ -673,7 +1278,11 @@ fn trusted_says(root: &Path) -> BTreeMap<String, String> {
 
 /// The two numbers the page reports about what the matrix cannot see: how many
 /// of its theorem names no test calls, and how many no `report()` rebuilds.
-fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
+fn counts(
+    root: &Path,
+    cells: &[Cell],
+    records: &[Record],
+) -> (String, usize, usize, Vec<String>, Vec<String>, Vec<String>) {
     let tree = crate_fingerprint(root).unwrap_or_else(|_| "unknown".to_string());
     let text = tests_text(root);
     let reported = reported(root);
@@ -691,13 +1300,20 @@ fn counts(root: &Path, cells: &[Cell]) -> (String, usize, usize, Vec<String>, Ve
         .iter()
         .filter(|n| !reported.contains(*n) && !rules.contains(*n))
         .count();
+    let of_kind = |kind: &str| -> Vec<String> {
+        records
+            .iter()
+            .filter(|r| r.kind == kind)
+            .map(|r| r.line())
+            .collect()
+    };
     (
         tree,
         not_called,
         not_reported,
-        wrong_estimates(&root.join(CELLS)),
-        wrong_statements(&root.join(CELLS)),
-        wording_review(&root.join(CELLS)),
+        of_kind("wrong-estimate"),
+        of_kind("wrong-statement"),
+        of_kind("wording-review"),
     )
 }
 
@@ -728,8 +1344,26 @@ pub fn run(args: &[String]) -> i32 {
         i += 1;
     }
 
-    let cells = match read_cells(&root.join(CELLS)) {
+    let cells = match scan_cells(&root) {
         Ok(c) => c,
+        Err(e) => {
+            eprintln!("matrix: {e}");
+            return 2;
+        }
+    };
+    // The rules that need the whole set, before either mode does anything with
+    // it: a cell declared twice, and a place in the grid nobody declared. A page
+    // written from a broken grid is a page that says `undefined` where nobody
+    // decided anything.
+    let grid = grid_failures(&cells);
+    if !grid.is_empty() {
+        for g in &grid {
+            eprintln!("matrix: {g}");
+        }
+        return 1;
+    }
+    let records = match read_records(&root.join(RECORDS)) {
+        Ok(r) => r,
         Err(e) => {
             eprintln!("matrix: {e}");
             return 2;
@@ -772,7 +1406,8 @@ pub fn run(args: &[String]) -> i32 {
                 return 2;
             }
         };
-        let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+        let (tree, not_called, not_reported, wrong, wrong_statements, wording) =
+        counts(&root, &cells, &records);
         let page = render(&cells, &unclaimed, &unbound, &tree, not_called, not_reported, &wrong, &wrong_statements, &wording, &statements, &rules, &trusted);
         if let Err(e) = write_generated(&root, &statements, &page) {
             eprintln!("matrix: {e}");
@@ -1054,19 +1689,32 @@ pub fn run(args: &[String]) -> i32 {
         ));
     }
 
-    let (tree, not_called, not_reported, wrong, wrong_statements, wording) = counts(&root, &cells);
+    let (tree, not_called, not_reported, wrong, wrong_statements, wording) =
+        counts(&root, &cells, &records);
 
-    // A proved cell's statement is the theorem's, read from the crate. A hand
-    // line that still calls the wording wrong is a line about a statement the
-    // data no longer holds, and it hides the cells that do still need one.
-    for line in &wording {
-        let named = line.split(':').next().unwrap_or("").trim().to_string();
-        if let Some(c) = cells.iter().find(|c| c.name() == named)
-            && c.state == "proved" {
-                failures.push(format!(
-                    "{named}: proved, so its statement is the theorem's; the `# wording-review` line is stale"
-                ));
-            }
+    // A record belongs to a cell, so a record about a cell that is not declared is
+    // a line under a heading that has lost its subject.
+    for r in &records {
+        if !cells.iter().any(|c| c.name() == r.cell) {
+            failures.push(format!(
+                "{RECORDS}: a `{}` record names `{}`, and no cell has that name",
+                r.kind, r.cell
+            ));
+        }
+    }
+
+    // A proved cell's statement is the theorem's, read from the crate. A record
+    // that still calls the wording wrong is a record about a statement the cell no
+    // longer holds, and it hides the cells that do still need one.
+    for r in records.iter().filter(|r| r.kind == "wording-review") {
+        if let Some(c) = cells.iter().find(|c| c.name() == r.cell)
+            && c.state == "proved"
+        {
+            failures.push(format!(
+                "{}: proved, so its statement is the theorem's; the `wording-review` record in {RECORDS} is stale",
+                r.cell
+            ));
+        }
     }
 
     // The page is what the data produces, and it is no longer a file in git: every
@@ -1206,22 +1854,21 @@ fn statements_are_well_formed(statements: &BTreeMap<String, String>) -> Result<u
     Ok(statements.len())
 }
 
-/// Every cell the page was generated from, where the page puts it: one line per
-/// row of the matrix, one cell per column, and each cell the mark the data's state
+/// Every declaration the page carries, where the page puts it: one line per row of
+/// the grid, one place per column, and each place the mark the declaration's state
 /// gives it.
 ///
-/// This is the whole of the page check now, and it is a function so a test can hand
-/// it a page that lost a cell: a check nobody has seen refuse is a check nobody
-/// knows works.
+/// Both directions, because each one is invisible from the other side. A page that
+/// lost a row, a column or a mark says something the data does not; a place the
+/// page marks and no declaration fills is a claim that reaches nobody, and that is
+/// the direction a scan loses without saying so - the page would print `undefined`
+/// where nobody decided anything.
+///
+/// It is a function so a test can hand it a page that lost a cell: a check nobody
+/// has seen refuse is a check nobody knows works.
 fn page_is_complete(page: &str, cells: &[Cell]) -> Result<usize, String> {
-    let mut rows: Vec<&str> = Vec::new();
-    for c in cells {
-        if !rows.contains(&c.row.as_str()) {
-            rows.push(&c.row);
-        }
-    }
     let mut checked = 0usize;
-    for row in &rows {
+    for row in ROWS {
         let head = format!("| **{row}** |");
         let line = page
             .lines()
@@ -1237,19 +1884,32 @@ fn page_is_complete(page: &str, cells: &[Cell]) -> Result<usize, String> {
             ));
         }
         for (i, column) in COLUMNS.iter().enumerate() {
-            let want = cells
-                .iter()
-                .find(|c| c.row == *row && c.column == *column)
-                .map(|c| mark(&c.state))
-                .unwrap_or(mark("undefined"));
+            let cell = cells.iter().find(|c| c.row == row && c.column == *column);
+            let cell = match cell {
+                Some(c) => c,
+                None => {
+                    return Err(format!(
+                        "the page marks `{row}/{column}` and no declaration fills it: the grid is {} rows by {} columns and every place in it is a claim",
+                        ROWS.len(),
+                        COLUMNS.len()
+                    ));
+                }
+            };
+            let want = mark(&cell.state);
             if marks[i + 1] != want {
                 return Err(format!(
-                    "the page says `{}` for `{row}/{column}` and the data says `{want}`",
+                    "the page says `{}` for `{row}/{column}` and the declaration says `{want}`",
                     marks[i + 1]
                 ));
             }
             checked += 1;
         }
+    }
+    if checked != cells.len() {
+        return Err(format!(
+            "{} declarations and {checked} places in the grid: a cell is declared outside it",
+            cells.len()
+        ));
     }
     Ok(checked)
 }
@@ -1271,12 +1931,10 @@ fn render(
     rules: &BTreeSet<String>,
     trusted: &BTreeMap<String, String>,
 ) -> String {
-    let mut rows: Vec<&str> = Vec::new();
-    for c in cells {
-        if !rows.contains(&c.row.as_str()) {
-            rows.push(&c.row);
-        }
-    }
+    // The rows come from `ROWS`, not from the declarations, so a row the data
+    // forgot is a page that prints the place and the check that refuses it, rather
+    // than a row that quietly leaves the page.
+    let rows: Vec<&str> = ROWS.to_vec();
     let count = |s: &str| cells.iter().filter(|c| c.state == s).count();
     let proved: Vec<&Cell> = cells.iter().filter(|c| c.state == "proved").collect();
     let closed_cells: Vec<&Cell> = proved
@@ -1316,10 +1974,13 @@ fn render(
         "# The claims matrix for `crates/burhan`".to_string(),
         String::new(),
     ];
-    out.push("Generated from `gates/matrix/burhan.tsv` by `cargo xtask matrix --write`; edit the".into());
-    out.push("data, not this page. The rows are the operations the crate proves things about, the".into());
-    out.push("columns are the properties, and one cell is one claim. The tree the data was".into());
-    out.push("measured on is the one named in the header of `gates/matrix/burhan.tsv`.".into());
+    out.push("Generated from the `cell!` declarations in `crates/burhan/src` by `cargo xtask".into());
+    out.push("matrix --write`; edit a declaration, not this page. The rows are the operations the".into());
+    out.push("crate proves things about, the columns are the properties, and one cell is one claim.".into());
+    out.push(format!(
+        "The tree the declarations were measured on is `{tree}`: the fingerprint of the crate's"
+    ));
+    out.push("theorem names, test names and cells.".into());
     out.push(String::new());
     out.push("## This page is not coverage".into());
     out.push(String::new());
@@ -1362,7 +2023,7 @@ fn render(
     out.push("at all: they are in `gates/matrix/unclaimed.tsv` with the reason, listed below.".into());
     out.push(String::new());
     out.push(format!(
-        "The tests are the third file. {} tests are in `crates/burhan/tests`, {} of them are not",
+        "The tests are the other list. {} tests are in `crates/burhan/tests`, {} of them are not",
         total_tests,
         unbound.len()
     ));
@@ -1662,11 +2323,13 @@ fn render(
     out.push(String::new());
     out.push("## Regenerating".into());
     out.push(String::new());
-    out.push("`cargo xtask matrix --write` writes this page from the three data files, and".into());
-    out.push("`cargo xtask matrix --check` refuses a page that is not what they produce, a cell whose".into());
-    out.push("theorem or test is gone, a theorem that is neither a cell nor a reason, a reason whose".into());
-    out.push("theorem is now a cell, and a count below the floor. A theorem that moved to another".into());
-    out.push("line is printed as a rebound and does not fail.".into());
+    out.push("`cargo xtask matrix --write` writes this page from the `cell!` declarations in the".into());
+    out.push("crate and the two lists beside them, and `cargo xtask matrix --check` refuses a".into());
+    out.push("declaration it cannot read, a cell declared twice, a place in the grid nobody".into());
+    out.push("declared, a page that does not carry a declaration, a cell whose theorem or test is".into());
+    out.push("gone, a theorem that is neither a cell nor a reason, a reason whose theorem is now a".into());
+    out.push("cell, and a count below the floor. A theorem that moved to another line is printed as".into());
+    out.push("a rebound and does not fail.".into());
     out.push(String::new());
     out.join("\n")
 }
@@ -1761,49 +2424,168 @@ pub fn subst(t: &Thm) -> Result<Thm, Error> { todo!() }
         assert!(evidence_theorems(ev).is_empty());
     }
 
-    /// A page that lost a cell is a page that lost a claim, and a page that moved a
-    /// mark is a page that says something the data does not. Both directions: a
-    /// check that says "complete" to everything passes the first half of this test
-    /// and fails the rest.
-    #[test]
-    fn a_page_that_lost_a_cell_is_refused_and_a_whole_one_is_not() {
-        let cell = |column: &str, state: &str| Cell {
-            row: "z".to_string(),
+    fn cell(row: &str, column: &str, state: &str, at: &str) -> Cell {
+        Cell {
+            row: row.to_string(),
             column: column.to_string(),
             state: state.to_string(),
             evidence: "-".to_string(),
-            risk: "3".to_string(),
+            risk: if state == "unwritten" { "3" } else { "-" }.to_string(),
             note: "-".to_string(),
             shape: "-".to_string(),
-        };
-        let cells = vec![cell("commutative", "proved"), cell("identity", "unwritten")];
-        let mut line = String::from("| **z** |");
-        for column in COLUMNS {
-            let state = cells
-                .iter()
-                .find(|c| c.row == "z" && c.column == column)
-                .map(|c| c.state.as_str())
-                .unwrap_or("undefined");
-            line.push_str(&format!(" {} |", mark(state)));
+            at: at.to_string(),
         }
-        let good = format!("| row | {} |\n| --- | --- |\n{line}\n", COLUMNS.join(" | "));
-        assert!(
-            page_is_complete(&good, &cells).is_ok(),
-            "the page the data produces is refused"
+    }
+
+    /// The whole grid, so a test can remove one place from it and see what the
+    /// check does with the hole.
+    fn grid(state: &str) -> Vec<Cell> {
+        let mut out = Vec::new();
+        for row in ROWS {
+            for column in COLUMNS {
+                out.push(cell(row, column, state, "test:1"));
+            }
+        }
+        out
+    }
+
+    /// The matrix table of a page, built the way `render` builds it, from whatever
+    /// cells it is handed: a cell that is not in the list prints the mark of
+    /// `undefined`, which is what the renderer does with a place nobody declared.
+    fn page_of(cells: &[Cell]) -> String {
+        let mut out = String::new();
+        for row in ROWS {
+            let mut line = format!("| **{row}** |");
+            for column in COLUMNS {
+                let state = cells
+                    .iter()
+                    .find(|c| c.row == row && c.column == *column)
+                    .map(|c| c.state.as_str())
+                    .unwrap_or("undefined");
+                line.push_str(&format!(" {} |", mark(state)));
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// A page that lost a cell is a page that lost a claim, a page that moved a mark
+    /// is a page that says something the data does not, and a place the page marks
+    /// and no declaration fills is a claim that reaches nobody. All of them, because
+    /// a check that says "complete" to everything passes the first half of this
+    /// test and fails the rest.
+    #[test]
+    fn a_page_that_lost_a_cell_is_refused_and_a_whole_one_is_not() {
+        let cells = grid("unwritten");
+        let good = page_of(&cells);
+        assert_eq!(
+            page_is_complete(&good, &cells),
+            Ok(ROWS.len() * COLUMNS.len()),
+            "the page the declarations produce is refused"
         );
         assert!(
             page_is_complete("", &cells).is_err(),
             "a page with no rows was accepted"
         );
-        let moved = good.replace(mark("unwritten"), mark("proved"));
+        let moved = good.replacen(mark("unwritten"), mark("proved"), 1);
         assert!(
             page_is_complete(&moved, &cells).is_err(),
-            "a page whose mark disagrees with the data was accepted"
+            "a page whose mark disagrees with the declaration was accepted"
         );
-        let short = good.replace(&format!(" {} |", mark("undefined")), "");
+        let short = good.replacen(&format!(" {} |", mark("unwritten")), "", 1);
         assert!(
             page_is_complete(&short, &cells).is_err(),
             "a row with a column missing was accepted"
         );
+        let lost_row = good.lines().skip(1).collect::<Vec<_>>().join("\n");
+        assert!(
+            page_is_complete(&lost_row, &cells).is_err(),
+            "a page that lost a row was accepted"
+        );
+        let mut hole = grid("unwritten");
+        hole.retain(|c| !(c.row == "z" && c.column == "transport"));
+        assert!(
+            page_is_complete(&page_of(&hole), &hole).is_err(),
+            "a page that marks a place no declaration fills was accepted"
+        );
+    }
+
+    /// A declaration is read as written, and the defects the scan exists for are
+    /// each refused: a field that is missing, a field written twice, a word outside
+    /// the vocabulary, and a `cell!` that is never closed. The last one is the
+    /// reader's honesty: a scan that skipped what it could not read would report a
+    /// table it did not see.
+    #[test]
+    fn a_declaration_is_read_and_a_broken_one_is_refused() {
+        let good = concat!(
+            "// a comment before the declaration\n",
+            "cell! {\n",
+            "    row: \"add\",\n",
+            "    column: \"commutative\",\n",
+            "    state: \"proved\",\n",
+            "    evidence: [theorem(\"add_comm\", \"peano.rs\", 251), test(\"crates/burhan/tests/implication.rs::x\")],\n",
+            "    risk: \"-\",\n",
+            "    shape: \"-\",\n",
+            "    note: \"-\",\n",
+            "}\n"
+        );
+        let cells = cells_in_text("crates/burhan/src/peano.rs", good).expect("a well formed cell");
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].name(), "add/commutative");
+        assert_eq!(cells[0].state, "proved");
+        assert_eq!(
+            cells[0].evidence,
+            "theorem add_comm peano.rs:251; test crates/burhan/tests/implication.rs::x"
+        );
+        assert_eq!(cells[0].at, "crates/burhan/src/peano.rs:2");
+
+        let no_state = good.replace("    state: \"proved\",\n", "");
+        let err = cells_in_text("f.rs", &no_state).expect_err("a declaration with no state");
+        assert!(err.contains("has no state"), "{err}");
+
+        let twice = good.replace("    note: \"-\",", "    note: \"-\",\n    note: \"-\",");
+        let err = cells_in_text("f.rs", &twice).expect_err("a field written twice");
+        assert!(err.contains("written twice"), "{err}");
+
+        let bad_column = good.replace("\"commutative\"", "\"commutativ\"");
+        let err = cells_in_text("f.rs", &bad_column).expect_err("a column outside the vocabulary");
+        assert!(err.contains("is not a column"), "{err}");
+
+        let risk_on_a_proved_cell = good.replace("risk: \"-\"", "risk: \"2\"");
+        assert!(
+            cells_in_text("f.rs", &risk_on_a_proved_cell).is_err(),
+            "a risk on a cell that is not unwritten was accepted"
+        );
+
+        let unclosed = &good[..good.len() - 2];
+        assert!(
+            cells_in_text("f.rs", unclosed).is_err(),
+            "a cell! that is never closed was accepted"
+        );
+    }
+
+    /// The same cell twice, and a place in the grid nobody declared: the two ways a
+    /// scan loses a cell or counts one twice. Both name the cell, because a line
+    /// moves and a cell does not.
+    #[test]
+    fn a_cell_declared_twice_or_not_at_all_is_refused() {
+        let cells = grid("unwritten");
+        assert!(grid_failures(&cells).is_empty(), "a whole grid was refused");
+
+        let mut hole = grid("unwritten");
+        hole.retain(|c| !(c.row == "z" && c.column == "transport"));
+        let failures = grid_failures(&hole);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].starts_with("z/transport:"), "{failures:?}");
+        assert!(failures[0].contains("not declared"), "{failures:?}");
+
+        let mut doubled = grid("unwritten");
+        doubled.push(cell("add", "commutative", "unwritten", "crates/burhan/src/peano.rs:9"));
+        let failures = grid_failures(&doubled);
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].starts_with("add/commutative:"), "{failures:?}");
+        assert!(failures[0].contains("declared 2 times"), "{failures:?}");
+        assert!(failures[0].contains("peano.rs:9"), "{failures:?}");
     }
 }

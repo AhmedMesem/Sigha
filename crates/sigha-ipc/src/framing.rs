@@ -120,6 +120,7 @@ pub fn read_message<R: BufRead>(r: &mut R) -> Result<Option<Value>, Fault> {
                     }
                     None => take = buf.len(),
                 }
+                sigha_base::law!(limits, unclassified);
                 if line.len() + take > MAX_LINE {
                     return Err(Fault::TooLong { limit: MAX_LINE, seen: line.len() + take });
                 }
@@ -148,7 +149,7 @@ pub fn read_message<R: BufRead>(r: &mut R) -> Result<Option<Value>, Fault> {
     let text = std::str::from_utf8(&line).map_err(|_| Fault::NotUtf8)?;
     let value = json::parse(text).map_err(Fault::NotJson)?;
     match value {
-        Value::Obj(_) => Ok(Some(value)),
+        Value::Obj(_) => { sigha_base::law!(catchall); Ok(Some(value)) },
         _ => Err(Fault::NotAnObject),
     }
 }

@@ -456,6 +456,7 @@ impl CpuBackend {
         let need = w.saturating_add(2).max(h.saturating_add(2));
         let before = self.atlas.size;
         while self.atlas.size < need && self.atlas.size < ATLAS_MAX {
+            sigha_base::law!(limits, unclassified);
             self.atlas.grow();
         }
         if self.atlas.size == before {
@@ -1182,6 +1183,7 @@ impl TextSink for CpuBackend {
             .values()
             .filter(|p| !p.live && p.frame <= here)
             .count();
+        sigha_base::law!(limits, unclassified);
         if kept >= PICTURES_MAX && !self.pictures.contains_key(&key)
             
             && let Some(old) = self
@@ -1233,6 +1235,7 @@ impl TextSink for CpuBackend {
         }
         let here = self.frame;
         let live = self.pictures.values().filter(|p| p.live).count();
+        sigha_base::law!(limits, unclassified);
         if live >= SURFACES_MAX
             && let Some(old) = self
                 .pictures
