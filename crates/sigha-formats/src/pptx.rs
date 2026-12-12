@@ -51,7 +51,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLimits
             .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
             .map(|n| n.to_string())
             .collect();
-        names.sort_by(|a, b| by_file_number(a, b));
+        names.sort_by(by_file_number);
         if names.is_empty() {
             return Err(Error::Package(opc::Error::Missing("slides".into())));
         }
@@ -63,7 +63,7 @@ pub fn read(bytes: &[u8], limits: opc::Limits, image_limits: images::ImageLimits
         .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml") && !parts.iter().any(|p| p == n))
         .map(|n| n.to_string())
         .collect();
-    unlisted.sort_by(|a, b| by_file_number(a, b));
+    unlisted.sort_by(by_file_number);
     for part in unlisted {
         warnings.push(format!("{part} is in the file but the deck's slide list does not name it; left out"));
     }

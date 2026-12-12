@@ -234,8 +234,8 @@ impl Reader<'_, '_> {
     }
 
     fn table(&mut self, e: &html::El) -> Result<(), Error> {
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut header: Option<Vec<String>> = None;
+        let mut grid = crate::tables::Grid::new();
+        let mut header: Option<Vec<sigha_base::model::Cell>> = None;
         for tr in e.elements().filter(|c| c.name == "tr").chain(
             e.elements().filter(|c| matches!(c.name.as_str(), "thead" | "tbody" | "tfoot")).flat_map(|g| g.elements().filter(|c| c.name == "tr")),
         ) {
@@ -243,15 +243,23 @@ impl Reader<'_, '_> {
             if cells.is_empty() {
                 continue;
             }
-            let values: Vec<String> = cells.iter().map(|c| c.text().trim().to_string()).collect();
+            grid.begin();
             let all_th = cells.iter().all(|c| c.name == "th");
-            if header.is_none() && all_th {
-                header = Some(values);
-            } else {
-                rows.push(values);
+            for c in &cells {
+                grid.cell(
+                    c.text().trim().to_string(),
+                    crate::tables::span_of(c.attr("colspan")),
+                    crate::tables::span_of(c.attr("rowspan")),
+                );
+            }
+            grid.end();
+            // The first row of headings is the table's heading; a later one is a
+            // row like any other, because dropping it would lose its cells.
+            if all_th && header.is_none() {
+                header = grid.last_row();
             }
         }
-        if header.is_none() && rows.is_empty() {
+        if header.is_none() && grid.is_empty() {
             return Ok(());
         }
         
@@ -265,7 +273,7 @@ impl Reader<'_, '_> {
                     t.to_lowercase().contains("direction:rtl")
                 })
                 .unwrap_or(false);
-        self.out.push(Block::table_in(header, rows, rtl));
+        self.out.push(Block::table_of(header, grid.finish(), rtl));
         Ok(())
     }
 
