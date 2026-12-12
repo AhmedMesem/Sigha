@@ -37,6 +37,8 @@ crates/burhan/tests/proofs.rs::every_power_has_a_value	assumptions=0 goal_size=7
 crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_bracketing	assumptions=0 goal_size=21 kernel_steps=161
 crates/burhan/tests/proofs.rs::integer_addition_does_not_depend_on_the_order	assumptions=0 goal_size=13 kernel_steps=86
 crates/burhan/tests/proofs.rs::the_first_power_of_a_base_is_the_base	assumptions=0 goal_size=5 kernel_steps=318
+crates/burhan/tests/proofs.rs::the_integer_order_is_total	assumptions=0 goal_size=23 kernel_steps=194
+crates/burhan/tests/proofs.rs::the_integer_order_survives_addition	assumptions=0 goal_size=32 kernel_steps=945
 crates/burhan/tests/proofs.rs::two_different_integers_are_different	assumptions=0 goal_size=7 kernel_steps=15
 crates/burhan/tests/proofs.rs::writing_a_natural_as_an_integer_loses_nothing	assumptions=0 goal_size=9 kernel_steps=20
 crates/burhan/tests/refutations.rs::a_power_is_not_commutative	assumptions=0 goal_size=7 kernel_steps=7

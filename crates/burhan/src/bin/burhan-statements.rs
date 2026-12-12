@@ -22,5 +22,8 @@ fn main() {
     for (name, t) in burhan::order::derived().expect("the order theorems build") {
         push(name, t.concl());
     }
+    for (name, t) in burhan::zorder::derived().expect("the integer order theorems build") {
+        push(name, t.concl());
+    }
     print!("{out}");
 }

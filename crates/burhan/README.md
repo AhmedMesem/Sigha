@@ -88,6 +88,11 @@ both ends and stops where the two meet, which is the same chain at half the widt
 - src/machine.rs one generic source `double_plus_one<T: Arith>` run at u64 and at Expr; certificate checker
 - src/z.rs       integers as pairs: `(a, b)` is `a - b`, and `a + d = c + b` is what makes
   two pairs the same integer. Addition, and transitivity: two integer equalities compose
+- src/zorder.rs  the order on the integers: `a - b` is at most `c - d` exactly when
+  `a + d <= c + b`, written as the kernel's own `<=` between the two sums, so no rule is
+  added. Reflexive, antisymmetric, transitive and total, and it survives adding the same
+  integer to both sides and multiplying both sides by a natural. The two `z` cells that
+  said `z.rs` has no order (`monotone`, `total`) are proved here
 - src/total.rs   totality of `<=`: `zero_or_succ` is the case split as a theorem, and
   `le_total` is `forall a b. exists k. a + k = b or exists k. b + k = a`. No rule and
   no entry in `TRUSTED`: both are proved

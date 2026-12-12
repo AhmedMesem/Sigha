@@ -339,21 +339,21 @@ cell! {
 cell! {
     row: "z",
     column: "monotone",
-    state: "not-a-shape",
-    evidence: [],
+    state: "proved",
+    evidence: [theorem("z_le_add", "zorder.rs", 191, "3cfb7cd1d12885d4"), theorem("z_le_scale", "zorder.rs", 231, "7b90c12c10c22d79"), test("crates/burhan/tests/proofs.rs::the_integer_order_survives_addition")],
     risk: "-",
-    shape: "order",
-    note: "`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and monotonicity needs a `<=` on the integers",
+    shape: "-",
+    note: "-",
 }
 
 cell! {
     row: "z",
     column: "total",
-    state: "not-a-shape",
-    evidence: [],
+    state: "proved",
+    evidence: [theorem("z_le_total", "zorder.rs", 270, "365342f8fc03db28"), test("crates/burhan/tests/proofs.rs::the_integer_order_is_total")],
     risk: "-",
-    shape: "order",
-    note: "`z.rs` has no order: `ZEq(a, b, c, d)` is `a + d = c + b`, and 'total' is a property of `<=`",
+    shape: "-",
+    note: "-",
 }
 
 cell! {
