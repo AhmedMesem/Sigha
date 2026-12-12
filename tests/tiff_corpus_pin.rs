@@ -24,6 +24,13 @@ fn fnv(h: &mut u64, bytes: &[u8]) {
     }
 }
 
+thread_local! {
+    /// Every refusal this run produced, in order. The hash is the pin; this is
+    /// the evidence behind it, printed for both platforms so a pin that moves on
+    /// one of them can be read rather than guessed at.
+    static REFUSALS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn outcome(h: &mut u64, data: &[u8]) {
     match tiff_read::decode_with_notes(data) {
         Ok((pix, notes)) => {
@@ -35,6 +42,7 @@ fn outcome(h: &mut u64, data: &[u8]) {
             fnv(h, format!("{notes:?}").as_bytes());
         }
         Err(e) => {
+            REFUSALS.with(|r| r.borrow_mut().push(e.clone()));
             fnv(h, b"err");
             fnv(h, e.as_bytes());
         }
@@ -233,8 +241,22 @@ fn assert_pin(name: &str, n: usize, want: u64) {
     let mut all = corpus();
     assert!(n < all.len(), "{name}: the corpus has no entry {n}");
     let good = all.remove(n);
+    REFUSALS.with(|r| r.borrow_mut().clear());
     let (got, reads, panics) = pin_of(n, &good);
     eprintln!("PIN {name} {got:016x}, {reads} reads, {panics} panics");
+    // Printed on every platform and every run, not only on a mismatch: the
+    // comparison between two platforms is only possible if both wrote down what
+    // refused the file, and the sentence names the check that did it.
+    REFUSALS.with(|r| {
+        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        for t in r.borrow().iter() {
+            *counts.entry(t.clone()).or_default() += 1;
+        }
+        eprintln!("REFUSALS {name}: {} distinct", counts.len());
+        for (text, n) in counts.iter() {
+            eprintln!("  {n}x {text}");
+        }
+    });
     assert_eq!(panics, 0, "{name}: a changed or cut tiff panicked");
     assert_eq!(got, want, "{name}: {reads} reads");
 }
