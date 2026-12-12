@@ -66,6 +66,7 @@ mod tiff_corpus_pin;
 mod tiff_declared_size_budget;
 mod tiff_fax;
 mod tiff_fill_order;
+mod tiff_samples_row_budget;
 mod tiff_orientation;
 mod tiff_planar;
 mod tiff_samples_per_pixel_zero;
