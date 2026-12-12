@@ -242,7 +242,7 @@ application library; `sigha-cli` is the binary.
 | `crates/sigha-cli` | the `sigha` binary: the flags, the window's entry, the icon on Windows |
 | `crates/xtask` | the workspace's own commands: the gate, the code map, the screenshot tool |
 | `tests/` | integration tests, one file per subject, and `tests/harness`, whose instruments measure what a `#[test]` cannot |
-| `fixtures/` | the input files the tests and the instruments read |
+| `fixtures/` | not in git: the real samples `cargo xtask fixtures --fetch` downloads, recorded by sha256 in `gates/fixtures/sources.tsv` |
 | `assets/` | the fonts the program ships, and the icons |
 | `examples/` | development examples, not part of the app |
 | `shaders/` | shader sources; `cargo xtask regen-shaders` rebuilds the generated ones |

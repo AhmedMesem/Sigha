@@ -1,11 +1,16 @@
-//! The oracle for the Opus decoder: expected PCM checked in beside the fixture,
-//! and the comparison that decides whether a decode matches it.
+//! The oracle for the Opus decoder: the comparison that decides whether a decode
+//! matches samples another decoder produced.
 //!
-//! The expected samples are a reference decoder's output, produced once with the
-//! tool named in the fixture's provenance file and never called from a test. The
-//! rule is the one every other table in this lane follows: a test that runs the
-//! reference measures today's tool, not our decoder, and moves its own
-//! expectation when the tool changes.
+//! The expected samples are a reference decoder's output, produced once outside
+//! this tree and never called from a test. The rule is the one every other table
+//! in this lane follows: a test that runs the reference measures today's tool,
+//! not our decoder, and moves its own expectation when the tool changes.
+//!
+//! Reading them used to be `expected(name)`, a helper that opened
+//! `fixtures/audio/<name>` through this build's own FLAC decoder. Nothing called
+//! it, and on 12 December the fixture bytes left the repository, so the helper
+//! went with them: a function whose whole body is a path to a file that is not
+//! there is a trap for the next person, not an API.
 //!
 //! The comparison is deliberately dumb - one sample against one sample, in order,
 //! no search for a best alignment and no correlation. An Opus decode that is
@@ -14,9 +19,6 @@
 //! that fault. The first sample that differs is reported so a wrong decode is
 //! named at the sample it goes wrong, which for a codec written from scratch is
 //! usually the first block.
-
-use super::{int_samples, read_file};
-use crate::media::util::Result;
 
 /// What a comparison found. `first_diff` is the whole point: a decoder that
 /// diverges at sample 0 and one that diverges at sample 90,000 have the same
@@ -74,13 +76,4 @@ pub fn digest(samples: &[i32]) -> u64 {
         }
     }
     h
-}
-
-/// The expected samples of a fixture, read through this build's own FLAC decoder
-/// so a fault in reading the oracle shows up as a whole-file difference rather
-/// than as a one-step one.
-pub fn expected(name: &str) -> Result<Vec<i32>> {
-    let p = format!("{}/../../fixtures/audio/{name}", env!("CARGO_MANIFEST_DIR"));
-    let b = read_file(&p)?;
-    Ok(int_samples(&b)?.to_vec())
 }

@@ -1,5 +1,12 @@
 target/
 *.log
+
+# The real samples `cargo xtask fixtures --fetch` downloads. The repository is
+# code: the record of what the samples are and where they came from is
+# `gates/fixtures/sources.tsv`, and the bytes stay on the machine that fetched
+# them. Measured on 12 December, the day the last 9 files under `fixtures/` left
+# git: 44 KB of fixture that no longer has a copy in a checkout.
+fixtures/
 .vault
 .vault/
 

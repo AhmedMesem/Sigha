@@ -38,7 +38,6 @@ fi
 gates=(
   "laws --check"
   "matrix --check"
-  "fixtures --check"
   "checks-wired --check"
   "warnings"
 )
@@ -59,4 +58,4 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 
-echo "pre-push: laws, matrix, fixtures, checks-wired, warnings passed on $(git rev-parse HEAD)"
+echo "pre-push: laws, matrix, checks-wired, warnings passed on $(git rev-parse HEAD)"

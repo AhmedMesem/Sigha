@@ -1,9 +1,0 @@
-# pinned fixture, written by harness/src/bin/mesh_edge_cases.rs; regenerate with --write
-# indices-positive: two triangles, every index counted forward from the start of the file
-o indices-positive
-v 0.000000 0.000000 0.000000
-v 1.000000 0.000000 0.000000
-v 1.000000 1.000000 0.000000
-v 0.000000 1.000000 0.000000
-f 1 2 3
-f 1 3 4

@@ -1,9 +1,11 @@
 #!/bin/sh
-# Freeze one small real audio file per format the matrix lists.
+# Make one small real audio file per format the matrix lists, here, on this
+# machine. The output is not checked in: the repository is code, and a sample an
+# encoder wrote is not code. Run it into `fixtures/audio/` (which git ignores),
+# then open those files with the program and report the numbers.
 #
-# Run once, then check in the output. These are fixtures, not a build step and
-# not a dependency: the crate reads the frozen bytes with include_bytes!, and
-# nothing at test time calls the program that made them.
+# Nothing in the suite reads these any more. The matrix tests that used to read
+# frozen copies of them went on 12 December with the rest of the fixture files.
 #
 # A single tone, 0.15 s, one channel. Small enough to read in a diff and real
 # enough to decode: an encoder wrote it, so a decoder has to earn its output.

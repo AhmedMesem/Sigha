@@ -3,8 +3,9 @@
 # here when it exits 0 on a clean tree, writes bytes, and is deterministic:
 # a row whose output is not stable cannot pin anything.
 #
-# Eight rows left on 12 December with the 219 files the tree did not write: a
-# docx, two PDFs, two PDF-table and two audio fixtures, and one duplicate docx
-# row. Their inputs were those files. A row comes back the day an input the tree
-# writes itself can stand in for one of them.
-fixtures/mesh/ngon-convex.obj	stl
+# Nine rows left on 12 December with the 219 files the tree did not write: a
+# docx, two PDFs, two PDF-table and two audio fixtures, one duplicate docx row,
+# and the last one - an OBJ this tree generated for its own mesh tests, which
+# went with the rest of `fixtures/` when the owner's rule took the fixture files
+# out of the repository. A row comes back the day an input the tree writes
+# itself, at run time and into a scratch directory, can stand in for one of them.
