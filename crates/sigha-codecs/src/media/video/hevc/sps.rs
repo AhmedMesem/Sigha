@@ -259,6 +259,24 @@ pub fn parse_vui(b: &mut Bits) -> Result<Vui> {
     Ok(v)
 }
 
+/// The widest `log2_min_tb_size`: the `3` in
+/// `log2_min_luma_transform_block_size_minus2` plus the 2 it adds.
+pub const HEVC_MAX_LOG2_MIN_TB: u32 = 5;
+
+/// The widest `log2_max_tb_size` the two checks above it allow: the widest
+/// smallest transform block (5) plus the largest
+/// `log2_diff_max_min_transform_block_size` (3). Named so a proof can name the
+/// number the reader's two refusals add up to.
+pub const HEVC_MAX_LOG2_TB: u32 = 8;
+
+/// The widest `log2_min_pcm_cb_size`: the `2` in
+/// `log2_min_pcm_luma_coding_block_size_minus3` plus the 3 it adds.
+pub const HEVC_MAX_LOG2_MIN_PCM_CB: u32 = 5;
+
+/// The widest `log2_max_pcm_cb_size`: the widest smallest PCM block (5) plus the
+/// largest `log2_diff_max_min_pcm_coding_block_size` (3).
+pub const HEVC_MAX_PCM_CB: u32 = 8;
+
 /// The widest bit depth the spec states for either plane, which is what
 /// `1 << (bit_depth - 5)` shifts by.
 pub const HEVC_MAX_BIT_DEPTH: u32 = 16;
@@ -422,7 +440,7 @@ impl Sps {
         // CTB size. Both are used as shift widths (`1usize << log2_size` in
         // residual.rs), so an unbounded value is a shift overflow, not just a
         // wrong size.
-        s.log2_min_tb_size = plus_checked(b.ue()?, 2, 3, "log2_min_luma_transform_block_size_minus2")?;
+        s.log2_min_tb_size = plus_checked(b.ue()?, 2, HEVC_MAX_LOG2_MIN_TB - 2, "log2_min_luma_transform_block_size_minus2")?;
         let tb_diff = b.ue()?;
         if tb_diff > 3 {
             return err(format!("hevc: log2_diff_max_min_transform_block_size {tb_diff} is past 3"));
@@ -441,7 +459,7 @@ impl Sps {
         if s.pcm_enabled {
             s.pcm_sample_bit_depth_luma = b.u(4)? + 1;
             s.pcm_sample_bit_depth_chroma = b.u(4)? + 1;
-            s.log2_min_pcm_cb_size = plus_checked(b.ue()?, 3, 2, "log2_min_pcm_luma_coding_block_size_minus3")?;
+            s.log2_min_pcm_cb_size = plus_checked(b.ue()?, 3, HEVC_MAX_LOG2_MIN_PCM_CB - 3, "log2_min_pcm_luma_coding_block_size_minus3")?;
             if s.log2_min_pcm_cb_size > s.log2_ctb_size {
                 return err(format!(
                     "hevc: log2_min_pcm_cb_size {} is larger than the CTB",
