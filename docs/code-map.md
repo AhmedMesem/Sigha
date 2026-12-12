@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 40 `mod`, 805 `use`, 796 path expressions written in the code. Glob imports in this tree: **78**, in **46** of the 507 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
+Edges: 38 `mod`, 810 `use`, 804 path expressions written in the code. Glob imports in this tree: **80**, in **48** of the 511 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
 
 ## Crates
 
@@ -174,7 +174,7 @@ graph LR
 
 ### `burhan`
 
-24 modules.
+28 modules.
 
 ```mermaid
 graph LR
@@ -195,7 +195,11 @@ graph LR
   crate__order(["order"])
   crate__order__antisym_tests(["order::antisym_tests"])
   crate__peano(["peano"])
+  crate__pi(["pi"])
+  crate__pi__tests(["pi::tests"])
   crate__pow(["pow"])
+  crate__prove(["prove"])
+  crate__prove__tests(["prove::tests"])
   crate__source(["source"])
   crate__source__tests(["source::tests"])
   crate__tactics(["tactics"])
@@ -861,8 +865,8 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1362 |
-| INFERRED | 279 |
+| EXTRACTED | 1372 |
+| INFERRED | 280 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -877,6 +881,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `burhan::crate::kernel` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::machine` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::machine` | `sigha-limits::crate` | INFERRED |
+| `burhan::crate::prove` | `sigha-base::crate` | INFERRED |
 | `harness::crate` | `lawha::crate::term_probe` | INFERRED |
 | `harness::crate` | `lawha::crate::text` | INFERRED |
 | `harness::crate` | `sigha-base::crate::base64` | INFERRED |
@@ -1070,7 +1075,6 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-text::crate::bidi` | `sigha-base::crate` | INFERRED |
 | `sigha-text::crate::bidi` | `sigha-text::crate::bidi::data` | INFERRED |
 | `sigha-text::crate::cff` | `sigha-base::crate::buf` | INFERRED |
-| `sigha-text::crate::face` | `sigha-base::crate` | INFERRED |
 
 ## Modules with a glob import
 
