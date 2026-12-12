@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 39 `mod`, 808 `use`, 805 path expressions written in the code. Glob imports in this tree: **81**, in **49** of the 513 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
+Edges: 40 `mod`, 810 `use`, 807 path expressions written in the code. Glob imports in this tree: **86**, in **52** of the 516 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 18. Read every count below with those in mind.
 
 ## Crates
 
@@ -411,7 +411,7 @@ graph LR
 
 ### `sigha-base`
 
-28 modules.
+30 modules.
 
 ```mermaid
 graph LR
@@ -425,7 +425,9 @@ graph LR
   crate__deflate__crc(["deflate::crc"])
   crate__deflate__enc(["deflate::enc"])
   crate__deflate__inflate(["deflate::inflate"])
+  crate__deflate__inflate__limits_that_the_callers_cannot_break(["deflate::inflate::limits_that_the_callers_cannot_break"])
   crate__deflate__zlib(["deflate::zlib"])
+  crate__deflate__zlib__limits_that_the_callers_cannot_break(["deflate::zlib::limits_that_the_callers_cannot_break"])
   crate__endian(["endian"])
   crate__escape(["escape"])
   crate__hash(["hash"])
@@ -456,7 +458,7 @@ graph LR
 
 ### `sigha-codecs`
 
-120 modules.
+121 modules.
 
 ```mermaid
 graph LR
@@ -469,6 +471,7 @@ graph LR
   crate__enc__h264__syntax(["enc::h264::syntax"])
   crate__enc__mkv_write(["enc::mkv_write"])
   crate__enc__mp4_write(["enc::mp4_write"])
+  crate__enc__mp4_write__descriptor_lengths(["enc::mp4_write::descriptor_lengths"])
   crate__enc__webm_write(["enc::webm_write"])
   crate__media(["media"])
   crate__media__audio(["media::audio"])
@@ -867,8 +870,8 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1372 |
-| INFERRED | 280 |
+| EXTRACTED | 1375 |
+| INFERRED | 282 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -878,6 +881,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | from | to | confidence |
 | --- | --- | --- |
 | `burhan::crate` | `burhan::crate` | INFERRED |
+| `burhan::crate` | `sigha-limits::crate` | INFERRED |
 | `burhan::crate::bounds` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::defs` | `sigha-base::crate` | INFERRED |
 | `burhan::crate::kernel` | `sigha-base::crate` | INFERRED |
@@ -989,6 +993,7 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-codecs::crate::media::util` | `sigha-base::crate::size` | INFERRED |
 | `sigha-codecs::crate::media::util` | `sigha-guardmax::crate` | INFERRED |
 | `sigha-codecs::crate::media::video::h264::cabac_p` | `sigha-base::crate` | INFERRED |
+| `sigha-codecs::crate::media::video::h264::cavlc` | `sigha-limits::crate` | INFERRED |
 | `sigha-codecs::crate::media::video::h264::frame` | `sigha-limits::crate` | INFERRED |
 | `sigha-codecs::crate::media::video::hevc` | `sigha-codecs::crate::media::video::hevc::nal::kind` | INFERRED |
 | `sigha-codecs::crate::ocr` | `sigha-codecs::crate::ocr::gemm` | INFERRED |
@@ -1075,8 +1080,6 @@ These are the ones to check first: a wrong one here is a dependency that does no
 | `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::enc` | INFERRED |
 | `sigha-squashfs::crate::write` | `sigha-base::crate::deflate::inflate` | INFERRED |
 | `sigha-text::crate::bidi` | `sigha-base::crate` | INFERRED |
-| `sigha-text::crate::bidi` | `sigha-text::crate::bidi::data` | INFERRED |
-| `sigha-text::crate::cff` | `sigha-base::crate::buf` | INFERRED |
 
 ## Modules with a glob import
 
@@ -1084,7 +1087,7 @@ A glob brings names into a module with no edge written, so a count that passes t
 
 | module | glob imports |
 | --- | --- |
-| `crate` | 25 |
+| `crate` | 27 |
 | `crate::divmod` | 3 |
 | `crate::order` | 3 |
 | `crate::chain` | 2 |
