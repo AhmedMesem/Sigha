@@ -1,5 +1,6 @@
 mod build;
 mod casts;
+mod clippy;
 mod clippy_sites;
 mod gates;
 mod fixtures;
@@ -27,6 +28,7 @@ mod ra_diagnostics;
 mod ra_real;
 mod shaders;
 mod shot;
+mod tables;
 mod test_measurements;
 mod thread_sweep;
 mod verify;
@@ -111,7 +113,7 @@ fn main() {
                  rather than before it."
             );
             eprintln!("xtask: every check it ran is still here, one command each:");
-            eprintln!("  cargo xtask laws --check                the source-shape lists");
+            eprintln!("  cargo xtask tables --check              the six checks that read the tree against a list");
             eprintln!("  cargo xtask mutate --check              the mutation run");
             eprintln!("  cargo xtask fuzz                        every reader, every crash ever found");
             eprintln!("  cargo xtask sweeps                      the root crate's corpus targets");
@@ -120,8 +122,7 @@ fn main() {
             eprintln!("  cargo xtask git-identity --trailers     the trailers on the commits ahead of main");
             eprintln!("  cargo xtask memory-graph --check        the edge list and MEMORY.md");
             eprintln!("  cargo xtask ra-real --fail-on-errors    the bar a landing is measured by");
-            eprintln!("  cargo xtask clippy-sites                the clippy count against CLIPPY_PIN");
-            eprintln!("  cargo xtask clippy-pin-scan             a document that states its own count");
+            eprintln!("  cargo xtask clippy --check              the clippy count, the cast list, and the documents");
             eprintln!("xtask: nothing runs them for you, and nothing refuses a push over them.");
             std::process::exit(2);
         }
@@ -130,6 +131,8 @@ fn main() {
         Some("fuzz") => std::process::exit(gates::fuzz()),
         Some("sweeps") => std::process::exit(gates::sweeps()),
         Some("casts") => std::process::exit(casts::run(&args[1..])),
+        Some("tables") => std::process::exit(tables::run(&args[1..])),
+        Some("clippy") => std::process::exit(clippy::run(&args[1..])),
         Some("lanes") => std::process::exit(lanes::run(&args[1..])),
         Some("generated") => std::process::exit(generated::run(&args[1..])),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
@@ -186,6 +189,8 @@ fn main() {
             eprintln!("       cargo xtask find NAME [--root DIR] [--defs-only]");
     eprintln!("       cargo xtask callers NAME [--depth N] [--root DIR]");
         eprintln!("       cargo xtask verify -p PACKAGE [-p PACKAGE ...] [--list] [--dry-run]");
+            eprintln!("       cargo xtask tables --check");
+            eprintln!("       cargo xtask clippy --check");
             eprintln!("       cargo xtask clippy-sites [--by-file] [--exclude PATH]... [--log FILE]");
             eprintln!("       cargo xtask clippy-pin-scan");
             eprintln!("       cargo xtask laws [--check] [--list castwrite|catchall] [--root DIR]");

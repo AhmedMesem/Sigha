@@ -16,7 +16,8 @@ check names the command and the tree it ran on.
 
 | what it checks | the command |
 | --- | --- |
-| the source-shape laws against `gates/laws/` | `cargo xtask laws --check` |
+| the six checks that read the tree against a committed list: the source-shape laws under `gates/laws/`, the claims matrix and the evidence each cell names, every declared format's fixture, every `--check` and the workflow that runs it, the generated lane page, and the files that are a function of the tree | `cargo xtask tables --check` |
+| the clippy count against `CLIPPY_PIN`, the proven narrowing casts in `gates/laws/casts.txt`, and the documents that must not restate the count | `cargo xtask clippy --check` |
 | the mutation run: five deliberate changes, and the mutants the suite missed (nightly on `main`, and on a pull request that carries the `mutate` label) | `cargo xtask mutate --check` |
 | every reader fed files that lie, and every crash ever found replayed | `cargo xtask fuzz` |
 | the root crate's slow corpus targets | `cargo xtask sweeps` |
@@ -25,9 +26,33 @@ check names the command and the tree it ran on.
 | the trailers on the commits ahead of main | `cargo xtask git-identity --trailers` |
 | the edge list parses, and `MEMORY.md` matches it | `cargo xtask memory-graph --check` |
 | the real corpus through the real pipeline | `cargo xtask ra-real --fail-on-errors` |
-| the clippy count, against `CLIPPY_PIN` | `cargo xtask clippy-sites` |
-| a document that states a clippy count of its own | `cargo xtask clippy-pin-scan` |
-| the files that are a function of the tree are absent from it | `cargo xtask generated --check` |
+
+### Two commands, nine checks
+
+Six of the checks above are the same shape - walk the tree, compare what it
+found with a file in git, refuse a disagreement in either direction - and they
+cost the same order of time. Measured on one core on 12 December 2026 on
+`27bf695`: laws 18.0 s, matrix 3.4 s, fixtures 2.3 s, checks-wired 0.9 s, lanes
+0.9 s, generated 0.8 s. They are one command, `cargo xtask tables --check`, and
+they were already paying that time one after another inside one workflow step.
+
+Three more read clippy. `clippy-sites` counts the sites against `CLIPPY_PIN`,
+`casts` checks the proven narrowings against `gates/laws/casts.txt`, and
+`clippy-pin-scan` reads the documents. `casts` needs
+`-W clippy::cast_possible_truncation` and a run without it finds none of them, so
+the two compiles were two full passes over the same workspace. They are one pass
+now: `cargo xtask clippy --check` removes that lint's rows before comparing the
+count with the pin, which is the same set the default run produces - measured on
+`27bf695`, the stream with the cast rows removed is the pin, site for site.
+
+What is not merged: nothing that costs minutes. `mutate` (181 s), `fuzz`,
+`harness-checks` and `warnings` stay commands of their own, and so does
+`sweeps`. Each check still prints its own lines under its own name and still
+exits with its own code; both commands write one verdict line per check to
+`$GITHUB_STEP_SUMMARY`, so a red one names itself in the run's summary the way a
+red step used to. `cargo xtask checks-wired --check` reads the calls between
+these commands, so a check that only another command runs still counts as
+reached rather than as a sentence.
 
 ### The laws
 

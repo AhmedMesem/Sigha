@@ -138,7 +138,8 @@ jobs:
           # left: step 5b was a step of the gate, and `clippy-sites` was not one
           # of the commands this workflow ran. Nothing here enforced CLIPPY_PIN,
           # and the sentence saying it did was the reason nobody noticed. The
-          # `clippy-sites` and `clippy-pin-scan` steps below enforce it now.
+          # `clippy` step below enforces it now, and so does `clippy-pin-scan`
+          # inside it.
           rustup component add clippy
           rustc --version
           cargo --version
@@ -206,15 +207,27 @@ jobs:
           TRAILERS_RANGE: ${{ github.event_name == 'pull_request' && format('origin/main..{0}', github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
         run: |
           set -euo pipefail
-          cargo xtask laws --check
-          cargo xtask matrix --check
-          cargo xtask fixtures --check
-          cargo xtask checks-wired --check
+          # The six checks that read the tree against a committed list, in one
+          # command: laws, matrix, fixtures, checks-wired, lanes, generated. They
+          # are one step because they are the same shape and the same order of
+          # time - measured on one core on 12 December, laws 18.0 s and the other
+          # five between 0.8 s and 3.4 s - and each still prints its own lines
+          # under its own name. `cargo xtask tables --check` writes one verdict
+          # line per check to this run's summary, so a red one names itself there
+          # the way a red step used to.
+          cargo xtask tables --check
           # The contract the tests carry: every test prints the numbers it measured
           # and `gates/test-measurements.tsv` records them. Without `--write` the
           # command compares and exits non-zero on a disagreement, a test that
           # prints nothing, or a row no test prints.
           cargo xtask test-measurements
+          # The six checks that read the tree against a committed list, in one
+          # command: laws, matrix, fixtures, checks-wired, lanes, generated. They
+          # are one step because they are the same shape and the same order of
+          # time - measured on one core on 12 December, laws 18.0 s and the other
+          # five between 0.8 s and 3.4 s - and each still prints its own lines
+          # under its own name. `cargo xtask tables --check` writes one verdict
+          # line per check to this run's summary, so a red one names itself there
           # `mutate --check` is the one check here that does not run on a push to main
           # any more: it is 181 s of this step's 218 s, and the gap between two merges was
           # 88% this job. It runs
@@ -244,30 +257,13 @@ jobs:
       # request that ran the generators rewrote them: measured that night, 47 of the
       # 50 open pull requests conflicted on `LANES.md` alone, and rebasing them with
       # those files resolved took the clean rebases from 1 to 14 of 50. They are
-      # still verified on the tree that lands - `matrix --check` in `the checks`
-      # writes the page and the statements and refuses a page that lost a cell, and
-      # `lanes --check` refuses a row the table cannot hold - and both are attached
-      # to this run, because a page only a command can produce has to be produced
-      # somewhere a reader can reach.
-      - name: the generated tables
-        run: |
-          set -euo pipefail
-          cargo xtask lanes --check
-          # The list of files that are a function of the tree, and the one archive
-          # that is closed. It is here, beside the pages, because this is the step
-          # that writes them: a generated file committed by a branch is a file every
-          # other branch conflicts on, and nothing else notices one coming back.
-          cargo xtask generated --check
-          {
-            echo "### the generated tables"
-            echo ""
-            echo "- target/matrix/burhan-matrix.md: written by cargo xtask matrix --check in the checks step"
-            echo "- target/matrix/burhan-statements.tsv: written by the same step"
-            echo "- target/lanes/LANES.md: written by cargo xtask lanes --check here"
-            echo "- all three are the generated-tables artifact of this run"
-            echo '- cargo xtask generated --check: every path in `gates/generated.tsv` is a function of the tree and is absent from it'
-          } >> "$GITHUB_STEP_SUMMARY"
-
+      # still verified on the tree that lands - `matrix --check` and `lanes --check`
+      # in `cargo xtask tables --check` above write the page and the statements and
+      # refuse a page that lost a cell or a row the table cannot hold - and both are
+      # attached to this run, because a page only a command can produce has to be
+      # produced somewhere a reader can reach. `generated --check` is in the same
+      # command: the list of files that are a function of the tree, and the one
+      # archive that is closed.
       - name: the generated tables, as an artifact
         uses: actions/upload-artifact@v7
         with:
@@ -279,22 +275,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # The two checks that ran nowhere until now. `cargo xtask clippy-sites`
-      # counts the clippy sites and holds them to the pin in the tree;
-      # `clippy-pin-scan` checks that the number the documents state is the pin.
-      # They are steps of their own, not lines inside `the checks`, so a red one
-      # names itself in the job summary instead of appearing as a failed step
-      # called "the checks" that a reader has to open to understand.
+      # The three checks that read clippy, in one pass. `clippy-sites` counts the
+      # sites and holds them to the pin in the tree; `casts` checks
+      # `gates/laws/casts.txt` against the narrowings clippy can prove can lose
+      # bits; `clippy-pin-scan` checks that no document states a count of its own.
+      #
+      # One step and one compile: `casts` needs `-W clippy::cast_possible_truncation`
+      # and a run without it finds none of them, so the two commands were two full
+      # passes over the same workspace. The count keeps its meaning - the cast
+      # lint's rows are removed from the stream before the pin is compared - and
+      # the verdict lines go to this run's summary, so a red one names itself.
       #
       # This is the loop that let the pin reach 237 against 228 with nothing
       # objecting: both commands existed, and neither ran in CI. The comment on
       # the toolchain step above said nothing here enforced the pin, and it was
-      # right until these two steps.
-      - name: clippy-sites
-        run: cargo xtask clippy-sites
-
-      - name: clippy-pin-scan
-        run: cargo xtask clippy-pin-scan
+      # right until this step. It is also where `casts` reaches CI at all: it ran
+      # only in `cargo xtask push` until now.
+      - name: clippy (count, casts, documents)
+        run: cargo xtask clippy --check
 
       - name: the capture settles, across two processes
         run: |
@@ -329,8 +327,8 @@ jobs:
             echo "### linux-gnu"
             echo "- ran: host build, then the two-item bar a landing is measured by (cargo check --workspace --all-targets, cargo xtask ra-real --fail-on-errors)"
             echo "- ran: the doctests nextest does not run (cargo test --doc). The workspace suite is not here: it runs in the suite job, five shards, and this job does not run it a second time."
-            echo "- ran: the checks the gate used to aggregate, one command each (laws --check, fuzz, sweeps, harness-checks, warnings, memory-graph --check, git-identity --trailers). There is no gate: nothing has to pass before a push."
-            echo "- ran: the two clippy checks that ran nowhere until now (clippy-sites, clippy-pin-scan), as steps of their own so a red one names itself"
+            echo "- ran: the checks the gate used to aggregate (cargo xtask tables --check for laws, matrix, fixtures, checks-wired, lanes and generated; then fuzz, sweeps, harness-checks, warnings, git-identity --trailers). There is no gate: nothing has to pass before a push."
+            echo "- ran: the three checks that read clippy, in one pass (cargo xtask clippy --check: clippy-sites, casts, clippy-pin-scan), with a verdict line each in this summary"
             echo "- ran or asked for: mutate --check, 181 s of the 218 s this step took in run 48923751606. It runs nightly on main (`.github/workflows/mutate.yml`), and on a pull request that carries the `mutate` label; a push to main does not pay for it."
             echo "- ran: the tree shot twice in two separate processes on one X display (:98), compared md5 to md5 (the capture-settling acceptance)"
             echo "- the darwin type-checks are not here: they run in the macos job, on a runner that has the SDK, and a merge does not wait on that job"
