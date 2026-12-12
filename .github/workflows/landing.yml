@@ -19,10 +19,11 @@ name: landing
 # complete, so the page holds one preview, and the bytes behind a name never change - which
 # is the shape releases have to have here, because releases on this repository are immutable.
 # That setting is a switch in the repository's own settings, turned on by hand; nothing in
-# this workflow turns it on, and the workflow does the same thing whether it is on or off. The `preview-latest` tag still moves to every landing: it is the memory the
-# notes diff against, and it carries no release of its own. The versioned releases (`v*`) are
-# published by release.yml, not here; this job prunes them to their ten newest and builds
-# none of them.
+# this workflow turns it on, and the workflow does the same thing whether it is on or off. No
+# tag moves: each landing's release carries its own `preview-<sha7>` tag, the newest one is
+# marked as the repository's latest release, and the notes diff against the previous
+# preview release's tag. The versioned releases (`v*`) are published by release.yml, not
+# here; this job prunes them to their ten newest and builds none of them.
 #
 # The names are one scheme, `sigha-<version>-<commit>-<os>-<arch>.<ext>`, spelled once in
 # tools/asset-name.sh and nowhere else; that script also reads the architecture out of the
@@ -55,20 +56,27 @@ name: landing
 # this repository reported `immutable: true`, so its assets could not be replaced and its tag
 # could not be moved. That name is spent for good - GitHub's rule is that deleting an
 # immutable release frees its tag for deletion but never for reuse - so that release and its
-# tag were deleted, and the landing publishes to `preview-latest` from here. The first
-# landing under the new name creates the release rather than moving one.
+# tag were deleted, and the landing publishes a release per commit from here.
 #
-# The `preview-latest` tag is also the memory of the previous landing: the notes diff
-# against it before it is moved, so the changelog needs no second tag.
+# The moving `preview-latest` tag is gone with it. On 12 December the landing still moved that
+# tag on every publish, and the repository refused the push: `GH013: Repository rule
+# violations found for refs/tags/preview-latest - Cannot update this protected ref` (run
+# 48930870056, job `the preview pre-release`). The tag was a leftover of the design where one
+# release held every build; with a release per build there is nothing for it to point at, and
+# GitHub has a field for the one thing it was still saying - which release is the newest.
+# `--latest` sets that field. A tag that a rule protects is not a thing this workflow pushes.
+#
+# The notes still diff against one build: the previous preview release's own tag names its
+# commit, and that tag never moves.
 #
 # Release assets on a public repository are free to download and do not draw on the
 # plan's artifact storage allowance, which is why a landing publishes a release rather
 # than a workflow artifact people fetch. The build job does upload one workflow
 # artifact, because that is how release.yml gets the files it publishes.
 #
-# release.yml triggers on `push: tags: ['v*']`. `preview-latest` is not v*, so a landing and a
-# version tag cannot publish to the same release, and a version tag still gets a release of
-# its own beside the preview.
+# release.yml triggers on `push: tags: ['v*']`. A preview tag is `preview-<sha7>`, which is not
+# v*, so a landing and a version tag cannot publish to the same release, and a version tag
+# still gets a release of its own beside the preview.
 
 on:
   # A landing publishes, and publishing is the one thing here that reaches people, so it
@@ -152,6 +160,10 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       short: ${{ steps.meta.outputs.short }}
+      # The moment this build job started, for the release title. It is written by `meta`,
+      # the first step, so it exists even when a later step is the one that fails: a title
+      # that reads `preview abc1234 ()` is a missing output nobody noticed.
+      built_at: ${{ steps.meta.outputs.built_at }}
     # 22.04 on purpose: the .deb below declares libc6 (>= 2.35), which is 22.04's glibc.
     # Building on 24.04 would ship a binary that needs a newer glibc than the package claims.
     runs-on: ubuntu-22.04
@@ -185,6 +197,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "short=$short" >> "$GITHUB_OUTPUT"
+          echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           # The commit's own committer timestamp, not the moment the job ran. Every
           # packaging step below records a time somewhere, and this is the one value that
           # makes two runs of the same commit agree. It is a property of the commit, so a
@@ -769,20 +782,27 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
           SHORT: ${{ needs.build.outputs.short }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           subject="$(git log -1 --format=%s)"
-          if git rev-parse -q --verify refs/tags/preview-latest >/dev/null; then
-            changes="$(git log --format='- %h %s' preview-latest..HEAD)"
-            since="since the previous landing, $(git rev-parse --short preview-latest)"
+          # The previous landing is the newest preview release that is not this build's. Its
+          # tag names its commit and never moves, so the diff describes one build - which is
+          # what the moving `preview-latest` tag used to say, and the tag is gone.
+          prev="$(gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | select(.tagName | startswith("preview-")) | .tagName' \
+            | grep -v "^preview-${SHORT}\$" | head -1 || true)"
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            changes="$(git log --format='- %h %s' "$prev..HEAD")"
+            since="since the previous landing, $prev"
           else
             changes="$(git log --format='- %h %s' -10 HEAD)"
-            since="in the last ten commits, because there is no preview-latest tag yet"
+            since="in the last ten commits, because there is no previous preview release to diff against"
           fi
           {
             echo "Built from \`$SHORT\`: $subject"
             echo
-            echo "Version $VERSION. This is the preview of main: each landing publishes its own prerelease, named for its commit, and the one before it is deleted once this one is complete. The \`preview-latest\` tag still moves to every landing, so the notes above always describe one build. A version tag (\`v*\`) still gets a release of its own."
+            echo "Version $VERSION. This is the preview of main: each landing publishes its own prerelease, named for its commit, and the one before it is deleted once this one is complete. The newest preview is marked as this repository's latest release, so \`/releases/latest\` always lands on the newest build. A version tag (\`v*\`) still gets a release of its own."
             echo
             echo "Reproducibility: the .tar.gz, the .deb and the .AppImage are byte-identical across two builds of one commit, measured on this recipe. The .rpm is not measured yet, so its digest identifies this build but cannot be checked by rebuilding it."
             echo
@@ -858,7 +878,11 @@ jobs:
           # the build can move past the commit the files came from.
           sha="$(git rev-parse HEAD)"
           tag="preview-$SHORT"
-          title="preview $SHORT ($BUILT_AT)"
+          # The build job's first step writes this. An empty one produced a title that read
+          # `preview 181ddfb ()`, which is what a missing output looks like on a page nobody
+          # reads twice - so the fallback is a word rather than nothing.
+          [ -n "$BUILT_AT" ] || BUILT_AT="unknown"
+          title="preview $SHORT, built $BUILT_AT"
 
           # A published immutable release locks its tag name: the release can be deleted and
           # its tag deleted with it, but the name cannot be used again. So the plain name is
@@ -882,7 +906,7 @@ jobs:
             for candidate in "preview-$SHORT" "preview-$SHORT-${GITHUB_RUN_ATTEMPT}" \
                              "preview-$SHORT-${GITHUB_RUN_ID}"; do
               if gh release create "$candidate" --draft --prerelease --target "$sha" \
-                   --title "$title" --notes-file "$RUNNER_TEMP/notes.md"; then
+                   --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --latest; then
                 tag="$candidate"
                 created=true
                 break
@@ -915,25 +939,21 @@ jobs:
 
           # The draft becomes a release here and is locked from here on. `--prerelease` is
           # passed again because the edit replaces the flag rather than adding to it.
+          # `--latest` is the flag that says which build is the newest, and it is set here
+          # rather than at create because a draft is not on the page yet. It replaces the one
+          # thing a moving `preview-latest` tag still said: `/releases/latest` lands on the
+          # newest preview, and nothing in this workflow has to push a ref to keep it true.
           if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = "true" ]; then
-            gh release edit "$tag" --draft=false --prerelease
-            echo "published $tag"
+            gh release edit "$tag" --draft=false --prerelease --latest
+            echo "published $tag, marked latest"
           fi
 
-          # The tag is not the release any more, it is the memory of the previous landing:
-          # the notes above diff against it, and it has to move for the next landing's notes
-          # to be about one build. `gh release edit --target` cannot move it - GitHub reads
-          # target_commitish only when it creates a tag - so it is moved by git, and read
-          # back from the remote rather than assumed. It carries no release, which is what
-          # keeps it movable under a repository whose releases are immutable.
-          git tag -f preview-latest "$sha"
-          git push --force origin "refs/tags/preview-latest"
-          remote="$(git ls-remote origin refs/tags/preview-latest | cut -f1)"
-          echo "preview-latest -> $remote, this build -> $sha"
-          if [ "$remote" != "$sha" ]; then
-            echo "::error::preview-latest points at $remote, not at this build ($sha)"
-            exit 1
-          fi
+          # Nothing is tagged here. The release carries its own `preview-<sha7>` tag, which is
+          # the record of the commit it holds, and the previous landing's release names its
+          # own commit for the notes diff. The moving `preview-latest` tag this step used to
+          # force-push is protected by a repository rule and the push was refused - `GH013:
+          # Cannot update this protected ref`, run 48930870056 - which is the repository
+          # saying the leftover of the one-release design has no job on this page.
 
       # After the new release is complete, and never before. Two pages are pruned here, by
       # two different rules: the previews keep the one this landing just published, and the
@@ -942,10 +962,16 @@ jobs:
       # and a page that grows without a ceiling is a page nobody prunes.
       #
       # Deleting a preview takes its tag with it (`--cleanup-tag`) because the tag names one
-      # build and nothing reads it. `preview-latest` keeps its tag and loses its release: that
-      # tag is the memory the notes diff against. A versioned release keeps its tag too -
-      # deleting the release takes it off the page, and the tag is the record that the version
-      # existed, which a git history and a changelog may still name.
+      # build and nothing reads it - the notes diff reads the previous release's tag while
+      # that release exists, which is before this step runs. A versioned release keeps its tag
+      # too: deleting the release takes it off the page, and the tag is the record that the
+      # version existed, which a git history and a changelog may still name.
+      #
+      # One row is left from the one-release design: a `preview-latest` release that no
+      # longer has a tag this workflow moves. Its release is deleted and its tag is kept,
+      # because the tag is protected by a repository rule and cannot be deleted from here.
+      # It points at a commit from 10 December, nothing publishes to it, and the next landing
+      # takes it off the page.
       - name: the page keeps this preview and the ten newest releases
         if: github.ref == 'refs/heads/main'
         env:
@@ -963,8 +989,9 @@ jobs:
             [ "$tag" = "$KEEP" ] && continue
             case "$tag" in
               preview-latest)
-                gh release delete "$tag" --yes
-                echo "deleted the release $tag, kept its tag"
+                # The leftover release: deleted, and its tag left where the rule pins it.
+                gh release delete "$tag" --yes || echo "the release $tag was already gone"
+                echo "deleted the release $tag, kept its protected tag"
                 ;;
               preview-*)
                 gh release delete "$tag" --yes --cleanup-tag
@@ -1015,7 +1042,7 @@ jobs:
             echo "- run: $GITHUB_RUN_ID"
             echo "- version: ${{ needs.build.outputs.version }}"
             echo "- release: ${{ steps.publish.outputs.tag }} (created by this run: ${{ steps.publish.outputs.created }})"
-            echo "- the previous preview release was deleted after this one was complete; \`preview-latest\` keeps its tag and no longer carries a release"
+            echo "- the previous preview release was deleted after this one was complete, and this one is marked as the repository's latest release"
             echo "- reproducible: .tar.gz, .deb and .AppImage across two builds of one commit; .rpm not measured"
             echo
             echo "| asset | bytes |"
