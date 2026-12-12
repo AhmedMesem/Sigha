@@ -7,6 +7,7 @@ mod gates;
 mod fixtures;
 mod generated;
 mod graph;
+mod growth;
 mod guard;
 mod git_identity;
 mod hooks;
@@ -166,6 +167,7 @@ fn main() {
         Some("test-measurements") => std::process::exit(test_measurements::run(&args[1..])),
         Some("predictions") => std::process::exit(predictions::run()),
         Some("perf") => std::process::exit(perf::run(&args[1..])),
+        Some("growth") => std::process::exit(growth::run(&args[1..])),
         Some("memory-graph") => std::process::exit(memory::run(&args[1..])),
         Some("map") | Some("find") => std::process::exit(map::run(&args)),
         Some("graph") => std::process::exit(graph::graph_run(&args[1..])),
