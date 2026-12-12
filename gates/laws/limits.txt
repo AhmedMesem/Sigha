@@ -376,14 +376,6 @@ crates/sigha-ipc/src/json.rs|cmp|c if (c as u32) < 0x20 => {	none: unrecorded
 src/kinds.rs|cmp|b.len() > 188 && b[0] == 0x47 && b[188] == 0x47	none: unrecorded
 src/kinds.rs|cmp|b.len() > 192 && b[0] == 0x47 && b[192] == 0x47	none: unrecorded
 src/kinds.rs|cmp|b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0	none: unrecorded
-crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS * 4 == 320_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
-crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS == 80_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
-crates/sigha-limits/src/lib.rs|checked|let tall = h.checked_add(15)? / 16;	none: unrecorded
-crates/sigha-limits/src/lib.rs|checked|let wide = w.checked_add(15)? / 16;	none: unrecorded
-crates/sigha-limits/src/lib.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(3)	none: unrecorded
-crates/sigha-limits/src/lib.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(4)	none: unrecorded
-crates/sigha-limits/src/lib.rs|checked|wide.checked_mul(tall)?.checked_mul(384)	none: unrecorded
-crates/sigha-limits/src/lib.rs|cmp|matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)	none: unrecorded
 crates/sigha-net/src/crypto/aead.rs|checked|let split = match sealed.len().checked_sub(poly1305::TAG) {	none: unrecorded
 crates/sigha-net/src/crypto/aead.rs|cmp|if len / chacha::BLOCK >= u32::MAX as usize {	none: unrecorded
 crates/sigha-net/src/crypto/aes.rs|cmp|while schedule.len() < 176 {	none: unrecorded
@@ -581,7 +573,7 @@ src/tiff_read.rs|checked|let off = base.checked_add(i.checked_mul(size)?)?;	none
 src/tiff_read.rs|checked|let room = d.len().checked_sub(base)?;	none: unrecorded
 src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	none: unrecorded
 src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	none: unrecorded
-src/tiff_read.rs|cmp|if picture_bytes > sigha_limits::MAX_RENDER_BYTES {	none: unrecorded
+src/tiff_read.rs|cmp|if picture_bytes > sigha_base::pixels::MAX_RENDER_BYTES {	none: unrecorded
 src/tiff_read.rs|cmp|while off != 0 && !seen.contains(&off) && seen.len() < 100_000 {	none: unrecorded
 src/util.rs|cmp|c if (c as u32) < 0x20 && c != && c != => o.push( ),	none: unrecorded
 src/util.rs|cmp|if n > MAX_PIXELS {	none: unrecorded
@@ -618,10 +610,10 @@ src/xlsx_write.rs|cmp|if cols > MAX_COLS {	none: unrecorded
 src/xlsx_write.rs|cmp|if rows > MAX_ROWS {	none: unrecorded
 src/xlsx_write.rs|cmp|} else if z + 25_569 <= 60 {	none: unrecorded
 src/zip_dir.rs|cmp|if depth > MAX_DEPTH {	none: unrecorded
-crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
-crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if *suffix_length > sigha_limits::CAVLC_MAX_SUFFIX_LENGTH {	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
-crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|&& suffix_length < sigha_limits::CAVLC_MAX_SUFFIX_LENGTH	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if level_prefix > CAVLC_MAX_LEVEL_PREFIX {	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if *suffix_length > CAVLC_MAX_SUFFIX_LENGTH {	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|&& suffix_length < CAVLC_MAX_SUFFIX_LENGTH	test: crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64
 crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if span < 4096 {	witness: at a prefix of 16 the span is 8192, so the 4096 the spec subtracts is paid out of it and the subtraction never borrows; the guard says it at the site instead of leaving it to be read off the shift, and the bound the level code then sits under is the cavlc test
-crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(CAVLC_MAX_LEVEL_PREFIX == 32);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the number moves, and the burhan test proves at it
-crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(CAVLC_MAX_SUFFIX_LENGTH == 6);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the number moves, and the burhan test proves at it
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|assert|const _: () = assert!(CAVLC_MAX_LEVEL_PREFIX == 32);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-codecs` fails if the number moves, and the burhan test proves at it
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|assert|const _: () = assert!(CAVLC_MAX_SUFFIX_LENGTH == 6);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-codecs` fails if the number moves, and the burhan test proves at it
 src/video.rs|checked|.checked_add(len)	witness: start is a sample's offset in the file and len its size, both read from the file's own sample table; the checked add is the guard that the sample lies inside the bytes that were read, and a file whose sample points past its own end is refused by name instead of read

@@ -633,7 +633,7 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
     // it is allocated: a file at compression 2 never reaches the supplied-bytes
     // check, and this is the check it cannot get past.
     let picture_bytes = (row_bytes as u64).saturating_mul(l.height as u64);
-    if picture_bytes > sigha_limits::MAX_RENDER_BYTES {
+    if picture_bytes > sigha_base::pixels::MAX_RENDER_BYTES {
         return Err(format!(
             "tiff: {} x {} pixels at {} bits and {} samples per pixel is a row of {row_bytes} \
              bytes, {picture_bytes} bytes of picture data, and a picture may take {} MiB; \
@@ -642,7 +642,7 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
             l.height,
             l.bits,
             l.samples,
-            sigha_limits::MAX_RENDER_BYTES / (1024 * 1024)
+            sigha_base::pixels::MAX_RENDER_BYTES / (1024 * 1024)
         ));
     }
 

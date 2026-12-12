@@ -118,8 +118,8 @@ prove_gif_side_is_exact_at	machine.rs	61a8802e56f34868
 prove_index_in_range	machine.rs	e9fb91e51176a0a5
 prove_len_is_exact	machine.rs	ff420fe64bd6c924
 prove_raster_bytes	machine.rs	3fa113b0ffbf845d
-prove_render_rgb_bytes	machine.rs	61acbb20d6f348f4
-prove_rgba_bytes	machine.rs	b47a93f9e12a91bf
+prove_render_rgb_bytes	machine.rs	0d6d0da4854d32cc
+prove_rgba_bytes	machine.rs	cdf06f519deb7543
 prove_u16_field_is_exact	machine.rs	7588291a55c676a0
 prove_u32_field_is_exact	machine.rs	7dfd8e8180c95482
 render_rgb_bytes	machine.rs	1f660e24b5475843

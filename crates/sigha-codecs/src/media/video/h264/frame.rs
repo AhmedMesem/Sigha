@@ -25,12 +25,12 @@ pub fn luma_plane(width: usize, height: usize) -> (usize, usize) {
 /// macroblock, being 256 for luma and 128 for the two chroma planes. A ceiling
 /// on the memory held at once has to count this, not the visible samples.
 ///
-/// The number is `sigha_limits::padded_picture_bytes`', not a second copy of it:
+/// The number is `sigha_base::pixels::padded_picture_bytes`', not a second copy of it:
 /// that function is the rule the burhan certificate in `crates/burhan` proves a
 /// ceiling over, and this is one of its readers. `usize::MAX` stands for "no
 /// allocation this large", which is what `None` says.
 pub fn allocation_bytes(width: usize, height: usize) -> usize {
-    match sigha_limits::padded_picture_bytes(width as u64, height as u64) {
+    match sigha_base::pixels::padded_picture_bytes(width as u64, height as u64) {
         Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
         None => usize::MAX,
     }

@@ -3,7 +3,7 @@ use crate::util::Res;
 use sigha_raster::raster::{fill_edges_bbox_rule, fill_edges_rule, fill_rect_rule, poly_edges, Rule};
 use crate::pdf_access::{self as acc, Oid};
 use sigha_formats::pdf::{Obj, Page as RawPage, Pdf};
-use sigha_limits::{render_rgb_bytes, rgb_fits_render_budget, MAX_RENDER_BYTES};
+use sigha_base::pixels::{render_rgb_bytes, rgb_fits_render_budget, MAX_RENDER_BYTES};
 use std::collections::HashMap;
 
 pub mod gsplit {
