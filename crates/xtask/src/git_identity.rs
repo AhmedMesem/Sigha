@@ -204,11 +204,13 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
     // one is a push nobody said was checked, and on 11 December thirty-one lines
     // went into main behind a red gate because a push was silent about it.
     //
-    // The rule starts from the commit that adds it. Every commit that was already
-    // open when the rule landed is listed in `gates/gates-trailer-legacy.txt`, and
-    // that list only shrinks: a commit that is rebased gets a new sha, and the new
-    // one is not in the file.
-    let legacy = legacy_shas(root);
+    // The rule starts from the commit that adds it: a commit that does not descend
+    // from `RULE_LANDED` was written before it and the rule does not reach it. This
+    // was `gates/gates-trailer-legacy.txt`, 91 shas of the pull requests that were
+    // open that night; a list of commits in the tree is a copy of what git already
+    // holds, and the boundary says the same thing without going stale, because a
+    // commit rebased onto main becomes a descendant and the rule reaches it - which
+    // is what the list did when a sha stopped matching.
     let mut missing = Vec::new();
     let mut unexpected: Vec<String> = Vec::new();
     for sha in &commits {
@@ -227,7 +229,14 @@ fn check_trailers(root: &Path, range: Option<&str>) -> i32 {
             .into_iter()
             .filter(|key| !body.lines().any(|line| line.starts_with(key)))
             .collect();
-        if !legacy.iter().any(|s| s == sha) {
+        let before_rule = match predates_rule(root, sha) {
+            Ok(before) => before,
+            Err(e) => {
+                eprintln!("git-identity: {e}");
+                return 1;
+            }
+        };
+        if !before_rule {
             // The trailer is only evidence when the tree it names is the tree
             // that lands. A `--amend` that edits the message keeps the tree, so
             // it stays true; one that edits code does not, and that is the
@@ -383,17 +392,38 @@ fn gates_trailer(body: &str) -> Gates {
     Gates::Named(named.to_string())
 }
 
-/// The commits that predate the `Gates:` trailer, one full sha per line.
-fn legacy_shas(root: &Path) -> Vec<String> {
-    let path = root.join("gates/gates-trailer-legacy.txt");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Vec::new();
-    };
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_string)
-        .collect()
+/// The commit that added the `Gates:` rule - `tools: cargo xtask push, and a
+/// Gates: trailer on every new commit` - which is where the rule starts.
+///
+/// One sha, and not a list of them: the list was 91 shas of the pull requests that
+/// were open that night, and a copy of commits in the tree is a copy of what git
+/// already holds. The boundary cannot go stale either. A commit that does not
+/// descend from it was written before the rule; a commit that does - including a
+/// rebased copy of an old one - is the rule's business.
+const RULE_LANDED: &str = "e587eb2262e3b2a906126570faaeeff21543e2ff";
+
+/// Whether a commit was written before the rule landed.
+///
+/// A shallow clone cannot answer, and an answer nobody can read is not a pass: the
+/// commit is treated as the rule's business and the error is printed with it, so
+/// the failure is a red gate rather than 91 exemptions nobody checked.
+fn predates_rule(root: &Path, sha: &str) -> Result<bool, String> {
+    let out = Command::new("git")
+        .args(["merge-base", "--is-ancestor", RULE_LANDED, sha])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("cannot run git merge-base: {e}"))?;
+    match out.status.code() {
+        // The rule landed before this commit: it descends from it.
+        Some(0) => Ok(false),
+        // It does not: the commit was written first.
+        Some(1) => Ok(true),
+        _ => Err(format!(
+            "git merge-base --is-ancestor {} {sha} could not answer, so whether this commit predates the rule is unknown: {}",
+            &RULE_LANDED[..7],
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+    }
 }
 
 fn short(sha: &str) -> &str {

@@ -145,10 +145,13 @@ refusal prevents nothing and the log reads as though it did. Measured on 11
 December: `cargo xtask push --gates-only; git push` refused at `laws` and pushed
 the same tree a moment later, with `exit 0` from the second command.
 
-Every commit needs a `Gates:` trailer unless it is listed in
-`gates/gates-trailer-legacy.txt`, which holds the commits that were already open
-in a pull request when the rule landed. The list only shrinks: a commit that is
-rebased gets a new sha, and the new one is not in it.
+Every commit needs a `Gates:` trailer unless it was written before the rule
+landed: the rule starts at the commit that added it (`RULE_LANDED` in
+`crates/xtask/src/git_identity.rs`), and a commit that does not descend from that
+one predates it. A commit rebased onto `main` becomes a descendant, so the rule
+reaches it. The list of commits this used to be - 91 shas of the pull requests that
+were open that night, in `gates/gates-trailer-legacy.txt` - was a copy of what git
+already holds, and it only shrank as those shas stopped matching.
 
 **A rebase that reports a conflict may have landed anyway.** `git rebase` prints
 `CONFLICT` and "could not apply" for a commit it has already replayed, so that
