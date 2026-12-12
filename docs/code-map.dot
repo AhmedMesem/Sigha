@@ -8,6 +8,7 @@ digraph dependencies {
   "sigha";
   "sigha-appimage";
   "sigha-base";
+  "sigha-claims";
   "sigha-cli";
   "sigha-codecs";
   "sigha-compress";
@@ -43,6 +44,7 @@ digraph dependencies {
   "lawha" -> "sigha-hash" [style=solid, label="normal"];
   "lawha" -> "sigha-raster" [style=solid, label="normal"];
   "sigha" -> "sigha-base" [style=solid, label="normal"];
+  "sigha" -> "sigha-claims" [style=dotted, label="dev"];
   "sigha" -> "sigha-codecs" [style=solid, label="normal"];
   "sigha" -> "sigha-compress" [style=solid, label="normal"];
   "sigha" -> "sigha-draw" [style=solid, label="normal"];

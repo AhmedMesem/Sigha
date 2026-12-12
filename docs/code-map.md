@@ -17,7 +17,7 @@ Two more, measured against rust-analyzer's `textDocument/references` on nine mod
 - **this graph answers at module level, not at item level.** A `use` names a module, so a module that names one item of another is an edge to the module. It over-reports the consumers of an item: the answer is "the module that holds this, and every module that names that module", which is coarser than the item's own references.
 - **a crate-level dependent is named, not counted by its files.** When something outside the crate depends on it, the answer says the crate's name; the files inside that crate that actually reference the item are not listed. That number is lower than the truth, and it is the one place a reader should go to rust-analyzer (`cargo xtask graph --dependents <path> --via-rust-analyzer`).
 
-Edges: 41 `mod`, 818 `use`, 815 path expressions written in the code. Glob imports in this tree: **86**, in **52** of the 517 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
+Edges: 42 `mod`, 826 `use`, 819 path expressions written in the code. Glob imports in this tree: **88**, in **53** of the 522 modules. `use` paths that did not resolve: **0**. Path expressions that did not resolve: **0**. Blind spots: a `mod` with no file behind it: 16. Read every count below with those in mind.
 
 ## Crates
 
@@ -41,6 +41,7 @@ Edges: 41 `mod`, 818 `use`, 815 path expressions written in the code. Glob impor
 | `lawha` | `sigha-hash` | normal |
 | `lawha` | `sigha-raster` | normal |
 | `sigha` | `sigha-base` | normal |
+| `sigha` | `sigha-claims` | dev |
 | `sigha` | `sigha-codecs` | normal |
 | `sigha` | `sigha-compress` | normal |
 | `sigha` | `sigha-draw` | normal |
@@ -95,6 +96,7 @@ graph LR
   sigha(["sigha"])
   sigha_appimage(["sigha-appimage"])
   sigha_base(["sigha-base"])
+  sigha_claims(["sigha-claims"])
   sigha_cli(["sigha-cli"])
   sigha_codecs(["sigha-codecs"])
   sigha_compress(["sigha-compress"])
@@ -179,6 +181,7 @@ A dev edge does not make one crate depend on another at build time: changing the
 ```mermaid
 graph LR
   burhan -.-> sigha_codecs
+  sigha -.-> sigha_claims
   sigha_cli -.-> sigha_base
   sigha_draw -.-> sigha_text
 ```
@@ -295,7 +298,7 @@ graph LR
 
 ### `sigha`
 
-113 modules.
+115 modules.
 
 ```mermaid
 graph LR
@@ -305,6 +308,8 @@ graph LR
   crate__bmp_write(["bmp_write"])
   crate__ccitt(["ccitt"])
   crate__cli(["cli"])
+  crate__common(["common"])
+  crate__common__rows(["common::rows"])
   crate__csv_read(["csv_read"])
   crate__doctor(["doctor"])
   crate__docx_edit(["docx_edit"])
@@ -447,6 +452,17 @@ graph LR
   crate__stageclock(["stageclock"])
   crate__text_face(["text_face"])
   crate__unit(["unit"])
+```
+
+### `sigha-claims`
+
+3 modules.
+
+```mermaid
+graph LR
+  crate(["crate"])
+  crate__measure(["measure"])
+  crate__row(["row"])
 ```
 
 ### `sigha-cli`
@@ -892,8 +908,8 @@ graph LR
 
 | confidence | module edges |
 | --- | --- |
-| EXTRACTED | 1373 |
-| INFERRED | 301 |
+| EXTRACTED | 1381 |
+| INFERRED | 306 |
 | AMBIGUOUS | 0 |
 
 ### The edges the rule completed
@@ -1109,7 +1125,7 @@ A glob brings names into a module with no edge written, so a count that passes t
 
 | module | glob imports |
 | --- | --- |
-| `crate` | 27 |
+| `crate` | 28 |
 | `crate::divmod` | 3 |
 | `crate::order` | 3 |
 | `crate::chain` | 2 |

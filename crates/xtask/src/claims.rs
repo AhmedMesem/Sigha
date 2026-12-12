@@ -88,7 +88,7 @@ enum Surface {
 /// no longer has fails. That is what keeps a hand-kept list honest, and it is
 /// the difference between a decision and a list nobody maintains: a new crate
 /// with a reader in it cannot arrive without somebody saying which it is.
-const CRATES: [(&str, Surface, &str); 23] = [
+const CRATES: [(&str, Surface, &str); 24] = [
     (
         ".",
         Surface::ByName,
@@ -115,6 +115,11 @@ const CRATES: [(&str, Surface, &str); 23] = [
     ("crates/lawha", Surface::None, "the window"),
     ("crates/xtask", Surface::None, "the build tool that runs this check"),
     ("crates/burhan", Surface::None, "the proof checker"),
+    (
+        "crates/sigha-claims",
+        Surface::None,
+        "the claim registry: the macro a claim is written with and the row a measurement writes, reading no byte itself",
+    ),
     ("tests/harness", Surface::None, "the harness binaries: they drive the readers from outside, and counting the driver would count the same work twice"),
 ];
 

@@ -22,6 +22,7 @@ members = [
     "crates/sigha-guardmax",
     "crates/sigha-hash",
     "crates/sigha-compress",
+    "crates/sigha-claims",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
@@ -46,6 +47,7 @@ default-members = [
     "crates/sigha-raster",
     "crates/sigha-hash",
     "crates/sigha-compress",
+    "crates/sigha-claims",
 ]
 
 [package]
@@ -72,6 +74,12 @@ path = "src/lib.rs"
 
 [features]
 devtools = ["sigha-codecs/devtools"]
+
+[dev-dependencies]
+# A claim about what a measurement must find, expanded into the test that runs
+# it and the row the run files. Dev-only: nothing the binary ships states a
+# claim, and a claim that ships is a claim nothing measures.
+sigha-claims = { path = "crates/sigha-claims" }
 
 [dependencies]
 sigha-hash = { path = "crates/sigha-hash" }
