@@ -581,7 +581,16 @@ fn fuzz_step() -> i32 {
         Some(path) => std::process::Command::new(path),
         None => {
             let mut c = std::process::Command::new("cargo");
-            c.args(["run", "--offline", "-p", "harness", "--bin", "fuzz"]);
+            c.args([
+                "run",
+                "--offline",
+                "-p",
+                "harness",
+                "--bin",
+                "fuzz",
+                "--features",
+                "checks",
+            ]);
             c
         }
     };
