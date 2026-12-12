@@ -134,7 +134,7 @@ fn rows_are_well_formed(rows: &str) -> Result<usize, String> {
         // closes - rather than a shape that reads the note's punctuation as
         // structure and refuses a note that mentions a path.
         let ticks = cells[2].matches('`').count();
-        if !cells[2].starts_with('`') || ticks < 2 || ticks % 2 != 0 {
+        if !cells[2].starts_with('`') || ticks < 2 || !ticks.is_multiple_of(2) {
             return Err(format!("`{line}` names no path: a row lists its paths in backticks"));
         }
         count += 1;
