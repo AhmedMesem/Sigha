@@ -51,11 +51,6 @@ crates/sigha-base/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {
 crates/sigha-base/src/deflate/enc.rs|cmp|if len == MIN_MATCH && dist > 4096 {
 crates/sigha-base/src/deflate/enc.rs|cmp|if len >= MIN_MATCH {
 crates/sigha-base/src/deflate/enc.rs|cmp|let hlit = lit_len.iter().rposition(|&l| l > 0).map(|p| p + 1).unwrap_or(257).max(257);
-crates/sigha-base/src/deflate/inflate.rs|checked|let Some(&e) = off.checked_add(idx).and_then(|i| self.sub.get(i)) else {
-crates/sigha-base/src/deflate/inflate.rs|checked|let to = from.checked_add(left).ok_or(InflateError::Truncated)?;
-crates/sigha-base/src/deflate/inflate.rs|cmp|if hlit > 286 || hdist > 30 {
-crates/sigha-base/src/deflate/inflate.rs|cmp|if sym < 256 {
-crates/sigha-base/src/deflate/inflate.rs|cmp|if sym > 285 {
 crates/sigha-base/src/deflate/zlib.rs|cmp|if at + MIN_MATCH > self.data.len() {
 crates/sigha-base/src/deflate/zlib.rs|cmp|if best_len < MIN_MATCH {
 crates/sigha-base/src/deflate/zlib.rs|cmp|if len < MIN_MATCH {
@@ -607,4 +602,3 @@ crates/burhan/src/bounds.rs|cmp|if bits == 0 || bits >= 127 {
 crates/burhan/src/bits.rs|cmp|if k >= 127 || j >= 127 {
 crates/sigha-base/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );
 crates/sigha-base/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );
-crates/sigha-base/src/deflate/inflate.rs|assert|assert!(n <= 32, );

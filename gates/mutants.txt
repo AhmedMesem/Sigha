@@ -50,8 +50,6 @@
 # 1 024, 4 096 - and those are the rows that describe what the suite does not
 # drive. Twenty-five is not twenty-five gaps: it is nine, and sixteen limits no
 # test can construct the edge of.
-crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
-crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|object_depth|if depth > MAX_DEPTH {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|rebuild|if found.len() > MAX_OBJECTS {	none: no test drives it

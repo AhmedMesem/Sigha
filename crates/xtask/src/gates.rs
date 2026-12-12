@@ -267,7 +267,7 @@ const WARNING_PIN: usize = 0;
 /// It was 224. This lane fixes five clippy sites in `lawha` (an unsafe argument
 /// it now names, and a constant written with more digits than a `f64` has), so
 /// the pin comes down with them, in the same change.
-pub(crate) const CLIPPY_PIN: usize = 219;
+pub(crate) const CLIPPY_PIN: usize = 218;
 
 /// The distinct (location, message) pairs in cargo's JSON diagnostic stream,
 /// together with the packages that stream reported compiling. The second list is

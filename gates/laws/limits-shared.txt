@@ -73,7 +73,7 @@ HEAD	4096	crates/sigha-formats/src/sniff.rs;src/sniff.rs
 NONCE	12	crates/sigha-net/src/crypto/chacha.rs;crates/sigha-net/src/crypto/gcm.rs
 CONST_BITS	13	src/jpeg_write.rs;src/jpeg_read.rs
 HASH_BITS	15	crates/sigha-inflate/src/enc.rs;crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
-MOD	65521	crates/sigha-inflate/src/lib.rs;crates/sigha-base/src/deflate/inflate.rs
+MOD	65521	crates/sigha-inflate/src/lib.rs
 MAX_SF_DELTA	60	crates/sigha-codecs/src/media/audio/aac_frame.rs;crates/sigha-codecs/src/media/audio/aac_cpe.rs
 POLLIN	1	crates/lawha/src/wl_clip.rs;crates/lawha/src/wake.rs
 RTLD_NOW	2	crates/lawha/src/xcb.rs;crates/lawha/src/xkb.rs
