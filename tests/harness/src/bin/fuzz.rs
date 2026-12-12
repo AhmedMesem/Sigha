@@ -454,7 +454,7 @@ fn r_opus(d: &[u8], _: &str) {
 /// defects. The input here is a stream - a block header, the trees and the
 /// length/distance pairs - so a crash has one owner.
 fn r_deflate(d: &[u8], _: &str) {
-    use fileconv::base::deflate::{inflate, zlib};
+    use sigha_compress::deflate::{inflate, zlib};
 
     // The limits are the ones callers pass: nothing, a byte, a page, a megabyte,
     // and the unlimited call a format that trusts its own header makes.
@@ -481,7 +481,7 @@ fn r_deflate(d: &[u8], _: &str) {
 /// from, and whether the width grows one code early - so the reader walks all
 /// eight combinations, and the limit at nothing, zero and a megabyte.
 fn r_lzw(d: &[u8], _: &str) {
-    use fileconv::base::lzw::{lzw_decode, lzw_decode_with};
+    use sigha_compress::lzw::{lzw_decode, lzw_decode_with};
 
     for early in [false, true] {
         let _ = lzw_decode(d, early, None);
@@ -1763,7 +1763,7 @@ fn opus_seeds() -> Vec<Seed> {
 /// from this tree's encoder over a long run of one line, and the same run behind a
 /// zlib header so the wrapper and the checksum are read too.
 fn deflate_seeds() -> Vec<Seed> {
-    use fileconv::base::deflate::zlib;
+    use sigha_compress::deflate::zlib;
     let mut stored = vec![0x01, 0x05, 0x00, 0xfa, 0xff];
     stored.extend_from_slice(b"hello");
     let line: Vec<u8> = b"0123456789abcdef".repeat(64).repeat(40);

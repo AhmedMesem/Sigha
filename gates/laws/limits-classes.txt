@@ -225,3 +225,125 @@ src/webp/lossy.rs|checked|.checked_add(table)	witness: the operands come from th
 src/webp/lossy.rs|checked|let end = at.checked_add(size).filter(|end| *end <= data.len()).ok_or_else(|| {	witness: the operands come from the file; the witness must be an input that makes it return None
 src/webp/lossy.rs|checked|let end = start.saturating_add(first_partition_size as usize);	off-walk saturation: the partition size is 19 bits of a 24-bit tag, so this add cannot wrap and the line is a clamp, not a guard. `saturating_add` says what `checked_add(..).unwrap_or(usize::MAX)` said - the same behaviour, written as what it is - and the guard that matters is the `if end > data.len()` two lines below. The walk does not see this line: it classifies comparisons and checked arithmetic, and a `let` with a saturating add is neither
 src/webp/lossy.rs|cmp|while self.range < 128 {	not-a-limit: a number the format or the layout fixes, not a limit on what the tool accepts
+
+# --- matched against the axioms on lane/burhan-limits, read from
+# `cargo run -p burhan --example axioms`: 15 trusted, 8 derived, 15 about division.
+# Only the rows that changed status are repeated here.
+crates/sigha-base/src/pixels.rs|checked|* u64::from(h).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: the divisor is the literal 1<<32, and zero_le/lit_le give 0 < 1<<32, so checked_div cannot see a zero divisor
+crates/sigha-base/src/pixels.rs|checked|let fits = u64::from(w).saturating_mul(mid).checked_div(1 << 32).unwrap_or(0)	provable from an existing theorem: same literal divisor as the row above
+src/tiff_read.rs|checked|let count = (count as usize).min(d.len().checked_sub(base)? / 8);	chain: base <= d.len() is established by the caller's bounds check at line 115 (a value read from the entry is compared against d.len() before base is used); the subtraction is safe because of that check, not because of an axiom
+crates/sigha-text/src/font.rs|checked|let i = if gid < n { gid } else { n.checked_sub(1)? };	chain: the guard is the `gid < n` test on the same line; n >= 1 follows from the branch being taken only when n > gid >= 0, which is a chain through the comparison
+
+# --- second pass, after reading each site instead of its shape.
+# The first pass classified by the expression; this one reads the operands'
+# types and where the widening happens. Three rows were wrong.
+crates/sigha-formats/src/pdf.rs|checked|.checked_mul(85)	witness: input is a five-digit group near the top of the alphabet, "uuuuu" in a content stream. The multiply fires on the fifth digit: acc after "uuuu" is 52_200_624, times 85 is 4_437_053_040, past u32::MAX = 4_294_967_295. What the user sees: the decode returns an error, the page reader catches it and counts a lost stream, and text extraction reports "one content stream is damaged and could not be decoded, so the text on that page is lost". The render path never reads streams_lost, so it draws the streams that decoded and this drop is not among the facts its per-page note can say
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(84))	witness: the padding path for a short final group. Input is the same four digits at the end of the stream, "uuuu" then end of data: acc 52_200_624, padded once to 4_437_053_124, past u32::MAX. What the user sees: same as the row above, the damaged-stream warning on the text path and a page drawn without this stream on the render path
+crates/sigha-formats/src/pdf.rs|checked|.and_then(|a| a.checked_add(u32::from(c - b )))	witness: the digit add of the same expression chain, reached by every digit. Input is again "uuuuu"; the add is where a value that fits the multiply can still land past u32::MAX, e.g. acc 4_294_967_294 with digit 1. What the user sees: same damaged-stream warning on the text path, not in the per-page note on the render path
+src/font_layout.rs|checked|.checked_mul(class2_count as usize)	provable with the bridge, not proven: both operands are widened at the site (`as usize`) and both are u16 fields, so the product is below 2^32 and the guard is dead on a 64-bit target. The bridge on main is `bridge::U32_MAX` only, so this row needs `u16_max` (or a compiler-guaranteed step from the u16 operand) before a certificate can name it
+src/font_layout.rs|checked|let at = c1.checked_mul(self.class2_count as usize)?.checked_add(c2)?;	provable with the bridge, not proven: same product, and c2 is a u16 widened on the spot. Same missing `u16_max` as the row above, and the sum needs the same bridge
+src/tiff_read.rs|checked|r.seek(i.checked_mul(2)?).ok()?;	chain, not a bridge row: `i < count` and the caller reaches inline_value only when `count * size <= 4` (tiff_read.rs:83-86), so count <= 4 and i <= 3, and the product is at most 6
+src/tiff_read.rs|checked|r.seek(i.checked_mul(4)?).ok()?;	chain, not a bridge row: same bound, so the product is at most 12
+src/tiff_read.rs|checked|let at = base.checked_add(i.checked_mul(8)?)?;	chain: i < count and count = min(count, d.len()/8) two lines above, so i*8 <= d.len() and base <= d.len(); the sum is at most twice the length
+src/webp/lossy.rs|checked|.checked_add(header.first_partition_size as usize)	provable with the bridge, not proven: 10usize plus a u32 widened on the spot. `u32_max` bounds the second operand but nothing bounds usize, so this row needs a usize-width bridge (a usize is at most 2^64 - 1 on this target) before the sum can be shown to fit
+src/pdf_raster.rs|checked|.checked_sub(1)	witness: stays a witness. The input that makes the value 1 is page = 1, the first page of any document; the guard must accept it and the test that proves it is a render of page 1
+crates/sigha-base/src/pixels.rs|checked|u64::from(w).checked_mul(u64::from(h))?.checked_mul(per_pixel)	certificate hypothesis, not an axiom: render_rgb_bytes(per_pixel, budget) takes per_pixel with the hypothesis per_pixel <= 4, discharged at each call site by lit_le because the literals are 3 and 4
+
+# --- after the bridge landed on main (1af037b).
+# The bridge is `bridge::U32_MAX` plus a line in `peano::report`, printed as its
+# own category: 15 axioms + bridge, never 16. It is a constant, not a theorem,
+# and nothing in the kernel turns it into a hypothesis for a certificate, so
+# "provable with the bridge" is still a statement about a proof nobody has
+# written. Of the six rows that said it: 0 are proven.
+#
+# What each one needs, by name:
+#   font_layout.rs class2_count product   needs bridge::U16_MAX (65535) and a certificate
+#   font_layout.rs class2_count index     same, plus the add node
+#   webp/lossy.rs first partition size    needs a usize-width bridge (2^64 - 1), then a certificate
+#   webp/lossy.rs first partition end     same
+#   tiff_read.rs inline seek x2           not bridge work: the bound is the caller's
+#                                         `count * size <= 4`, so these are chains
+#
+# The certifier already exists (`burhan::machine::certify_no_overflow(expr, pre, proofs)`),
+# so what is missing is the bridge entries and six certificates, not machinery.
+
+# --- the boundary rows, and the crash witnesses.
+#
+# The ascii_85 cap is two rows, not one, because the guard reading and the guard
+# stopping are different facts and one of them is false today:
+#   crates/sigha-formats/src/pdf.rs:1494  witness: the guard is reached at all.
+#     Input "uuuuu" repeated in a content stream; the decoded output passes
+#     MAX_STREAM and the reader refuses instead of growing the buffer.
+#   crates/sigha-formats/src/pdf.rs:1494  witness, and the code is wrong: the
+#     check is `out.len() > MAX_STREAM` and it runs before the group is appended,
+#     so the buffer is allowed to reach MAX_STREAM + 4 bytes before the next
+#     iteration refuses. A boundary witness that reads the length after the last
+#     accepted group would fail today. Fix the comparison (>=, or check the
+#     append), then this row is a witness like any other.
+#
+# The depth guards are crash witnesses, not allocation witnesses: with the guard
+# gone the process dies of stack exhaustion instead of a number growing. They are
+# read the same way and proved differently, so they do not share a column with
+# the ones above.
+#   crates/sigha-formats/src/pdf.rs:953, :1113, :1297  witness (crash): a file
+#     nested past MAX_DEPTH. The witness is a run that dies with the guard
+#     removed and refuses the file with the guard in place.
+#   src/pdf_raster.rs:2789  witness (crash): MAX_FORM_DEPTH = 16, and pdf_text
+#     has MAX_FORM_DEPTH = 8 for the same idea. Two numbers for one concept is
+#     the evidence that neither was measured: one of them is simply where the
+#     person writing it stopped.
+#   MAX_DEPTH = 64 (crates/sigha-formats/src/pdf.rs:12) has no comment and no
+#     measurement behind it, so its witness proves the guard is read, not that
+#     64 is right.
+#
+# Correction to an earlier claim in this file: the font_layout guard at
+# src/font_layout.rs:901 does NOT guard an index. The line after it is
+# `self.records.get(at).copied()`, which cannot panic, so a wrong bound there
+# makes a readable font be refused, not the program die. It is a wrong-file
+# witness, not a crash one.
+crates/lawha/src/demo.rs|cmp|self.split && self.view == VIEW_TREE && self.doc_count() >= 2 && content_w >= 648.0;	not-a-limit: a layout threshold in the window, not a limit on what the tool accepts
+crates/sigha-base/src/audio.rs|cmp|if scaled >= max { i32::MAX } else if scaled <= -max { i32::MIN } else { scaled as i32 }	untestable: no test of `sigha-base` reaches samples_left_i32 (proved by moving the limit)
+crates/sigha-compress/src/deflate/enc.rs|cmp|if (MIN_MATCH..MAX_MATCH).contains(&len) && i + 1 < input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-compress/src/deflate/enc.rs|cmp|if best_len < MIN_MATCH { (0, 0) } else { (best_len, best_dist) }	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-compress/src/deflate/enc.rs|cmp|if i + MIN_MATCH > input.len() {	not-a-limit: a deflate format constant (the match window), not a limit on input
+crates/sigha-codecs/src/enc/h264/cavlc_enc.rs|assert|assert!(prefix <= 32, );	untestable: no test of `sigha-codecs` reaches write_level (proved by moving the limit)
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|body.len() + 8 <= u32::MAX as usize,	format: a box size is a 32-bit field, and this assertion restates that where the field is written; no test reaches it, because reaching it needs a box past four gigabytes and the check at the two assembly points refuses that file first
+crates/sigha-codecs/src/media/audio/mdct.rs|assert|assert!(m >= 1, );	untestable: no test of `sigha-codecs` reaches imdct (proved by moving the limit)
+crates/sigha-codecs/src/media/audio/opus_range.rs|assert|assert!(k < table.len(), );	untestable: no test of `sigha-codecs` reaches icdf (proved by moving the limit)
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|if dlen + 60 > u32::MAX as u64 { return err( ); }	untestable: the guard refuses a stream past 4 GiB and no test in the tree builds one
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(out.len() >= w * h * 3, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(out.len() >= w * h * 4, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgba (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(u.len() >= stride_c * (ch - 1) + cw, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(v.len() >= stride_c * (ch - 1) + cw, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/color.rs|assert|assert!(y.len() >= stride_y * (h - 1) + w, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
+crates/sigha-codecs/src/media/video/h264/frame.rs|assert|debug_assert!(size <= 16);	untestable: no test of `sigha-codecs` reaches samples_block (proved by moving the limit)
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_columns > MAX_TILE_COLUMNS {	untestable: the test that watched this was removed with the tree's other tests, and no test in the tree builds a PPS with a tile count past the spec's 20 columns; the refusal is at pps.rs:79
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_rows > MAX_TILE_ROWS {	untestable: same - no test in the tree builds a PPS with more than the spec's 22 tile rows; the refusal is at pps.rs:84
+crates/sigha-codecs/src/ocr/model.rs|assert|assert!(m > 0, );	untestable: no test of `sigha-codecs` reaches prefill_sequential_opt (proved by moving the limit)
+crates/sigha-codecs/src/ocr/model.rs|assert|assert!(pos < kcache[0].len() / kv_dim, );	untestable: no test of `sigha-codecs` reaches forward_opt (proved by moving the limit)
+src/gif_write.rs|cmp|if w > MAX_SIDE || h > MAX_SIDE {	format: a gif side is a 16-bit field, and burhan::machine::prove_gif_side_is_exact proves the field carries the side under this bound
+src/resample.rs|assert|assert!(nw > 0 && nh > 0, );	untestable: no test of `sigha` reaches resample_8 (proved by moving the limit)
+src/webp/encode.rs|assert|debug_assert!(count <= 32);	untestable: no test of `sigha` reaches bits (proved by moving the limit)
+crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
+crates/sigha-codecs/src/enc/mp4_write.rs|cmp|if len > MAX_DESC_LEN {	test: crates/sigha-codecs/src/enc/mp4_write.rs::a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.checked_mul(a.channels() as u64)	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
+crates/sigha-codecs/src/media/audio/wav.rs|checked|.and_then(|v| v.checked_mul(bytes as u64))	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
+crates/sigha-codecs/src/media/audio/wav.rs|cmp|.filter(|v| *v <= u32::MAX as u64);	test: crates/sigha-codecs/tests/wav_byte_rate.rs::a_byte_rate_that_does_not_fit_in_u32_is_refused
+crates/burhan/src/bounds.rs|checked|.checked_add(b_top)	untestable: its witness was `crates/burhan/tests/bounds.rs::the_four_lemmas_hold_at_every_width_the_readers_write`, a test that carries no cell; the owner's test-deletion removes it, so this row says the witness is gone rather than pointing at it
+crates/burhan/src/bounds.rs|checked|.checked_mul(b_top)	untestable: its witness was `crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64`, a test that carries no cell; the owner's test-deletion removes it, so this row says the witness is gone rather than pointing at it
+crates/burhan/src/bounds.rs|checked|.checked_shl(u32::try_from(exp_top).map_err(|_| Error::Numeral( ))?)	untestable: its witness was `crates/burhan/tests/bounds.rs::h264_sps_the_frame_num_width_is_a_shift_a_u32_can_take`, a test that carries no cell; the owner's test-deletion removes it, so this row says the witness is gone rather than pointing at it
+crates/sigha-compress/src/deflate/zlib.rs|assert|assert!(max_bits <= 15, );	test: crates/sigha-compress/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_code_length_past_fifteen_is_refused
+crates/sigha-compress/src/deflate/zlib.rs|assert|assert!(freqs.len() <= MAX_SYMBOLS, );	test: crates/sigha-compress/src/deflate/zlib.rs::limits_that_the_callers_cannot_break::a_symbol_past_the_alphabet_is_refused
+crates/sigha-compress/src/deflate/inflate.rs|assert|assert!(n <= 32, );	test: crates/sigha-compress/src/deflate/inflate.rs::limits_that_the_callers_cannot_break::a_peek_reads_at_most_thirty_two_bits
+crates/burhan/src/peano.rs|assert|const _: () = assert!(TRUSTED.len() == 35);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
+crates/lawha/src/strings.rs|assert|const _: () = assert!(ALL.len() == LANGS);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS * 4 == 320_000_000);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS == 80_000_000);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
+crates/sigha-squashfs/src/appimage.rs|assert|const _: () = assert!(SIGNATURE.len() + 8 == FOOTER_BYTES);	not-a-limit: a compile-time assertion that two constants agree, not a guard on input; the compiler refuses the build if they disagree and no input reaches it
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {	witness: `crates/burhan/tests/bounds.rs::h264_cavlc_the_level_shift_stays_inside_an_i64` proves the shift at this constant and refuses it two past; the prefix is a run of zero bits, so a stream that crosses it is misaligned
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if *suffix_length > sigha_limits::CAVLC_MAX_SUFFIX_LENGTH {	witness: the same test bounds the first term `15 << suffix_length` at this constant; a suffix past it is not a level code the spec states
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|&& suffix_length < sigha_limits::CAVLC_MAX_SUFFIX_LENGTH	witness: the growth stops at the constant the same test proves the level code under, so the suffix the next coefficient sees is one the arithmetic was checked for
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if span < 4096 {	chain: the guard is inside `if level_prefix >= 16`, so the span is `1 << (level_prefix - 3)` with an exponent of at least 13, and 2^13 = 8192 > 4096; the subtraction the spec states never borrows, and the guard is what says so at the site
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(CAVLC_MAX_LEVEL_PREFIX == 32);	not-a-limit: a const assertion pins the number the reader enforces, it does not bound what the tool accepts
+crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(CAVLC_MAX_SUFFIX_LENGTH == 6);	not-a-limit: a const assertion pins the number the reader enforces, it does not bound what the tool accepts
+crates/sigha-codecs/src/media/video/h264/cavlc.rs|cmp|if c.unsigned_abs() > MAX_COEFF_LEVEL {	not-a-limit: the number is the transform's own coefficient range (`MAX_COEFF_LEVEL = 1 << 15`, the 16-bit field the inverse transform carries), not a limit on what the tool accepts; a level past it is a malformed stream and the refusal says so. No test is owed for the same reason the `idr_pic_id > 65_535` row owes none, and nothing in the tree names the constant

@@ -23,8 +23,8 @@
 
 use std::collections::BTreeMap;
 
-use sigha_base::deflate::enc::deflate;
-use sigha_base::deflate::inflate::adler32;
+use sigha_compress::deflate::enc::deflate;
+use sigha_compress::deflate::inflate::adler32;
 
 const MAGIC: u32 = 0x7371_7368;
 const METADATA_SIZE: usize = 8192;

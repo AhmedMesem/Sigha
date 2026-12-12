@@ -429,13 +429,13 @@ fn decompress(chunk: &[u8], comp: u32, expected: usize, l: &Layout) -> Result<Ve
         5 => {
             
             sigha_base::law!(lzw);
-            let mut out = crate::base::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))
+            let mut out = sigha_compress::lzw::lzw_decode(chunk, true, Some(expected.max(1) * 4 + 4096))
                 .map_err(|e| format!("tiff: LZW: {e:?}"))?;
             out.truncate(expected);
             Ok(out)
         }
         8 | 32946 => {
-            let mut out = crate::base::deflate::inflate::flate_decode(chunk, Some(expected.max(1) * 4 + 4096))
+            let mut out = sigha_compress::deflate::inflate::flate_decode(chunk, Some(expected.max(1) * 4 + 4096))
                 .map_err(|e| format!("tiff: DEFLATE: {e:?}"))?;
             out.truncate(expected);
             Ok(out)

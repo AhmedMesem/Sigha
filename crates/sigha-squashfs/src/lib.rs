@@ -19,7 +19,7 @@ mod write;
 
 pub use write::{write, File};
 
-use sigha_base::deflate::inflate::zlib_inflate;
+use sigha_compress::deflate::inflate::zlib_inflate;
 
 /// "hsqs", little endian, the first four bytes of every image.
 pub const MAGIC: [u8; 4] = *b"hsqs";

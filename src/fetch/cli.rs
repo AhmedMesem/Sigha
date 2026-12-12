@@ -411,7 +411,7 @@ fn base_of(uri: &str) -> String {
 /// wearing the later one's name. That is the same lie as a download that
 /// reports success early.
 fn anchor(o: &Options) -> String {
-    let d = crate::base::hash::sha2::sha256(o.uri.as_bytes());
+    let d = sigha_hash::sha2::sha256(o.uri.as_bytes());
     d[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 

@@ -18,6 +18,7 @@ dependencies = [
  "sigha",
  "sigha-base",
  "sigha-codecs",
+ "sigha-compress",
  "sigha-formats",
  "sigha-guardmax",
  "sigha-net",
@@ -32,6 +33,7 @@ dependencies = [
  "sigha",
  "sigha-base",
  "sigha-guardmax",
+ "sigha-hash",
  "sigha-raster",
 ]
 
@@ -41,9 +43,11 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
  "sigha-codecs",
+ "sigha-compress",
  "sigha-draw",
  "sigha-formats",
  "sigha-guardmax",
+ "sigha-hash",
  "sigha-ipc",
  "sigha-limits",
  "sigha-net",
@@ -56,7 +60,7 @@ dependencies = [
 name = "sigha-appimage"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
+ "sigha-hash",
  "sigha-squashfs",
 ]
 
@@ -86,6 +90,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigha-compress"
+version = "0.1.0"
+
+[[package]]
 name = "sigha-draw"
 version = "0.1.0"
 dependencies = [
@@ -98,7 +106,9 @@ name = "sigha-formats"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-compress",
  "sigha-guardmax",
+ "sigha-hash",
  "sigha-scene",
  "sigha-text",
 ]
@@ -107,11 +117,16 @@ dependencies = [
 name = "sigha-fuzz"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
+ "sigha-compress",
+ "sigha-hash",
 ]
 
 [[package]]
 name = "sigha-guardmax"
+version = "0.1.0"
+
+[[package]]
+name = "sigha-hash"
 version = "0.1.0"
 
 [[package]]
@@ -140,6 +155,7 @@ name = "sigha-net"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-hash",
 ]
 
 [[package]]
@@ -168,6 +184,7 @@ name = "sigha-squashfs"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
+ "sigha-compress",
 ]
 
 [[package]]
@@ -184,4 +201,5 @@ version = "0.1.0"
 dependencies = [
  "sigha",
  "sigha-base",
+ "sigha-hash",
 ]

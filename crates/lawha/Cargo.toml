@@ -21,6 +21,7 @@ path = "src/lib.rs"
 devtools = ["sigha/devtools"]
 
 [dependencies]
+sigha-hash = { path = "../sigha-hash" }
 sigha-base = { path = "../sigha-base" }
 sigha-guardmax = { path = "../sigha-guardmax" }
 sigha = { path = "../.." }

@@ -11,6 +11,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
+sigha-hash = { path = "../sigha-hash" }
+sigha-compress = { path = "../sigha-compress" }
 sigha-base = { path = "../sigha-base" }
 sigha-guardmax = { path = "../sigha-guardmax" }
 sigha-text = { path = "../sigha-text" }

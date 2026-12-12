@@ -239,7 +239,7 @@ fn read_record(root: &Path) -> Result<Vec<Sample>, String> {
 /// there.
 fn digest_of(path: &Path) -> Option<(String, u64)> {
     let bytes = std::fs::read(path).ok()?;
-    Some((hex(&sigha_base::hash::sha2::sha256(&bytes)), bytes.len() as u64))
+    Some((hex(&sigha_hash::sha2::sha256(&bytes)), bytes.len() as u64))
 }
 
 /// The files git has under `fixtures/`, with their sizes, from the index.

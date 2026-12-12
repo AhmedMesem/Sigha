@@ -1,8 +1,8 @@
 use crate::pix::{Color, Pix};
-use crate::base::deflate::crc::Crc32;
-use crate::base::deflate::enc::Effort;
-use crate::base::deflate::zlib::compress;
-use crate::base::deflate::zlib::compress_with_effort;
+use sigha_compress::deflate::crc::Crc32;
+use sigha_compress::deflate::enc::Effort;
+use sigha_compress::deflate::zlib::compress;
+use sigha_compress::deflate::zlib::compress_with_effort;
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -71,7 +71,7 @@ fn encode_full(img: &Pix, filter: Option<u8>, icc: Option<&[u8]>, effort: Effort
         body.extend_from_slice(&compress(profile));
         chunk(&mut out, b"iCCP", &body);
     }
-    chunk(&mut out, b"IDAT", &compress_with_effort(&filtered, &mut crate::base::deflate::Scratch::new(), effort));
+    chunk(&mut out, b"IDAT", &compress_with_effort(&filtered, &mut sigha_compress::deflate::Scratch::new(), effort));
     chunk(&mut out, b"IEND", &[]);
     out
 }

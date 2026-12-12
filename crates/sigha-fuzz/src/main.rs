@@ -717,7 +717,7 @@ fn expect_clean(o: &Opts, tname: &str, iters: u64) -> i32 {
 // ---- small things ----------------------------------------------------------
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    hex(&sigha_base::hash::sha2::sha256(bytes))
+    hex(&sigha_hash::sha2::sha256(bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {

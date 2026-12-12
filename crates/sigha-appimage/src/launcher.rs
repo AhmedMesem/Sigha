@@ -19,7 +19,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sigha_base::hash::sha2::sha256;
+use sigha_hash::sha2::sha256;
 use sigha_squashfs::appimage;
 use sigha_squashfs::{Image, Kind};
 

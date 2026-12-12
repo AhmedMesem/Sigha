@@ -15,6 +15,7 @@ publish = false
 devtools = ["sigha/devtools"]
 
 [dependencies]
+sigha-compress = { path = "../../crates/sigha-compress" }
 lawha = { path = "../../crates/lawha" }
 sigha = { path = "../.." }
 sigha-base = { path = "../../crates/sigha-base" }

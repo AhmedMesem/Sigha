@@ -42,14 +42,14 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 /// `inflate` is under every package reader in the tree: zip, docx, xlsx, pptx,
 /// odt, epub, 3mf and PDF streams all reach it with bytes a file chose.
 fn inflate_run(bytes: &[u8], limit: usize) -> Outcome {
-    match sigha_base::deflate::inflate::inflate(bytes, limit) {
+    match sigha_compress::deflate::inflate::inflate(bytes, limit) {
         Ok(out) => Outcome::Ok(out.len()),
         Err(e) => Outcome::Refused(e.message().to_string()),
     }
 }
 
 fn inflate_seeds() -> Vec<Vec<u8>> {
-    let deflate = sigha_base::deflate::deflate::deflate;
+    let deflate = sigha_compress::deflate::deflate::deflate;
     let mut s: Vec<Vec<u8>> = vec![deflate(b"")];
     s.push(deflate(b"hello hello hello hello"));
     s.push(deflate(&vec![b'A'; 4096]));

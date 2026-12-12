@@ -15,4 +15,5 @@ name = "sigha_squashfs"
 path = "src/lib.rs"
 
 [dependencies]
+sigha-compress = { path = "../sigha-compress" }
 sigha-base = { path = "../sigha-base" }

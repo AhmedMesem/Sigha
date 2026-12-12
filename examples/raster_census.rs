@@ -387,7 +387,7 @@ fn main() {
             out.extend_from_slice(&ours.rgb);
             let _ = std::fs::write(dir.join(format!("{name}.ppm")), out);
         }
-        let hash = hex(&sigha_base::hash::sha2::sha256(&ours.rgb));
+        let hash = hex(&sigha_hash::sha2::sha256(&ours.rgb));
         if reference == "-" {
             compared += 1;
             rows.insert(name.clone(), (Tally::default(), hash.clone()));
@@ -467,6 +467,6 @@ fn main() {
         agg.push_str(hash);
         agg.push('\n');
     }
-    println!("digest {}", hex(&sigha_base::hash::sha2::sha256(agg.as_bytes())));
+    println!("digest {}", hex(&sigha_hash::sha2::sha256(agg.as_bytes())));
     let _ = std::io::stdout().flush();
 }

@@ -11,7 +11,7 @@
 //! reports success early, so a piece that does not re-hash is fetched again.
 
 use super::end::refuse;
-use crate::base::hash::sha2::sha256;
+use sigha_hash::sha2::sha256;
 use crate::base::refusal::Res;
 use std::io::Write;
 use std::path::Path;

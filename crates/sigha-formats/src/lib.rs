@@ -5,9 +5,9 @@
 // unwrap_used and indexing_slicing are never allowed in tests, and a site that has
 // one gets a check or a message instead of an exception.
 
-pub use sigha_base::deflate::crc;
-pub use sigha_base::deflate::deflate;
-pub use sigha_base::deflate::inflate;
+pub use sigha_compress::deflate::crc;
+pub use sigha_compress::deflate::deflate;
+pub use sigha_compress::deflate::inflate;
 
 pub mod axml;
 pub mod compat;

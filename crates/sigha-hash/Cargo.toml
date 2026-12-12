@@ -1,0 +1,13 @@
+[package]
+name = "sigha-hash"
+version = "0.1.0"
+edition = "2024"
+# The compiler this tree is built and tested with. Nothing older has been run,
+# so nothing older is promised: cargo refuses an older one by name instead of
+# failing somewhere inside the build.
+rust-version = "1.100"
+description = "MD5 and SHA-2, written here: the digests the readers, the archive format and the network layer ask for"
+license = "MIT"
+publish = false
+
+[dependencies]

@@ -92,7 +92,7 @@ fn build_stamp() -> Result<String, String> {
     // The digest is the fingerprint: two runs that print the same one ran the
     // same binary, whatever the path or the clock says.
     let digest = std::fs::read(&exe)
-        .map(|b| sigha_base::hash::md5::md5(&b).iter().map(|x| format!("{x:02x}")).collect::<String>())
+        .map(|b| sigha_hash::md5::md5(&b).iter().map(|x| format!("{x:02x}")).collect::<String>())
         .unwrap_or_else(|_| "no-digest".to_string());
     Ok(format!("{} md5 {digest}", exe.display()))
 }

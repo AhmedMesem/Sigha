@@ -285,9 +285,9 @@ fn png_icc(data: &[u8]) -> (Option<Vec<u8>>, Option<IccRefusal>) {
             // number: `crate::zlib::unzlib` hands every caller a gigabyte
             // whatever it is decompressing, which for a profile a few
             // kilobytes wide is a ceiling that came from nowhere.
-            return match crate::base::deflate::inflate::zlib_inflate(&body[nul + 2..], Some(ICC_MAX)) {
+            return match sigha_compress::deflate::inflate::zlib_inflate(&body[nul + 2..], Some(ICC_MAX)) {
                 Ok(raw) => (Some(raw), None),
-                Err(crate::base::deflate::inflate::InflateError::TooLarge) => {
+                Err(sigha_compress::deflate::inflate::InflateError::TooLarge) => {
                     (None, Some(IccRefusal::TooLarge))
                 }
                 Err(_) => (None, None),
