@@ -7,7 +7,7 @@ name = "burhan"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
- "sigha-limits",
+ "sigha-codecs",
 ]
 
 [[package]]
@@ -49,7 +49,6 @@ dependencies = [
  "sigha-guardmax",
  "sigha-hash",
  "sigha-ipc",
- "sigha-limits",
  "sigha-net",
  "sigha-raster",
  "sigha-scene",
@@ -86,7 +85,6 @@ version = "0.1.0"
 dependencies = [
  "sigha-base",
  "sigha-guardmax",
- "sigha-limits",
 ]
 
 [[package]]
@@ -134,13 +132,6 @@ name = "sigha-ipc"
 version = "0.1.0"
 dependencies = [
  "sigha-base",
-]
-
-[[package]]
-name = "sigha-limits"
-version = "0.1.0"
-dependencies = [
- "sigha-guardmax",
 ]
 
 [[package]]

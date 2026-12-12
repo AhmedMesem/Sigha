@@ -164,7 +164,7 @@ const LAW_FLOOR: &[(&str, usize)] = &[
     ("kinds", 1),
     ("lzw", 3),
     ("limits", 581),
-    ("limits-shared", 71),
+    ("limits-shared", 70),
     ("readers", 60),
 ];
 

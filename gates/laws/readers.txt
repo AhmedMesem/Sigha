@@ -1,5 +1,5 @@
 crates/sigha-base/src/base64.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-net/src/crypto/pem.rs:22
-crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	off-path: no caller in the tree
+crates/sigha-base/src/pixels.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/burhan/src/machine.rs:299
 crates/sigha-codecs/src/media/audio/aac.rs	gap: no provenance recorded for this format's fixtures	on-path: crates/sigha-codecs/src/media/audio/aac_dec.rs:2
 crates/sigha-codecs/src/media/audio/aac_dec.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:93
 crates/sigha-codecs/src/media/audio/flac.rs	gap: its foreign fixture was removed with the rest of the tree's foreign bytes (12 December), so nothing foreign stands behind this reader	on-path: crates/sigha-codecs/src/media/audio/mod.rs:90

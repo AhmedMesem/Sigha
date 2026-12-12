@@ -18,12 +18,12 @@ impl Arith for Expr { fn lit(n: u64) -> Expr { Expr::Lit(n as u128) } }
 /// The function under proof, written once.
 pub fn double_plus_one<T: Arith>(x: T) -> T { T::lit(2) * x + T::lit(1) }
 
-/// The multiplication `sigha_limits::rgba_bytes` performs, written once and
+/// The multiplication `sigha_base::pixels::rgba_bytes` performs, written once and
 /// run at u64 (the real function's arithmetic) and at `Expr` (the term the
 /// kernel proves things about).
 pub fn rgba_bytes<T: Arith>(w: T, h: T) -> T { w * h * T::lit(4) }
 
-/// The multiplication `sigha_limits::render_rgb_bytes` performs, written once.
+/// The multiplication `sigha_base::pixels::render_rgb_bytes` performs, written once.
 pub fn render_rgb_bytes<T: Arith>(w: T, h: T) -> T { w * h * T::lit(3) }
 
 /// Unbounded evaluation (the meaning the kernel proves things about).
@@ -131,8 +131,8 @@ pub fn prove_double_plus_one(bound: u128) -> Result<(Vec<Prop>, Vec<Thm>, Expr),
 /// the tree actually establishes for that raster.
 ///
 /// `util::check_pixels` refuses a picture whose pixel count is over
-/// `sigha_limits::MAX_PIXELS`, and `pdf_raster` refuses a page whose RGB render
-/// is over `sigha_limits::MAX_RENDER_BYTES`, so on the path that allocates the
+/// `sigha_base::pixels::MAX_PIXELS`, and `pdf_raster` refuses a page whose RGB render
+/// is over `sigha_base::pixels::MAX_RENDER_BYTES`, so on the path that allocates the
 /// product is under `budget`. That is the third hypothesis. The first two are
 /// the type: `w` and `h` are `u32`, so each is at most 4_294_967_295.
 ///
@@ -294,15 +294,15 @@ pub fn auto_certify(expr: &Expr, pre: &[Prop]) -> Result<Certificate, String> {
     certify_no_overflow(expr, pre, &proofs).map_err(|e| format!("the walk refused the bound steps: {e:?}"))
 }
 
-/// `sigha_limits::rgba_bytes`: the RGBA8 byte count of a `w` x `h` raster.
+/// `sigha_base::pixels::rgba_bytes`: the RGBA8 byte count of a `w` x `h` raster.
 pub fn prove_rgba_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
-    prove_raster_bytes(4, (sigha_limits::MAX_PIXELS * 4) as u128)
+    prove_raster_bytes(4, (sigha_base::pixels::MAX_PIXELS * 4) as u128)
 }
 
-/// `sigha_limits::render_rgb_bytes`: the RGB8 byte count of a `w` x `h` page
+/// `sigha_base::pixels::render_rgb_bytes`: the RGB8 byte count of a `w` x `h` page
 /// render.
 pub fn prove_render_rgb_bytes() -> Result<(Vec<Prop>, Vec<Thm>, Expr), Error> {
-    prove_raster_bytes(3, sigha_limits::MAX_RENDER_BYTES as u128)
+    prove_raster_bytes(3, sigha_base::pixels::MAX_RENDER_BYTES as u128)
 }
 
 /// The largest side a gif can carry, as `gif_write::MAX_SIDE` states it: the

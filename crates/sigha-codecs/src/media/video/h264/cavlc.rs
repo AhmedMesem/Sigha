@@ -32,6 +32,25 @@ pub struct Residual {
     pub total_coeff: usize,
 }
 
+/// The most zero bits a CAVLC `level_prefix` may run before the stream is called
+/// misaligned.
+///
+/// The reader shifts by `level_prefix - 3`, so this is the number the shift is
+/// safe at: a prefix of 32 shifts a one by 29, and the widest suffix the reader
+/// grows to is [`CAVLC_MAX_SUFFIX_LENGTH`]. `cavlc::level` refuses a prefix past
+/// it, and `crates/burhan/tests/bounds.rs` proves at this number that the power
+/// the shift multiplies by stays inside an `i64`.
+pub const CAVLC_MAX_LEVEL_PREFIX: u32 = 32;
+
+/// The widest `suffix_length` a CAVLC coefficient level carries.
+///
+/// The reader grows the suffix while a level needs it and stops here, so the
+/// level code's first term is `15 << suffix_length`, at most `15 * 64`.
+pub const CAVLC_MAX_SUFFIX_LENGTH: u32 = 6;
+
+const _: () = assert!(CAVLC_MAX_LEVEL_PREFIX == 32);
+const _: () = assert!(CAVLC_MAX_SUFFIX_LENGTH == 6);
+
 fn read_vlc(rbsp: &mut Rbsp, table: &[(u32, u8, u32)]) -> Result<u32> {
     let mut acc = 0u32;
     for len in 1..=16u8 {
@@ -77,10 +96,10 @@ fn level(
     // i64 does not take. The caller's loop stops at the same numbers, and the
     // numbers live in `sigha_limits` so a proof can name them
     // (`crates/burhan/tests/bounds.rs`).
-    if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {
+    if level_prefix > CAVLC_MAX_LEVEL_PREFIX {
         return err("h264: level_prefix is past the range the level arithmetic is proved for");
     }
-    if *suffix_length > sigha_limits::CAVLC_MAX_SUFFIX_LENGTH {
+    if *suffix_length > CAVLC_MAX_SUFFIX_LENGTH {
         return err("h264: suffix_length is past the range the level arithmetic is proved for");
     }
 
@@ -152,7 +171,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
         let mut level_prefix = 0u32;
         while rbsp.u(1)? == 0 {
             level_prefix += 1;
-            if level_prefix > sigha_limits::CAVLC_MAX_LEVEL_PREFIX {
+            if level_prefix > CAVLC_MAX_LEVEL_PREFIX {
                 return err("h264: level_prefix ran past 32 zeros, so the stream is misaligned");
             }
         }
@@ -173,7 +192,7 @@ pub fn residual_block(rbsp: &mut Rbsp, kind: BlockKind, n_c: i32) -> Result<Resi
             suffix_length = 1;
         }
         if c.unsigned_abs() > (3 << (suffix_length - 1))
-            && suffix_length < sigha_limits::CAVLC_MAX_SUFFIX_LENGTH
+            && suffix_length < CAVLC_MAX_SUFFIX_LENGTH
         {
             suffix_length += 1;
         }

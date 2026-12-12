@@ -76,8 +76,8 @@ fn the_four_lemmas_hold_at_every_width_the_readers_write() {
 /// written in.
 #[test]
 fn h264_cavlc_the_level_shift_stays_inside_an_i64() {
-    let prefix = u128::from(sigha_limits::CAVLC_MAX_LEVEL_PREFIX);
-    let suffix = u128::from(sigha_limits::CAVLC_MAX_SUFFIX_LENGTH);
+    let prefix = u128::from(sigha_codecs::media::video::h264::cavlc::CAVLC_MAX_LEVEL_PREFIX);
+    let suffix = u128::from(sigha_codecs::media::video::h264::cavlc::CAVLC_MAX_SUFFIX_LENGTH);
 
     // `1i64 << (level_prefix - 3)`: the span a long prefix states.
     let (_, span) = shift_fits(63, prefix - 3).expect("the span of the longest prefix fits an i64");
