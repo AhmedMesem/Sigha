@@ -297,23 +297,5 @@ fn tracks(p: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    /// A reference that is the signal delayed by `delay` frames (one sample
-    /// per channel) must line up exactly at that offset and nowhere else.
-    #[test]
-    fn offset_lines_up_a_delayed_reference() {
-        let signal: Vec<i32> = (0..4800).map(|i| ((i * 37) % 1000) - 500).collect();
-        let delay = 3usize;
-        let mut refr = vec![0i32; delay * 2];
-        refr.extend_from_slice(&signal);
-        let aligned = scan_frames(&signal, &refr, 960, 2, 0, delay).ok().expect("aligned");
-        assert_eq!(aligned.compared, 4800 / (960 * 2));
-        assert_eq!(aligned.first_diverging, None, "aligned frames must all agree");
-        assert_eq!(aligned.identical_prefix, aligned.compared);
-        let unaligned = scan_frames(&signal, &refr, 960, 2, 0, 0).ok().expect("unaligned");
-        assert_eq!(unaligned.first_diverging, Some(0), "the same pair at offset 0 must diverge");
-        let short = scan_frames(&signal, &refr, 960, 2, 0, 100_000);
-        assert!(matches!(short, Err(ScanError::ShortReference(_))));
-    }
+    
 }

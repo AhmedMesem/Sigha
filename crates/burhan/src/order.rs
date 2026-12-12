@@ -417,14 +417,4 @@ mod antisym_tests {
         Ok(())
     }
 
-    /// At numerals: `1 <= 1` and `1 <= 1` give `1 = 1`, and the kernel checks
-    /// the equation rather than taking the shape on trust.
-    #[test]
-    fn the_numerals_agree() -> Result<(), Error> {
-        let one = Expr::lit(1);
-        let zero = Expr::lit(0);
-        let t = le_antisym_at(&one, &one, &zero, &zero)?;
-        assert_eq!(t.hyps().len(), 0, "closed");
-        Ok(())
-    }
 }

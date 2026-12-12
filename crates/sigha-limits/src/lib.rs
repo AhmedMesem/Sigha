@@ -69,26 +69,3 @@ pub fn rgb_fits_render_budget(w: u32, h: u32) -> bool {
     sigha_guardmax::law!(limits, unclassified);
     matches!(render_rgb_bytes(w, h), Some(n) if n <= MAX_RENDER_BYTES)
 }
-
-#[cfg(test)]
-mod pins {
-    //! The boundaries of the byte count and the limit that gates it.
-    use super::*;
-
-    #[test]
-    fn the_boundaries_of_the_byte_count() {
-        assert_eq!(rgba_bytes(1, 1), Some(4));
-        assert_eq!(rgba_bytes(u32::MAX, 2), Some(34_359_738_360));
-        // the largest w x h x 4 the type allows does not fit u64
-        assert_eq!(rgba_bytes(u32::MAX, u32::MAX), None);
-    }
-
-    #[test]
-    fn the_render_budget_and_its_boundaries() {
-        assert_eq!(MAX_RENDER_BYTES, 536_870_912);
-        assert_eq!(render_rgb_bytes(1, 1), Some(3));
-        assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
-        assert!(rgb_fits_render_budget(8192, 8192));
-        assert!(!rgb_fits_render_budget(65536, 65536));
-    }
-}

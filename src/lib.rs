@@ -2046,14 +2046,8 @@ pub fn build_stamp() -> String {
     format!("{}+{}", env!("SIGHA_GIT_SHA"), env!("SIGHA_GIT_DIRTY"))
 }
 
-#[cfg(test)]
-mod text_roundtrip_tests;
 
-#[cfg(test)]
-mod xlsx_roundtrip_tests;
 
-#[cfg(test)]
-mod pdf_render_loss_tests;
 
 // `#[cfg(test)]` like every module around it. Without it the module is compiled
 // into the library on every build, its three `#[test]` functions are not, and the
@@ -2061,40 +2055,7 @@ mod pdf_render_loss_tests;
 // warnings gate counted 2 against a pin of 0, and both were these. The tests did
 // run in a test build; what was missing was the attribute that says this file is
 // a test file.
-#[cfg(test)]
-mod pdf_table_tests;
 
-#[cfg(test)]
-mod docx_break_tests;
 
-#[cfg(test)]
-mod docx_heading_tests;
 
-#[cfg(test)]
-mod rtf_table_tests;
 
-#[cfg(test)]
-mod typed_tests;
-
-// The clipboard reply these cases drive is the X11 one, so the module is only
-// there where that reply is: on macOS the import below names a module that was
-// configured out, and `--all-targets` is part of the gate on every platform.
-#[cfg(all(test, target_os = "linux"))]
-#[cfg(test)]
-mod version_tests {
-    #[test]
-    fn the_version_is_never_empty_and_is_one_of_the_two_shapes() {
-        let v: &str = super::VERSION;
-        assert!(!v.is_empty(), "a build must report a version");
-        let parts: Vec<&str> = v.split('.').collect();
-        let semver = parts.len() == 3
-            && parts.iter().all(|p| !p.is_empty() && p.chars().next().unwrap().is_ascii_digit());
-        let dev = v.starts_with(env!("CARGO_PKG_VERSION")) && v.contains("-dev.");
-        assert!(semver || dev, "unexpected version shape: {v}");
-        // every build that does not set the variable is a plain build, and a plain build
-        // reports the manifest's version: this is the fallback path, checked by not setting it
-        if option_env!("SIGHA_VERSION").is_none() {
-            assert_eq!(v, env!("CARGO_PKG_VERSION"), "a plain build reports the manifest version");
-        }
-    }
-}

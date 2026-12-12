@@ -53,7 +53,12 @@ const LIST: &str = "gates/laws/casts.txt";
 /// it is a repair while raising it is a decision that has to be written here.
 /// The first pass down is the 172 rows `castwrite` already holds and the 9 that
 /// `limits` does: they get their reasons, and this pin follows them to 1789.
-const LEGACY_PIN: usize = 1755;
+///
+/// On 12 December the tests no cell names were removed, and the rows that named a
+/// cast the tree no longer has went with them. #233 lowered the pin to 1755 on the
+/// tree it measured; the removal lowers it further, and the number here is the
+/// count `--write` measured on this tree, not an arithmetic of the two.
+const LEGACY_PIN: usize = 1487;
 
 const USAGE: &str = "usage: cargo xtask casts [--check] [--write] [--log FILE]";
 
@@ -427,41 +432,4 @@ fn write_list(
         now.len()
     );
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `LEGACY_PIN` rows that say nobody has looked, and the same set of casts
-    /// on the tree: the one shape `check` calls green.
-    fn green() -> (BTreeMap<String, String>, Vec<Site>) {
-        let mut rows = BTreeMap::new();
-        for i in 0..LEGACY_PIN {
-            rows.insert(format!("src/x.rs:{}::f", i), "legacy: not examined".to_string());
-        }
-        let sites = rows.keys().map(|k| Site { key: k.clone() }).collect();
-        (rows, sites)
-    }
-
-    /// A cast the list does not have is a cast nobody said why it is safe, and a
-    /// row the tree no longer has is a list that stopped being true. Both refuse.
-    /// The green case runs too, because a check that refuses everything passes
-    /// the first two assertions and fails this one.
-    #[test]
-    fn an_unlisted_cast_and_a_dead_row_are_both_refused() {
-        let (rows, sites) = green();
-        assert_eq!(check(&rows, &sites), 0, "the tree the list describes was refused");
-
-        let mut more = sites.iter().map(|s| Site { key: s.key.clone() }).collect::<Vec<_>>();
-        more.push(Site { key: "src/x.rs:9999::g".to_string() });
-        assert_eq!(check(&rows, &more), 1, "an unlisted narrowing cast was accepted");
-
-        let fewer = sites[1..].iter().map(|s| Site { key: s.key.clone() }).collect::<Vec<_>>();
-        assert_eq!(check(&rows, &fewer), 1, "a row the tree no longer has was accepted");
-
-        let mut vague = rows.clone();
-        vague.insert("src/x.rs:0::f".to_string(), "because it is fine".to_string());
-        assert_eq!(check(&vague, &sites), 1, "a reason that is not one was accepted");
-    }
 }

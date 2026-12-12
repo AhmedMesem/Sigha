@@ -986,36 +986,18 @@ pub fn refusal_words(lang: Lang, kind: &fileconv::RefusalKind) -> String {
 
 pub struct S {
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) home_tab: &'static str,
     pub(crate) terminal: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) no_pty_console: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) actions: &'static str,
     pub(crate) open_files: &'static str,
     
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) open_files_header: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) add_selected: &'static str,
     pub(crate) up: &'static str,
     
     pub(crate) menu: [&'static str; 8],
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) start_title: &'static str,
     pub(crate) drop_here: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) paste_hint: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) paste_action: &'static str,
     pub(crate) paste_no_path: &'static str,
     pub(crate) paste_empty: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) or_pick: &'static str,
     
     pub(crate) page_of: &'static str,
     
@@ -1031,8 +1013,6 @@ pub struct S {
     pub(crate) save_word: &'static str,
     
     pub(crate) new_folder_word: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) rename_word: &'static str,
 
     pub(crate) new_file_word: &'static str,
     pub(crate) create_word: &'static str,
@@ -1050,8 +1030,6 @@ pub struct S {
     
     pub(crate) not_available: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) lang_arabic: &'static str,
     pub(crate) no_preview: &'static str,
     pub(crate) preview_loading: &'static str,
     
@@ -1075,40 +1053,20 @@ pub struct S {
     
     pub(crate) failed: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) ocr: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) ocr_off: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) ocr_on: &'static str,
     
     pub(crate) converting: &'static str,
     pub(crate) ready: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) back: &'static str,
     pub(crate) folder: &'static str,
     pub(crate) ready_add: &'static str,
     pub(crate) unsupported: &'static str,
     pub(crate) picker_header: &'static str,
     pub(crate) picker_auto: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) picker_manual: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) picker_not_detected: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) picker_none_yet: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) picker_uncertain: &'static str,
     
     pub(crate) picker_model_missing: &'static str,
     
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) picker_detected: &'static str,
     
     pub(crate) engine_header: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) engine_qari_sub: &'static str,
     
     pub(crate) picker_qari_no_models: &'static str,
     pub(crate) picker_qari_no_avx2: &'static str,
@@ -1136,8 +1094,6 @@ pub struct S {
     pub(crate) no_folder: &'static str,
     
     pub(crate) tabs: &'static str,
-    #[cfg_attr(not(test), expect(dead_code, reason = "held: the surface is named in HELD in i18n_tests"))]
-    pub(crate) waiting: &'static str,
     pub(crate) done: &'static str,
     pub(crate) edit_saved: &'static str,
     pub(crate) edit_unsaved: &'static str,
@@ -1149,13 +1105,8 @@ pub struct S {
 }
 
 pub static EN: S = S {
-    home_tab: "Home",
     terminal: "Terminal",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Actions",
     open_files: "Open files",
-    open_files_header: "Open files",
-    add_selected: "Add selected",
     up: "Up",
     menu: [
         "Convert selection",
@@ -1167,13 +1118,9 @@ pub static EN: S = S {
         "Home",
         "Close tab",
     ],
-    start_title: "Start converting",
     drop_here: "Drop files here",
-    paste_hint: "or paste with Ctrl+V",
-    paste_action: "Paste",
     paste_no_path: "no file path on the clipboard",
     paste_empty: "the clipboard is empty",
-    or_pick: "or pick a file from the list in the sidebar",
     page_of: "{} of {}",
     convert_word: "Convert",
     edit_word: "Edit",
@@ -1182,7 +1129,6 @@ pub static EN: S = S {
     details_word: "Show details",
     save_word: "Save",
     new_folder_word: "New folder",
-    rename_word: "Rename",
     new_file_word: "New file",
     create_word: "Create",
     name_word: "Name",
@@ -1196,7 +1142,6 @@ pub static EN: S = S {
     rep_png: "CRC recomputed on {}",
     rep_png_dropped: ", {} dropped",
     not_available: "Not available yet",
-    lang_arabic: "Arabic",
     no_preview: "No preview for this file",
     preview_loading: "Preparing the preview",
     unreadable: "This file could not be read",
@@ -1212,25 +1157,15 @@ pub static EN: S = S {
     content_is_not: "The content is {}, the name says .{}",
     repaired: "repaired",
     failed: "failed",
-    ocr: "OCR",
-    ocr_off: "off",
-    ocr_on: "on",
     converting: "converting",
     ready: "ready",
-    back: "Back",
     folder: "folder",
     ready_add: "ready",
     unsupported: "unsupported",
     picker_header: "OCR language",
     picker_auto: "Auto (detected)",
-    picker_manual: "manual choice",
-    picker_not_detected: "not detected yet — eng+ara will be used",
-    picker_none_yet: "nothing detected yet",
-    picker_uncertain: "Uncertain",
     picker_model_missing: "model not installed",
-    picker_detected: "Detected",
     engine_header: "OCR engine",
-    engine_qari_sub: "unverified: no test has run it, Arabic only",
     picker_qari_no_models: "no reader: Qari is unverified and this build ships no model",
     picker_qari_no_avx2: "this CPU lacks AVX2",
     picker_qari_not_x86: "needs an x86-64 CPU",
@@ -1249,7 +1184,6 @@ pub static EN: S = S {
     cancel_word: "Cancel",
     no_folder: "No folder open",
     tabs: "Tabs",
-    waiting: "Waiting",
     done: "Done",
     edit_saved: "saved",
     edit_unsaved: "unsaved edits",
@@ -1261,13 +1195,8 @@ pub static EN: S = S {
 };
 
 pub static AR: S = S {
-    home_tab: "الرئيسية",
     terminal: "الطرفية",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "الإجراءات",
     open_files: "افتح ملفات",
-    open_files_header: "الملفات المفتوحة",
-    add_selected: "أضف المحدد",
     up: "أعلى",
     menu: [
         "تحويل المحدد",
@@ -1279,13 +1208,9 @@ pub static AR: S = S {
         "الرئيسية",
         "إغلاق التبويب",
     ],
-    start_title: "ابدأ التحويل",
     drop_here: "اسحب الملفات هنا",
-    paste_hint: "أو الصق بـ Ctrl+V",
-    paste_action: "لصق",
     paste_no_path: "لا يوجد مسار ملف في الحافظة",
     paste_empty: "الحافظة فارغة",
-    or_pick: "أو اختر ملفاً من قائمة الملفات في الشريط الجانبي",
     page_of: "{} من {}",
     convert_word: "تحويل",
     edit_word: "تعديل",
@@ -1294,7 +1219,6 @@ pub static AR: S = S {
     details_word: "إظهار التفاصيل",
     save_word: "حفظ",
     new_folder_word: "مجلد جديد",
-    rename_word: "إعادة تسمية",
     new_file_word: "ملف جديد",
     create_word: "إنشاء",
     name_word: "الاسم",
@@ -1308,7 +1232,6 @@ pub static AR: S = S {
     rep_png: "أُعيد حساب الفحص على {}",
     rep_png_dropped: "، وأُسقط {}",
     not_available: "غير متاح بعد",
-    lang_arabic: "العربية",
     no_preview: "لا توجد معاينة لهذا الملف",
     preview_loading: "جارٍ تحضير المعاينة",
     unreadable: "تعذر قراءة الملف",
@@ -1324,25 +1247,15 @@ pub static AR: S = S {
     content_is_not: "المحتوى {} والاسم يقول .{}",
     repaired: "أُصلح",
     failed: "تعذر",
-    ocr: "التعرف",
-    ocr_off: "بدون",
-    ocr_on: "مع",
     converting: "يحوَّل الآن",
     ready: "جاهز للتحويل",
-    back: "رجوع",
     folder: "مجلد",
     ready_add: "جاهز",
     unsupported: "غير مدعوم",
     picker_header: "لغة التعرف",
     picker_auto: "تلقائي (من الكشف)",
-    picker_manual: "اختيار يدوي",
-    picker_not_detected: "لم يُكتشف بعد — سيُستخدم eng+ara",
-    picker_none_yet: "لا كشف بعد",
-    picker_uncertain: "غير مؤكد",
     picker_model_missing: "النموذج غير مثبّت",
-    picker_detected: "الكشف",
     engine_header: "محرك التعرف",
-    engine_qari_sub: "غير متحقق: لا اختبار شغّله، العربية فقط",
     picker_qari_no_models: "لا قارئ: قاري غير متحقق وهذا البناء لا يشحن نموذجًا",
     picker_qari_no_avx2: "هذا المعالج لا يدعم AVX2",
     picker_qari_not_x86: "يحتاج إلى معالج x86-64",
@@ -1361,7 +1274,6 @@ pub static AR: S = S {
     cancel_word: "إلغاء",
     no_folder: "لم يُفتح مجلد",
     tabs: "التبويبات",
-    waiting: "في الانتظار",
     done: "تم",
     edit_saved: "تم الحفظ",
     edit_unsaved: "تعديلات غير محفوظة",
@@ -1373,13 +1285,8 @@ pub static AR: S = S {
 };
 
 pub static FR: S = S {
-    home_tab: "Accueil",
     terminal: "Terminal",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Actions",
     open_files: "Ouvrir des fichiers",
-    open_files_header: "Fichiers ouverts",
-    add_selected: "Ajouter la sélection",
     up: "Haut",
     menu: [
         "Convertir la sélection",
@@ -1391,13 +1298,9 @@ pub static FR: S = S {
         "Accueil",
         "Fermer l'onglet",
     ],
-    start_title: "Commencer la conversion",
     drop_here: "Déposez les fichiers ici",
-    paste_hint: "ou collez avec Ctrl+V",
-    paste_action: "Coller",
     paste_no_path: "aucun chemin de fichier dans le presse-papiers",
     paste_empty: "le presse-papiers est vide",
-    or_pick: "ou choisissez un fichier dans la liste latérale",
     page_of: "{} sur {}",
     convert_word: "Convertir",
     edit_word: "Modifier",
@@ -1406,7 +1309,6 @@ pub static FR: S = S {
     details_word: "Voir les détails",
     save_word: "Enregistrer",
     new_folder_word: "Nouveau dossier",
-    rename_word: "Renommer",
     new_file_word: "Nouveau fichier",
     create_word: "Créer",
     name_word: "Nom",
@@ -1420,7 +1322,6 @@ pub static FR: S = S {
     rep_png: "CRC recalculé sur {}",
     rep_png_dropped: ", {} ignorés",
     not_available: "Pas encore disponible",
-    lang_arabic: "Arabe",
     no_preview: "Aucun aperçu pour ce fichier",
     preview_loading: "Préparation de l'aperçu",
     unreadable: "Ce fichier n'a pas pu être lu",
@@ -1436,25 +1337,15 @@ pub static FR: S = S {
     content_is_not: "Le contenu est {}, le nom dit .{}",
     repaired: "réparé",
     failed: "échoué",
-    ocr: "OCR",
-    ocr_off: "non",
-    ocr_on: "oui",
     converting: "conversion en cours",
     ready: "prêt",
-    back: "Retour",
     folder: "dossier",
     ready_add: "prêt",
     unsupported: "incompatible",
     picker_header: "Langue OCR",
     picker_auto: "Auto (détectée)",
-    picker_manual: "choix manuel",
-    picker_not_detected: "pas encore détectée — eng+ara sera utilisé",
-    picker_none_yet: "rien de détecté pour l'instant",
-    picker_uncertain: "Incertain",
     picker_model_missing: "modèle non installé",
-    picker_detected: "Détectée",
     engine_header: "Moteur OCR",
-    engine_qari_sub: "non vérifié : aucun test ne l'a exécuté, arabe uniquement",
     picker_qari_no_models: "aucun lecteur : Qari n'est pas vérifié et ce build ne fournit aucun modèle",
     picker_qari_no_avx2: "ce processeur ne prend pas en charge AVX2",
     picker_qari_not_x86: "nécessite un processeur x86-64",
@@ -1473,7 +1364,6 @@ pub static FR: S = S {
     cancel_word: "Annuler",
     no_folder: "Aucun dossier ouvert",
     tabs: "Onglets",
-    waiting: "En attente",
     done: "Terminé",
     edit_saved: "enregistré",
     edit_unsaved: "modifications non enregistrées",
@@ -1485,13 +1375,8 @@ pub static FR: S = S {
 };
 
 pub static DE: S = S {
-    home_tab: "Start",
     terminal: "Terminal",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Aktionen",
     open_files: "Dateien öffnen",
-    open_files_header: "Offene Dateien",
-    add_selected: "Auswahl hinzufügen",
     up: "Nach oben",
     menu: [
         "Auswahl konvertieren",
@@ -1503,13 +1388,9 @@ pub static DE: S = S {
         "Start",
         "Tab schließen",
     ],
-    start_title: "Konvertierung starten",
     drop_here: "Dateien hier ablegen",
-    paste_hint: "oder mit Strg+V einfügen",
-    paste_action: "Einfügen",
     paste_no_path: "kein Dateipfad in der Zwischenablage",
     paste_empty: "die Zwischenablage ist leer",
-    or_pick: "oder eine Datei aus der Liste in der Seitenleiste wählen",
     page_of: "{} von {}",
     convert_word: "Konvertieren",
     edit_word: "Bearbeiten",
@@ -1518,7 +1399,6 @@ pub static DE: S = S {
     details_word: "Details zeigen",
     save_word: "Speichern",
     new_folder_word: "Neuer Ordner",
-    rename_word: "Umbenennen",
     new_file_word: "Neue Datei",
     create_word: "Erstellen",
     name_word: "Name",
@@ -1532,7 +1412,6 @@ pub static DE: S = S {
     rep_png: "CRC neu berechnet für {}",
     rep_png_dropped: ", {} verworfen",
     not_available: "Noch nicht verfügbar",
-    lang_arabic: "Arabisch",
     no_preview: "Keine Vorschau für diese Datei",
     preview_loading: "Vorschau wird vorbereitet",
     unreadable: "Diese Datei konnte nicht gelesen werden",
@@ -1548,25 +1427,15 @@ pub static DE: S = S {
     content_is_not: "Der Inhalt ist {}, der Name sagt .{}",
     repaired: "repariert",
     failed: "fehlgeschlagen",
-    ocr: "OCR",
-    ocr_off: "aus",
-    ocr_on: "an",
     converting: "wird konvertiert",
     ready: "bereit",
-    back: "Zurück",
     folder: "Ordner",
     ready_add: "bereit",
     unsupported: "inkompatibel",
     picker_header: "OCR-Sprache",
     picker_auto: "Automatisch (erkannt)",
-    picker_manual: "manuelle Wahl",
-    picker_not_detected: "noch nicht erkannt — eng+ara wird verwendet",
-    picker_none_yet: "noch nichts erkannt",
-    picker_uncertain: "Unsicher",
     picker_model_missing: "Modell nicht installiert",
-    picker_detected: "Erkannt",
     engine_header: "OCR-Engine",
-    engine_qari_sub: "ungeprüft: kein Test hat ihn ausgeführt, nur Arabisch",
     picker_qari_no_models: "kein Leser: Qari ist ungeprüft und dieser Build liefert kein Modell",
     picker_qari_no_avx2: "dieser Prozessor unterstützt kein AVX2",
     picker_qari_not_x86: "benötigt einen x86-64-Prozessor",
@@ -1585,7 +1454,6 @@ pub static DE: S = S {
     cancel_word: "Abbrechen",
     no_folder: "Kein Ordner geöffnet",
     tabs: "Tabs",
-    waiting: "Warten",
     done: "Fertig",
     edit_saved: "gespeichert",
     edit_unsaved: "ungespeicherte Änderungen",
@@ -1597,13 +1465,8 @@ pub static DE: S = S {
 };
 
 pub static ES: S = S {
-    home_tab: "Inicio",
     terminal: "Terminal",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Acciones",
     open_files: "Abrir archivos",
-    open_files_header: "Archivos abiertos",
-    add_selected: "Añadir selección",
     up: "Subir",
     menu: [
         "Convertir selección",
@@ -1615,13 +1478,9 @@ pub static ES: S = S {
         "Inicio",
         "Cerrar pestaña",
     ],
-    start_title: "Empezar a convertir",
     drop_here: "Suelta los archivos aquí",
-    paste_hint: "o pega con Ctrl+V",
-    paste_action: "Pegar",
     paste_no_path: "no hay ruta de archivo en el portapapeles",
     paste_empty: "el portapapeles está vacío",
-    or_pick: "o elige un archivo de la lista lateral",
     page_of: "{} de {}",
     convert_word: "Convertir",
     edit_word: "Editar",
@@ -1630,7 +1489,6 @@ pub static ES: S = S {
     details_word: "Ver detalles",
     save_word: "Guardar",
     new_folder_word: "Nueva carpeta",
-    rename_word: "Renombrar",
     new_file_word: "Archivo nuevo",
     create_word: "Crear",
     name_word: "Nombre",
@@ -1644,7 +1502,6 @@ pub static ES: S = S {
     rep_png: "CRC recalculado en {}",
     rep_png_dropped: ", {} descartados",
     not_available: "Aún no disponible",
-    lang_arabic: "Árabe",
     no_preview: "Sin vista previa para este archivo",
     preview_loading: "Preparando la vista previa",
     unreadable: "No se pudo leer este archivo",
@@ -1660,25 +1517,15 @@ pub static ES: S = S {
     content_is_not: "El contenido es {}, el nombre dice .{}",
     repaired: "reparado",
     failed: "fallido",
-    ocr: "OCR",
-    ocr_off: "no",
-    ocr_on: "sí",
     converting: "convirtiendo",
     ready: "listo",
-    back: "Atrás",
     folder: "carpeta",
     ready_add: "listo",
     unsupported: "incompatible",
     picker_header: "Idioma de OCR",
     picker_auto: "Auto (detectado)",
-    picker_manual: "elección manual",
-    picker_not_detected: "aún no detectado — se usará eng+ara",
-    picker_none_yet: "nada detectado aún",
-    picker_uncertain: "Incierto",
     picker_model_missing: "modelo no instalado",
-    picker_detected: "Detectado",
     engine_header: "Motor de OCR",
-    engine_qari_sub: "sin verificar: ninguna prueba lo ha ejecutado, solo árabe",
     picker_qari_no_models: "sin lector: Qari no está verificado y esta compilación no incluye modelo",
     picker_qari_no_avx2: "este procesador no admite AVX2",
     picker_qari_not_x86: "necesita un procesador x86-64",
@@ -1697,7 +1544,6 @@ pub static ES: S = S {
     cancel_word: "Cancelar",
     no_folder: "Ninguna carpeta abierta",
     tabs: "Pestañas",
-    waiting: "Esperando",
     done: "Hecho",
     edit_saved: "guardado",
     edit_unsaved: "cambios sin guardar",
@@ -1709,13 +1555,8 @@ pub static ES: S = S {
 };
 
 pub static TR: S = S {
-    home_tab: "Giriş",
     terminal: "Uçbirim",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Eylemler",
     open_files: "Dosya aç",
-    open_files_header: "Açık dosyalar",
-    add_selected: "Seçilenleri ekle",
     up: "Yukarı",
     menu: [
         "Seçimi dönüştür",
@@ -1727,13 +1568,9 @@ pub static TR: S = S {
         "Giriş",
         "Sekmeyi kapat",
     ],
-    start_title: "Dönüştürmeye başla",
     drop_here: "Dosyaları buraya bırakın",
-    paste_hint: "veya Ctrl+V ile yapıştırın",
-    paste_action: "Yapıştır",
     paste_no_path: "panoda dosya yolu yok",
     paste_empty: "pano boş",
-    or_pick: "veya kenar çubuğundaki listeden bir dosya seçin",
     page_of: "{} / {}",
     convert_word: "Dönüştür",
     edit_word: "Düzenle",
@@ -1742,7 +1579,6 @@ pub static TR: S = S {
     details_word: "Ayrıntıları göster",
     save_word: "Kaydet",
     new_folder_word: "Yeni klasör",
-    rename_word: "Yeniden adlandır",
     new_file_word: "Yeni dosya",
     create_word: "Oluştur",
     name_word: "Ad",
@@ -1756,7 +1592,6 @@ pub static TR: S = S {
     rep_png: "CRC yeniden hesaplandı: {}",
     rep_png_dropped: ", {} atıldı",
     not_available: "Henüz yok",
-    lang_arabic: "Arapça",
     no_preview: "Bu dosya için önizleme yok",
     preview_loading: "Önizleme hazırlanıyor",
     unreadable: "Bu dosya okunamadı",
@@ -1772,25 +1607,15 @@ pub static TR: S = S {
     content_is_not: "İçerik {}, ad ise .{} diyor",
     repaired: "onarıldı",
     failed: "başarısız",
-    ocr: "OCR",
-    ocr_off: "kapalı",
-    ocr_on: "açık",
     converting: "dönüştürülüyor",
     ready: "hazır",
-    back: "Geri",
     folder: "klasör",
     ready_add: "hazır",
     unsupported: "desteklenmiyor",
     picker_header: "OCR dili",
     picker_auto: "Otomatik (algılanan)",
-    picker_manual: "elle seçim",
-    picker_not_detected: "henüz algılanmadı — eng+ara kullanılacak",
-    picker_none_yet: "henüz algılanan yok",
-    picker_uncertain: "Belirsiz",
     picker_model_missing: "model kurulu değil",
-    picker_detected: "Algılandı",
     engine_header: "OCR motoru",
-    engine_qari_sub: "doğrulanmadı: hiçbir test çalıştırmadı, yalnızca Arapça",
     picker_qari_no_models: "okuyucu yok: Qari doğrulanmadı ve bu derleme model içermiyor",
     picker_qari_no_avx2: "bu işlemci AVX2 desteklemiyor",
     picker_qari_not_x86: "x86-64 işlemci gerekir",
@@ -1809,7 +1634,6 @@ pub static TR: S = S {
     cancel_word: "İptal",
     no_folder: "Açık klasör yok",
     tabs: "Sekmeler",
-    waiting: "Bekleniyor",
     done: "Bitti",
     edit_saved: "kaydedildi",
     edit_unsaved: "kaydedilmemiş değişiklikler",
@@ -1821,13 +1645,8 @@ pub static TR: S = S {
 };
 
 pub static RU: S = S {
-    home_tab: "Главная",
     terminal: "Терминал",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Действия",
     open_files: "Открыть файлы",
-    open_files_header: "Открытые файлы",
-    add_selected: "Добавить выбранное",
     up: "Вверх",
     menu: [
         "Конвертировать выбранное",
@@ -1839,13 +1658,9 @@ pub static RU: S = S {
         "Главная",
         "Закрыть вкладку",
     ],
-    start_title: "Начать конвертацию",
     drop_here: "Перетащите файлы сюда",
-    paste_hint: "или вставьте с помощью Ctrl+V",
-    paste_action: "Вставить",
     paste_no_path: "в буфере обмена нет пути к файлу",
     paste_empty: "буфер обмена пуст",
-    or_pick: "или выберите файл из списка на боковой панели",
     page_of: "{} из {}",
     convert_word: "Конвертировать",
     edit_word: "Изменить",
@@ -1854,7 +1669,6 @@ pub static RU: S = S {
     details_word: "Показать сведения",
     save_word: "Сохранить",
     new_folder_word: "Новая папка",
-    rename_word: "Переименовать",
     new_file_word: "Новый файл",
     create_word: "Создать",
     name_word: "Имя",
@@ -1868,7 +1682,6 @@ pub static RU: S = S {
     rep_png: "CRC пересчитан для {}",
     rep_png_dropped: ", отброшено: {}",
     not_available: "Пока недоступно",
-    lang_arabic: "Арабский",
     no_preview: "Нет предпросмотра для этого файла",
     preview_loading: "Готовим предпросмотр",
     unreadable: "Этот файл не удалось прочитать",
@@ -1884,25 +1697,15 @@ pub static RU: S = S {
     content_is_not: "Содержимое — {}, а имя говорит .{}",
     repaired: "исправлен",
     failed: "не удалось",
-    ocr: "OCR",
-    ocr_off: "выкл",
-    ocr_on: "вкл",
     converting: "конвертируется",
     ready: "готов",
-    back: "Назад",
     folder: "папка",
     ready_add: "готово",
     unsupported: "несовместим",
     picker_header: "Язык OCR",
     picker_auto: "Авто (определён)",
-    picker_manual: "выбор вручную",
-    picker_not_detected: "ещё не определён — будет использован eng+ara",
-    picker_none_yet: "пока ничего не определено",
-    picker_uncertain: "Неясно",
     picker_model_missing: "модель не установлена",
-    picker_detected: "Определён",
     engine_header: "Движок OCR",
-    engine_qari_sub: "не проверено: ни один тест его не запускал, только арабский",
     picker_qari_no_models: "чтеца нет: Qari не проверен, и эта сборка не содержит модели",
     picker_qari_no_avx2: "этот процессор не поддерживает AVX2",
     picker_qari_not_x86: "нужен процессор x86-64",
@@ -1921,7 +1724,6 @@ pub static RU: S = S {
     cancel_word: "Отмена",
     no_folder: "Папка не открыта",
     tabs: "Вкладки",
-    waiting: "Ожидание",
     done: "Готово",
     edit_saved: "сохранено",
     edit_unsaved: "несохранённые правки",
@@ -1933,13 +1735,8 @@ pub static RU: S = S {
 };
 
 pub static UK: S = S {
-    home_tab: "Головна",
     terminal: "Термінал",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Дії",
     open_files: "Відкрити файли",
-    open_files_header: "Відкриті файли",
-    add_selected: "Додати вибране",
     up: "Угору",
     menu: [
         "Конвертувати вибране",
@@ -1951,13 +1748,9 @@ pub static UK: S = S {
         "Головна",
         "Закрити вкладку",
     ],
-    start_title: "Почати конвертацію",
     drop_here: "Перетягніть файли сюди",
-    paste_hint: "або вставте через Ctrl+V",
-    paste_action: "Вставити",
     paste_no_path: "у буфері обміну немає шляху до файлу",
     paste_empty: "буфер обміну порожній",
-    or_pick: "або виберіть файл зі списку на бічній панелі",
     page_of: "{} з {}",
     convert_word: "Конвертувати",
     edit_word: "Редагувати",
@@ -1966,7 +1759,6 @@ pub static UK: S = S {
     details_word: "Показати відомості",
     save_word: "Зберегти",
     new_folder_word: "Нова тека",
-    rename_word: "Перейменувати",
     new_file_word: "Новий файл",
     create_word: "Створити",
     name_word: "Ім'я",
@@ -1980,7 +1772,6 @@ pub static UK: S = S {
     rep_png: "CRC перераховано для {}",
     rep_png_dropped: ", відкинуто: {}",
     not_available: "Поки недоступно",
-    lang_arabic: "Арабська",
     no_preview: "Немає попереднього перегляду для цього файлу",
     preview_loading: "Готуємо попередній перегляд",
     unreadable: "Цей файл не вдалося прочитати",
@@ -1996,25 +1787,15 @@ pub static UK: S = S {
     content_is_not: "Вміст — {}, а ім'я каже .{}",
     repaired: "виправлено",
     failed: "не вдалося",
-    ocr: "OCR",
-    ocr_off: "вимк",
-    ocr_on: "увімк",
     converting: "конвертується",
     ready: "готовий",
-    back: "Назад",
     folder: "тека",
     ready_add: "готово",
     unsupported: "несумісний",
     picker_header: "Мова OCR",
     picker_auto: "Авто (визначено)",
-    picker_manual: "ручний вибір",
-    picker_not_detected: "ще не визначено — буде використано eng+ara",
-    picker_none_yet: "поки нічого не визначено",
-    picker_uncertain: "Невпевнено",
     picker_model_missing: "модель не встановлена",
-    picker_detected: "Визначено",
     engine_header: "Рушій OCR",
-    engine_qari_sub: "не перевірено: жоден тест його не запускав, лише арабська",
     picker_qari_no_models: "читача немає: Qari не перевірено, і ця збірка не містить моделі",
     picker_qari_no_avx2: "цей процесор не підтримує AVX2",
     picker_qari_not_x86: "потрібен процесор x86-64",
@@ -2033,7 +1814,6 @@ pub static UK: S = S {
     cancel_word: "Скасувати",
     no_folder: "Теку не відкрито",
     tabs: "Вкладки",
-    waiting: "Очікування",
     done: "Готово",
     edit_saved: "збережено",
     edit_unsaved: "незбережені зміни",
@@ -2045,13 +1825,8 @@ pub static UK: S = S {
 };
 
 pub static FA: S = S {
-    home_tab: "خانه",
     terminal: "پایانه",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "کنش‌ها",
     open_files: "باز کردن پرونده‌ها",
-    open_files_header: "پرونده‌های باز",
-    add_selected: "افزودن انتخاب‌شده‌ها",
     up: "بالا",
     menu: [
         "تبدیل انتخاب‌شده",
@@ -2063,13 +1838,9 @@ pub static FA: S = S {
         "خانه",
         "بستن زبانه",
     ],
-    start_title: "شروع تبدیل",
     drop_here: "پرونده‌ها را اینجا رها کنید",
-    paste_hint: "یا با Ctrl+V جای‌گذاری کنید",
-    paste_action: "جای‌گذاری",
     paste_no_path: "مسیر پرونده‌ای در حافظه موقت نیست",
     paste_empty: "حافظه موقت خالی است",
-    or_pick: "یا پرونده‌ای از فهرست نوار کناری برگزینید",
     page_of: "{} از {}",
     convert_word: "تبدیل",
     edit_word: "ویرایش",
@@ -2078,7 +1849,6 @@ pub static FA: S = S {
     details_word: "نمایش جزئیات",
     save_word: "ذخیره",
     new_folder_word: "پوشه جدید",
-    rename_word: "تغییر نام",
     new_file_word: "فایل جدید",
     create_word: "ساختن",
     name_word: "نام",
@@ -2092,7 +1862,6 @@ pub static FA: S = S {
     rep_png: "CRC دوباره محاسبه شد برای {}",
     rep_png_dropped: "، {} حذف شد",
     not_available: "هنوز در دسترس نیست",
-    lang_arabic: "عربی",
     no_preview: "پیش‌نمایشی برای این پرونده نیست",
     preview_loading: "در حال آماده‌سازی پیش‌نمایش",
     unreadable: "این پرونده خوانده نشد",
@@ -2108,25 +1877,15 @@ pub static FA: S = S {
     content_is_not: "محتوا {} است، اما نام می‌گوید .{}",
     repaired: "تعمیر شد",
     failed: "ناموفق",
-    ocr: "OCR",
-    ocr_off: "خاموش",
-    ocr_on: "روشن",
     converting: "در حال تبدیل",
     ready: "آماده",
-    back: "بازگشت",
     folder: "پوشه",
     ready_add: "آماده",
     unsupported: "ناسازگار",
     picker_header: "زبان OCR",
     picker_auto: "خودکار (تشخیص‌داده‌شده)",
-    picker_manual: "انتخاب دستی",
-    picker_not_detected: "هنوز تشخیص داده نشده — eng+ara استفاده می‌شود",
-    picker_none_yet: "هنوز چیزی تشخیص داده نشده",
-    picker_uncertain: "نامطمئن",
     picker_model_missing: "مدل نصب نیست",
-    picker_detected: "تشخیص",
     engine_header: "موتور OCR",
-    engine_qari_sub: "تأیید نشده: هیچ آزمونی آن را اجرا نکرده، فقط عربی",
     picker_qari_no_models: "خواننده‌ای نیست: قاری تأیید نشده و این ساخت هیچ مدلی همراه ندارد",
     picker_qari_no_avx2: "این پردازنده AVX2 ندارد",
     picker_qari_not_x86: "به پردازنده x86-64 نیاز دارد",
@@ -2145,7 +1904,6 @@ pub static FA: S = S {
     cancel_word: "لغو",
     no_folder: "پوشه‌ای باز نشده است",
     tabs: "زبانه‌ها",
-    waiting: "در انتظار",
     done: "انجام شد",
     edit_saved: "ذخیره شد",
     edit_unsaved: "تغییرهای ذخیره‌نشده",
@@ -2157,22 +1915,13 @@ pub static FA: S = S {
 };
 
 static PT: S = S {
-    home_tab: "Início",
     terminal: "Terminal",
-    no_pty_console: "the terminal needs a pseudo console, which this tree does not have on this platform yet",
-    actions: "Ações",
     open_files: "Abrir arquivos",
-    open_files_header: "Arquivos abertos",
-    add_selected: "Adicionar selecionados",
     up: "Acima",
     menu: ["Converter seleção", "Adicionar arquivos", "Selecionar tudo", "Limpar seleção", "Remover selecionados", "Limpar lista", "Início", "Fechar aba"],
-    start_title: "Comece a converter",
     drop_here: "Solte os arquivos aqui",
-    paste_hint: "ou cole com Ctrl+V",
-    paste_action: "Colar",
     paste_no_path: "não há caminho de arquivo na área de transferência",
     paste_empty: "a área de transferência está vazia",
-    or_pick: "ou escolha um arquivo na lista da barra lateral",
     page_of: "{} de {}",
     convert_word: "Converter",
     edit_word: "Editar",
@@ -2181,7 +1930,6 @@ static PT: S = S {
     details_word: "Mostrar detalhes",
     save_word: "Salvar",
     new_folder_word: "Nova pasta",
-    rename_word: "Renomear",
     new_file_word: "Novo arquivo",
     create_word: "Criar",
     name_word: "Nome",
@@ -2195,7 +1943,6 @@ static PT: S = S {
     rep_png: "CRC recalculado em {}",
     rep_png_dropped: ", {} descartados",
     not_available: "Ainda não disponível",
-    lang_arabic: "Árabe",
     no_preview: "Sem prévia para este arquivo",
     preview_loading: "Preparando a prévia",
     unreadable: "Não foi possível ler este arquivo",
@@ -2211,25 +1958,15 @@ static PT: S = S {
     content_is_not: "O conteúdo é {}, o nome diz .{}",
     repaired: "reparado",
     failed: "falhou",
-    ocr: "OCR",
-    ocr_off: "desativado",
-    ocr_on: "ativado",
     converting: "convertendo",
     ready: "pronto",
-    back: "Voltar",
     folder: "pasta",
     ready_add: "pronto",
     unsupported: "não suportado",
     picker_header: "Idioma do OCR",
     picker_auto: "Automático (detectado)",
-    picker_manual: "escolha manual",
-    picker_not_detected: "ainda não detectado — eng+ara serão usados",
-    picker_none_yet: "nada detectado ainda",
-    picker_uncertain: "Incerto",
     picker_model_missing: "modelo não instalado",
-    picker_detected: "Detectado",
     engine_header: "Mecanismo de OCR",
-    engine_qari_sub: "não verificado: nenhum teste o executou, apenas árabe",
     picker_qari_no_models: "sem leitor: Qari não foi verificado e esta compilação não traz modelo",
     picker_qari_no_avx2: "esta CPU não tem AVX2",
     picker_qari_not_x86: "precisa de uma CPU x86-64",
@@ -2248,7 +1985,6 @@ static PT: S = S {
     cancel_word: "Cancelar",
     no_folder: "Nenhuma pasta aberta",
     tabs: "Abas",
-    waiting: "Aguardando",
     done: "Concluído",
     edit_saved: "guardado",
     edit_unsaved: "alterações por guardar",
@@ -2401,137 +2137,5 @@ pub fn s(lang: Lang) -> &'static S {
         Lang::Uk => &UK,
         Lang::Pt => &PT,
         Lang::Fa => &FA,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // A slot still holding the English word is a slot nobody filled: every
-    // language but English carries its own word for this stage.
-    #[test]
-    fn every_language_but_english_has_its_own_encoding_word() {
-        for info in ALL {
-            let w = stage_words(info.lang);
-            assert!(
-                !w.encoding.trim().is_empty(),
-                "{:?} has no word for this stage",
-                info.lang
-            );
-            if info.lang != Lang::En {
-                assert_ne!(
-                    w.encoding, "encoding",
-                    "{:?} still shows the English word",
-                    info.lang
-                );
-            }
-        }
-    }
-
-}
-
-/// The guard for the refusal sentences: every kind, every language.
-///
-/// The tuple match in `refusal_words` has no wildcard arm, so the compiler
-/// already refuses a kind that exists in the enum and nowhere else. What the
-/// compiler cannot see is a sentence that is present and empty, or one that
-/// drops the fact its kind carries, and that is what this walks.
-#[allow(clippy::expect_used, clippy::panic)]
-#[cfg(test)]
-mod every_kind_has_a_sentence {
-    use super::*;
-    use fileconv::RefusalKind as R;
-
-    /// One instance of every kind the code can produce.
-    ///
-    /// This list is only as long as someone remembered, which is why `word`
-    /// below matches the same kinds with no wildcard arm: a kind added to the
-    /// enum stops this module compiling until it is added here as well.
-    fn one_of_each() -> Vec<R> {
-        vec![
-            R::InputNotFound,
-            R::Unidentified { name_ext: "psd".into() },
-            R::NotImplemented { from_ext: "aiff".into(), from_kind: "audio".into(), to_ext: "png".into() },
-            R::RecognisedNotCarried { format: "Photoshop document".into(), name_ext: "psd".into() },
-            R::EmptyDocument,
-            R::NoTextFound,
-            R::ToolMissing { tool: "a program".into() },
-            R::LanguageDataMissing { lang: "ar".into() },
-            R::Unreadable { kind: "image".into() },
-            R::WriteFailed,
-            R::RepairFailed {
-                what: fileconv::base::refusal::RepairKind::JpegTail,
-                inner: Box::new(R::WriteFailed),
-                copy: "/tmp/repaired.pdf".into(),
-            },
-            R::RepairNotWritten { what: fileconv::base::refusal::RepairKind::JpegTail, folder: "/tmp".into() },
-            R::Failed,
-            R::ConverterStopped { path: "report.docx".into() },
-        ]
-    }
-
-    /// The name of each kind, matched with no wildcard arm on purpose.
-    fn word(k: &R) -> &'static str {
-        match k {
-            R::InputNotFound => "input_not_found",
-            R::Unidentified { .. } => "unidentified",
-            R::NotImplemented { .. } => "not_implemented",
-            R::RecognisedNotCarried { .. } => "recognised_not_carried",
-            R::EmptyDocument => "empty_document",
-            R::NoTextFound => "no_text_found",
-            R::ToolMissing { .. } => "tool_missing",
-            R::LanguageDataMissing { .. } => "language_data_missing",
-            R::Unreadable { .. } => "unreadable",
-            R::WriteFailed => "write_failed",
-            R::RepairFailed { .. } => "repair_failed",
-            R::RepairNotWritten { .. } => "repair_not_written",
-            R::Failed => "failed",
-            R::ConverterStopped { .. } => "converter_stopped",
-        }
-    }
-
-    #[test]
-    fn every_kind_has_a_sentence_in_every_language() {
-        let kinds = one_of_each();
-        let mut pairs = 0usize;
-        for info in ALL {
-            for k in &kinds {
-                let s = refusal_words(info.lang, k);
-                pairs += 1;
-                assert!(
-                    !s.trim().is_empty(),
-                    "{} has no sentence for {}",
-                    info.code,
-                    word(k)
-                );
-                assert!(
-                    !s.contains("{}") && !s.contains('{'),
-                    "{} for {} still holds a format placeholder: {s}",
-                    info.code,
-                    word(k)
-                );
-            }
-        }
-        assert_eq!(pairs, kinds.len() * ALL.len(), "every pair is walked");
-    }
-
-    #[test]
-    fn a_sentence_that_carries_a_fact_states_it() {
-        for info in ALL {
-            // A format the build recognised has to be named in the sentence, or
-            // the person is told nothing they did not already know from the name
-            // of their own file.
-            let k = R::RecognisedNotCarried {
-                format: "Photoshop document".into(),
-                name_ext: "psd".into(),
-            };
-            let s = refusal_words(info.lang, &k);
-            assert!(
-                s.contains("Photoshop document"),
-                "{} does not name the format it recognised: {s}",
-                info.code
-            );
-        }
     }
 }

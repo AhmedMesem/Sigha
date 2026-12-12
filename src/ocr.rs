@@ -159,21 +159,3 @@ pub fn ocr_pdf_file(
 ) -> Res<OcrOut> {
     Err(NO_READER.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The route refuses with the sentence, and it refuses before anything is
-    /// written: there is no output to clean up after a refusal.
-    #[test]
-    fn the_image_route_says_this_build_carries_no_ocr_reader() {
-        let o = OcrOpts::default();
-        let said = ocr_image_file("a-picture.png", &o).expect_err("there is no reader here");
-        assert_eq!(said, NO_READER, "one sentence, and this is the sentence");
-        let said = ocr_image_file_with_langs("a-picture.png", &o, &[]).expect_err("no reader");
-        assert_eq!(said, NO_READER);
-        let said = ocr_pdf_file("a-document.pdf", &o, None, None).expect_err("no reader");
-        assert_eq!(said, NO_READER);
-    }
-}

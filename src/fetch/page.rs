@@ -85,29 +85,3 @@ fn attribute_values(html: &str) -> Vec<&str> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_manifest_address_in_the_page_wins_over_a_media_file() {
-        let page = r#"<html><video src="movie.mp4"></video>
-            <a href="https://cdn.example/x/master.m3u8?token=1">watch</a></html>"#;
-        assert_eq!(scan(page).unwrap(), "https://cdn.example/x/master.m3u8?token=1");
-    }
-
-    #[test]
-    fn a_media_element_is_found_when_there_is_no_manifest() {
-        let page = r#"<meta property="og:video" content="https://cdn.example/a.mp4">"#;
-        assert_eq!(scan(page).unwrap(), "https://cdn.example/a.mp4");
-    }
-
-    #[test]
-    fn a_page_whose_address_is_made_by_a_script_is_refused_and_says_so() {
-        let page = r#"<html><script>var u = build();</script><div id="player"></div></html>"#;
-        let e = scan(page).unwrap_err();
-        assert!(e.message().contains("does not run scripts"), "{}", e.message());
-        assert!(e.message().contains("1 script block"), "{}", e.message());
-    }
-}

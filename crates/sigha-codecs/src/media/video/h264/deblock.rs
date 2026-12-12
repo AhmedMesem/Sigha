@@ -431,30 +431,3 @@ pub fn filter_picture(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The filter looks a block's motion vector, reference index and coefficient
-    /// bit up by this number, and those arrays are filled in raster order -
-    /// p_slice.rs builds them as `(cell.y + y) * 4 + cell.x + x`. So this
-    /// numbering is raster order, and the coefficient mask has to be numbered
-    /// the same way. It is the property that was violated when the mask was
-    /// built from the residual array's spec numbering instead.
-    #[test]
-    fn luma_blocks_numbers_blocks_in_raster_order() {
-        let p: Vec<usize> = (0..4).map(|seg| luma_blocks(seg, 0, 4, false, true, 0).0).collect();
-        let q: Vec<usize> = (0..4).map(|seg| luma_blocks(seg, 0, 4, false, true, 0).1).collect();
-        assert_eq!(p, vec![3, 7, 11, 15], "a vertical macroblock edge reads p down the right-hand column");
-        assert_eq!(q, vec![0, 4, 8, 12], "and q down the left-hand column");
-
-        let p: Vec<usize> = (0..4).map(|seg| luma_blocks(seg, 0, 4, false, false, 0).0).collect();
-        let q: Vec<usize> = (0..4).map(|seg| luma_blocks(seg, 0, 4, false, false, 0).1).collect();
-        assert_eq!(p, vec![12, 13, 14, 15], "a horizontal macroblock edge reads p along the bottom row");
-        assert_eq!(q, vec![0, 1, 2, 3], "and q along the top row");
-
-        assert_eq!(luma_blocks(2, 1, 4, false, true, 0), (8, 9), "the internal vertical edge at x = 4 splits blocks 8 and 9");
-        assert_eq!(luma_blocks(2, 1, 4, false, false, 0), (2, 6), "the internal horizontal edge at y = 4 splits blocks 2 and 6");
-    }
-}

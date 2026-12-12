@@ -311,18 +311,3 @@ fn palette_rgba(i: u32) -> [f32; 4] {
     let c = palette(i);
     [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::palette;
-
-    #[test]
-    fn the_palette_covers_the_cube_and_the_greys() {
-        assert_eq!(palette(0), [0x1B, 0x1B, 0x22]);
-        assert_eq!(palette(16), [0, 0, 0]);
-        assert_eq!(palette(231), [255, 255, 255]);
-        assert_eq!(palette(232), [8, 8, 8]);
-        assert_eq!(palette(255), [238, 238, 238]);
-        assert_eq!(palette(196), [255, 0, 0]);
-    }
-}

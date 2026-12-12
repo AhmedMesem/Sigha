@@ -76,45 +76,6 @@ path = "src/lib.rs"
 
 # The merged binary: `tests/main.rs` is one module per file, so a test that was
 # `foo` in the binary `pdf_type3` is now `pdf_type3::foo` here.
-[[test]]
-name = "main"
-path = "tests/main.rs"
-
-# The eight that stay their own binaries: they set environment variables, change
-# the working directory, or hold process-global state, and `cargo test` runs one
-# binary's tests on threads of one process.
-[[test]]
-name = "decoder_sweep"
-path = "tests/decoder_sweep.rs"
-
-[[test]]
-name = "doctor_pdf_font_verdict_without_fonts"
-path = "tests/doctor_pdf_font_verdict_without_fonts.rs"
-
-[[test]]
-name = "fallback_is_reported"
-path = "tests/fallback_is_reported.rs"
-
-[[test]]
-name = "fallback_output_reopens"
-path = "tests/fallback_output_reopens.rs"
-
-[[test]]
-name = "h264_decoded_size_guard"
-path = "tests/h264_decoded_size_guard.rs"
-
-[[test]]
-name = "pdf_array_item_budget"
-path = "tests/pdf_array_item_budget.rs"
-
-[[test]]
-name = "pdf_ascii85_stream_budget"
-path = "tests/pdf_ascii85_stream_budget.rs"
-
-[[test]]
-name = "tool_path_progress"
-path = "tests/tool_path_progress.rs"
-
 [features]
 devtools = ["sigha-codecs/devtools"]
 

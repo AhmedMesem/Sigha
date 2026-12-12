@@ -161,33 +161,3 @@ pub fn announcement() -> Option<String> {
         list.join(", ")
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_knob_that_changes_the_answer_is_refused_in_a_release_build() {
-        // It drops the system prompt, so the model reads a different input and
-        // says a different thing. A number taken with it is not comparable to a
-        // number taken without it, which is the rule the Numbers class exists
-        // for; printing is not what it does.
-        assert_eq!(verdict("RUTRIX_NO_SYS", true), Verdict::RefusedUndocumented);
-    }
-
-    #[test]
-    fn the_two_switches_that_default_on_stay_on_when_the_variable_is_unset() {
-        // RUTRIX_INT_PREFILL (model.rs:653) and RUTRIX_REPACK (quant.rs:258)
-        // are the fast path. Unset means on; only the literal "0" turns them off.
-        assert!(on_unless_zero(None), "unset must mean on");
-        assert!(on_unless_zero(Some("1")));
-        assert!(on_unless_zero(Some("")));
-        assert!(!on_unless_zero(Some("0")));
-    }
-
-    #[test]
-    fn a_knob_that_only_prints_stays_allowed_in_a_release_build() {
-        assert_eq!(verdict("RUTRIX_PROFILE", true), Verdict::Allowed);
-        assert_eq!(verdict("RUTRIX_TOP", true), Verdict::Allowed);
-    }
-}

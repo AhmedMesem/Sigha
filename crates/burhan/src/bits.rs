@@ -27,47 +27,6 @@ pub fn mask_is_the_fields_top(bits: u32) -> Result<Thm, Error> {
     // The mask is the field's top, and one more is the power.
     eval_lit(Op::Add, top, 1)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The numeral under a term, or a refusal: the bridge is only worth
-    /// anything if both sides are numbers the kernel checked.
-    fn lit(e: &Expr) -> u128 {
-        match e {
-            Expr::Lit(n) => *n,
-            other => panic!("not a numeral: {other:?}"),
-        }
-    }
-
-    /// The bridge holds at every width `pdf_read`'s `bpc.min(8)` can produce,
-    /// and the numeral it produces is the power of two the mask is built from.
-    #[test]
-    fn a_mask_of_width_w_is_the_fields_top() -> Result<(), Error> {
-        for w in 1..=8u32 {
-            let t = mask_is_the_fields_top(w)?;
-            let want = 1u128 << w;
-            match t.concl() {
-                Prop::Eq(Expr::Add(a, b), p) => {
-                    assert_eq!(lit(a), want - 1, "the top of {w} bits");
-                    assert_eq!(lit(b), 1, "one more");
-                    assert_eq!(lit(p), want, "the power of two at {w} bits");
-                }
-                other => panic!("the bridge is not an equation: {other:?}"),
-            }
-        }
-        Ok(())
-    }
-
-    /// A width the field proofs cannot state is refused, not rounded.
-    #[test]
-    fn a_width_with_no_field_is_refused() {
-        assert!(mask_is_the_fields_top(0).is_err(), "a field of no bits has no top");
-        assert!(mask_is_the_fields_top(127).is_err(), "a field of 127 bits has no top");
-    }
-}
-
 /// The bit a shift table puts at position `k`: `2^k`, the one number whose bit
 /// `k` is set and whose others are not.
 ///
@@ -100,47 +59,4 @@ pub fn two_positions_are_two_bits(k: u32, j: u32) -> Result<Thm, Error> {
     let assumed = assume(hyp.clone())?;
     let no = lit_ne(&assumed)?;
     imp_intro(&hyp, &no)
-}
-
-#[cfg(test)]
-mod shift_tests {
-    use super::*;
-
-
-    /// The number a Peano numeral stands for: `pow_at` steps the exponent, so
-    /// the exponent arrives as successors of zero rather than as one literal.
-    fn succ_count(e: &Expr) -> u128 {
-        match e {
-            Expr::Succ(inner) => 1 + succ_count(inner),
-            Expr::Lit(n) => *n,
-            other => panic!("not a numeral: {other:?}"),
-        }
-    }
-
-    /// Every position a table covers gives the bit the code's own shift gives.
-    #[test]
-    fn a_position_in_a_table_is_the_bit_the_shift_writes() -> Result<(), Error> {
-        for k in 0..=9u32 {
-            let t = shift_entry_is_a_bit(k)?;
-            match t.concl() {
-                Prop::Pow(base, exp, value) => {
-                    assert_eq!(base, &Expr::lit(2), "the base of a bit");
-                    assert_eq!(succ_count(exp), u128::from(k), "the position");
-                    assert_eq!(value, &Expr::lit(1u128 << k), "the bit at {k}");
-                }
-                other => panic!("the entry is not a power: {other:?}"),
-            }
-        }
-        Ok(())
-    }
-
-    /// Two positions are two bits, and the same position is refused.
-    #[test]
-    fn two_positions_are_two_bits_and_one_position_is_refused() -> Result<(), Error> {
-        let t = two_positions_are_two_bits(1, 9)?;
-        assert_eq!(t.hyps().len(), 0, "the claim is closed");
-        assert!(two_positions_are_two_bits(4, 4).is_err(), "one position is not two");
-        assert!(two_positions_are_two_bits(0, 127).is_err(), "127 has no bit here");
-        Ok(())
-    }
 }

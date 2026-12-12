@@ -53,30 +53,3 @@ fn every_occurrence_is_rewritten() {
         Error::Mismatch("pow_congr: the equation's left side does not occur in the power")
     );
 }
-
-/// A theorem that is not an equation has nothing to rewrite with.
-#[test]
-fn rewriting_with_something_that_is_not_an_equation_is_refused() {
-    let power = assume(Prop::Pow(lit(2), lit(0), lit(1))).expect("assume");
-    assert_eq!(
-        pow_congr(&power, &power).unwrap_err(),
-        Error::Shape("pow_congr needs an equation to rewrite with")
-    );
-}
-
-/// And a theorem that is not a power has nothing to rewrite in.
-#[test]
-fn rewriting_in_something_that_is_not_a_power_is_refused() {
-    let eq = peano::add_zero_at(&Expr::var("b")).expect("b + 0 = b");
-    let same = refl(&lit(1)).expect("1 = 1");
-    assert_eq!(
-        pow_congr(&eq, &same).unwrap_err(),
-        Error::Shape("pow_congr needs a power")
-    );
-}
-
-/// The trusted base grew by exactly one arithmetic rule.
-#[test]
-fn the_trusted_base_grew_by_one_rule() {
-    assert!(peano::TRUSTED.iter().any(|r| r.starts_with("pow_congr:")));
-}

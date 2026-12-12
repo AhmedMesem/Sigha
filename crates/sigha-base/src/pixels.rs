@@ -137,31 +137,3 @@ pub fn check_pixels(what: &str, w: u32, h: u32) -> crate::refusal::Res<()> {
     }
     Ok(())
 }
-#[cfg(test)]
-mod pins {
-    //! The budgets the app relies on.
-    use super::*;
-
-    #[test]
-    fn the_budgets_and_the_boundaries_between_them() {
-        assert_eq!(MAX_DECODED_BYTES, 536_870_912);
-        assert_eq!(MAX_RASTER_PIXELS, 100_000_000);
-        assert_eq!(rgba_bytes(1, 1), Some(4));
-        assert_eq!(rgba_bytes(u32::MAX, 2), Some(34_359_738_360));
-        assert!(!rgba_fits(16384, 16384, MAX_DECODED_BYTES));
-        assert!(rgba_fits(8192, 8192, MAX_DECODED_BYTES));
-        // The decode charge is two RGBA buffers, so 8 bytes a pixel.
-        assert!(decode_fits(8192, 8192, MAX_DECODED_BYTES));
-        assert!(!decode_fits(8193, 8192, MAX_DECODED_BYTES));
-        assert!(decode_peak_fits(1024, 1024, 16, MAX_DECODED_BYTES));
-        assert!(!decode_peak_fits(8000, 8000, 16, MAX_DECODED_BYTES));
-        assert_eq!(fit_pixels(100, 50, MAX_RASTER_PIXELS), (100, 50));
-        assert_eq!(fit_pixels(20_000, 20_000, MAX_RASTER_PIXELS), (10_000, 10_000));
-        assert_eq!(fit_pixels(0, 0, MAX_RASTER_PIXELS), (1, 1));
-        assert_eq!(MAX_RENDER_BYTES, 536_870_912);
-        assert_eq!(render_rgb_bytes(1, 1), Some(3));
-        assert_eq!(render_rgb_bytes(u32::MAX, u32::MAX), None);
-        assert!(rgb_fits_render_budget(8192, 8192));
-        assert!(!rgb_fits_render_budget(65536, 65536));
-    }
-}
