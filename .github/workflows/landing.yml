@@ -859,22 +859,48 @@ jobs:
           sha="$(git rev-parse HEAD)"
           tag="preview-$SHORT"
           title="preview $SHORT ($BUILT_AT)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # A re-run of this commit's landing. If the earlier run stopped before it
-            # published, the draft is still a draft and gets finished here; if it published,
-            # there is nothing left to do to it and the prune below still runs.
+          # A published immutable release locks its tag name: the release can be deleted and
+          # its tag deleted with it, but the name cannot be used again. So the plain name is
+          # not assumed free. A re-run of this commit's landing may already own a release
+          # under `preview-<sha7>` or under one of the suffixed fallbacks below, and that
+          # release is reused before anything is created: one build, one release.
+          existing="$(gh release list --limit 100 --json tagName \
+            --jq '.[].tagName' | grep -E "^preview-${SHORT}(-[0-9]+)?$" | head -1 || true)"
+          if [ -n "$existing" ]; then
+            tag="$existing"
+            # If the earlier run stopped before it published, the draft is still a draft and
+            # gets finished here; if it published, there is nothing left to do to it and the
+            # prune below still runs.
             echo "created=false" >> "$GITHUB_OUTPUT"
             echo "$tag already exists: this commit's landing created it"
           else
-            gh release create "$tag" --draft --prerelease --target "$sha" \
-              --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            created=false
+            # The fallback names are tried in order and the first one the repository accepts
+            # is the one this landing uses. A refused name is the burned one, not an error:
+            # the run id makes the last candidate unique to this run.
+            for candidate in "preview-$SHORT" "preview-$SHORT-${GITHUB_RUN_ATTEMPT}" \
+                             "preview-$SHORT-${GITHUB_RUN_ID}"; do
+              if gh release create "$candidate" --draft --prerelease --target "$sha" \
+                   --title "$title" --notes-file "$RUNNER_TEMP/notes.md"; then
+                tag="$candidate"
+                created=true
+                break
+              fi
+              echo "the release name $candidate was refused; the next candidate is tried"
+            done
+            if [ "$created" != true ]; then
+              echo "::error::no free release name for this build: preview-$SHORT and both fallbacks were refused, so nothing is published and nothing is deleted"
+              exit 1
+            fi
             # No --clobber on this path and never will be: a file that is already on this
             # release is a file this run did not mean to publish twice.
             gh release upload "$tag" upload/*
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
+          # Written after the name is settled, so the upload, the asset-name comparison, the
+          # publish, the delete and the summary all name the release this landing owns.
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
           # Every file this landing built is on the release before it is published and before
           # anything is deleted. `if-no-files-found` has no equivalent here, so the list is
