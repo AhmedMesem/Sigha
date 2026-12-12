@@ -373,12 +373,18 @@ impl<'a> CabacP<'a> {
     /// from Intra_16x16, and the terminate bin after it marks I_PCM.
     fn parse_intra(&mut self, addr: usize, mbx: usize, mby: usize) -> Result<PMb> {
         let i4x4 = self.decision(17)? == 0;
-        if self.terminate()? {
-            return err("h264 cabac: an I_PCM macroblock inside a P slice is not read by this build");
-        }
         let (luma_cbp, chroma_cbp, pred_mode) = if i4x4 {
             (0u32, 0u32, 0u32)
         } else {
+            // Table 9-26: the terminate bin that marks I_PCM comes after the
+            // bin that chose Intra_16x16, so it is read only on that branch.
+            // Reading it for an Intra_4x4 macroblock reads a bin the encoder
+            // never wrote, and every bin after it comes out of the wrong
+            // arithmetic state - which is why a single Intra_4x4 macroblock in
+            // a P slice used to take the rest of the slice with it.
+            if self.terminate()? {
+                return err("h264 cabac: an I_PCM macroblock inside a P slice is not read by this build");
+            }
             let luma = self.decision(18)? * 15;
             let chroma = if self.decision(19)? == 1 { 1 + self.decision(19)? } else { 0 };
             let mode = (self.decision(20)? << 1) | self.decision(20)?;
