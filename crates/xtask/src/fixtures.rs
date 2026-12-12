@@ -37,7 +37,7 @@
 //!    file somebody `touch`ed and does not judge how much content a format
 //!    needs.
 //! 4. **the bytes name the format**, when the tree's own table can name it from
-//!    bytes. `sigha_kinds::sniff` is the table the sniffer, the matrix and the
+//!    bytes. `fileconv::kinds::sniff` is the table the sniffer, the matrix and the
 //!    fuzz corpus already read, so the check is the build's own answer to "what
 //!    is this file" and not a second magic table. A zip document is named by
 //!    the part names `ZIP_PARTS` holds. A format the table cannot name from
@@ -295,14 +295,14 @@ fn hex(bytes: &[u8]) -> String {
 /// name is not a file proven to be something else: an MP3 behind an ID3v2 tag
 /// is the case that matters, and it is counted rather than failed.
 fn bytes_name(bytes: &[u8], format: &str) -> Option<bool> {
-    if let Some(kind) = sigha_kinds::by_ext(format)
+    if let Some(kind) = fileconv::kinds::by_ext(format)
         && kind.identifiable()
     {
-        return sigha_kinds::sniff(past_tag(bytes)).map(|named| named.magic == kind.magic);
+        return fileconv::kinds::sniff(past_tag(bytes)).map(|named| named.magic == kind.magic);
     }
     // A zip document is named by the part names inside it, which the table
     // holds as data for exactly this reason.
-    if let Some((part, _, _)) = sigha_kinds::ZIP_PARTS
+    if let Some((part, _, _)) = fileconv::kinds::ZIP_PARTS
         .iter()
         .find(|(_, ext, _)| *ext == format)
     {

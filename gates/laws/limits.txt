@@ -368,15 +368,11 @@ crates/sigha-formats/src/zip_write.rs|cmp|if dir_offset > MAX_BYTES || dir_len >
 crates/sigha-formats/src/zip_write.rs|cmp|if offset > MAX_BYTES {
 crates/sigha-formats/src/zip_write.rs|cmp|if pad > 65_535 {
 crates/sigha-formats/src/zip_write.rs|cmp|if self.count >= MAX_ENTRIES {
-crates/sigha-inflate/src/enc.rs|assert|debug_assert!(n <= 24);
-crates/sigha-inflate/src/enc.rs|cmp|if dist <= MAX_DISTANCE {
-crates/sigha-inflate/src/lib.rs|cmp|if l as usize > MAX_CODE_BITS {
-crates/sigha-inflate/src/lib.rs|cmp|if sym < 256 {
 crates/sigha-ipc/src/framing.rs|cmp|if line.len() + take > MAX_LINE {
 crates/sigha-ipc/src/json.rs|cmp|c if (c as u32) < 0x20 => {
-crates/sigha-kinds/src/lib.rs|cmp|b.len() > 188 && b[0] == 0x47 && b[188] == 0x47
-crates/sigha-kinds/src/lib.rs|cmp|b.len() > 192 && b[0] == 0x47 && b[192] == 0x47
-crates/sigha-kinds/src/lib.rs|cmp|b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0
+src/kinds.rs|cmp|b.len() > 188 && b[0] == 0x47 && b[188] == 0x47
+src/kinds.rs|cmp|b.len() > 192 && b[0] == 0x47 && b[192] == 0x47
+src/kinds.rs|cmp|b.len() >= 7 && b[0] == 0xFF && b[1] & 0xF6 == 0xF0 && b[1] & 0x06 == 0
 crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS * 4 == 320_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
 crates/sigha-limits/src/lib.rs|assert|const _: () = assert!(MAX_PIXELS == 80_000_000);	guarded: the const assertion on the same line is the witness; `cargo check -p sigha-limits` fails if the limit moves
 crates/sigha-limits/src/lib.rs|checked|let tall = h.checked_add(15)? / 16;

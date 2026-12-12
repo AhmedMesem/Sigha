@@ -64,10 +64,6 @@ const TARGETS: &[Target] = &[
         args: &["-p", "sigha-scene", "--lib"],
     },
     Target {
-        file: "crates/sigha-inflate/src/enc.rs",
-        args: &["-p", "sigha-inflate"],
-    },
-    Target {
         file: "crates/sigha-base/src/deflate/inflate.rs",
         args: &["-p", "sigha-base", "--lib"],
     },

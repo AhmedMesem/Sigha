@@ -19,7 +19,7 @@ mod write;
 
 pub use write::{write, File};
 
-use sigha_inflate::zlib_inflate;
+use sigha_base::deflate::inflate::zlib_inflate;
 
 /// "hsqs", little endian, the first four bytes of every image.
 pub const MAGIC: [u8; 4] = *b"hsqs";
@@ -331,7 +331,7 @@ impl<'a> Image<'a> {
             if size & UNCOMPRESSED_DATA != 0 {
                 out.extend_from_slice(body);
             } else {
-                let plain = zlib_inflate(body, block).map_err(|e| format!("a data block at {at} does not decompress: {e:?}"))?;
+                let plain = zlib_inflate(body, Some(block)).map_err(|e| format!("a data block at {at} does not decompress: {e:?}"))?;
                 out.extend_from_slice(&plain);
             }
             at += u64::from(on_disk as u32);
@@ -384,7 +384,7 @@ impl<'a> Image<'a> {
         if size & UNCOMPRESSED_DATA != 0 {
             Ok(body.to_vec())
         } else {
-            zlib_inflate(body, usize::try_from(self.superblock.block_size).unwrap_or(0))
+            zlib_inflate(body, Some(usize::try_from(self.superblock.block_size).unwrap_or(0)))
                 .map_err(|e| format!("the fragment block at {start} does not decompress: {e:?}"))
         }
     }
@@ -467,7 +467,7 @@ impl<'a> Meta<'a> {
         self.block = if raw {
             body.to_vec()
         } else {
-            zlib_inflate(body, METADATA_SIZE)
+            zlib_inflate(body, Some(METADATA_SIZE))
                 .map_err(|e| format!("the metadata block at {} does not decompress: {e:?}", self.at))?
         };
         if self.block.len() > METADATA_SIZE {
