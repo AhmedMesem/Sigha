@@ -68,6 +68,7 @@ const DECLARED: &[(&str, Shape)] = &[
     ("remainder_under_two", Shape::Scheme),
     ("remainder_le_one", Shape::Scheme),
     ("ceil_costs_one", Shape::Scheme),
+    ("mask_is_the_fields_top", Shape::Closed),
     ("le_refl", Shape::Scheme),
     ("zero_le", Shape::Scheme),
     ("lit_le", Shape::Closed),

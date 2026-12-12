@@ -13,6 +13,7 @@
 //! theorem that still names one. `peano::TRUSTED` does not grow.
 
 pub mod bounds;
+pub mod bits;
 pub mod bridge;
 pub mod chain;
 pub mod defs;
