@@ -174,11 +174,11 @@ use crate::cells::{cell, test, theorem};
 cell! {
     row: "le",
     column: "commutative",
-    state: "unwritten",
-    evidence: [],
-    risk: "2",
+    state: "refuted",
+    evidence: [test("crates/burhan/tests/refutations.rs::le_is_not_commutative")],
+    risk: "-",
     shape: "-",
-    note: "false: 0 <= 1, and 1 <= 0 is refused by lit_le (order.rs:32); no test asserts the refusal",
+    note: "false: 0 <= 1 holds by lit_le (order.rs:32) and 1 <= 0 is refused; refutations.rs asserts the refusal",
 }
 
 cell! {

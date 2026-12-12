@@ -519,11 +519,11 @@ use crate::cells::{cell, test, theorem};
 cell! {
     row: "pow",
     column: "commutative",
-    state: "unwritten",
-    evidence: [],
-    risk: "3",
+    state: "refuted",
+    evidence: [test("crates/burhan/tests/refutations.rs::a_power_is_not_commutative")],
+    risk: "-",
     shape: "-",
-    note: "false: 2^3 = 8 and 3^2 = 9; no test asserts it",
+    note: "false: 2^3 = 8 and 3^2 = 9; refutations.rs asserts the equation between them is refused",
 }
 
 cell! {
