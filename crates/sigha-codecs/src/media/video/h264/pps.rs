@@ -140,6 +140,9 @@ pub fn parse(rbsp: &[u8]) -> Result<Pps> {
 /// in 0..=31, so the count is 1..=32. The bound is here rather than at the Vec it
 /// sizes, because `ue()` returns a number up to u32::MAX - 1 and a count that
 /// large is a request for gigabytes before the loop that fills it reads a bit.
+/// no-claim: it takes a number the caller already read and refuses it outside 0..=31,
+/// the range H.264 7.4.2.2 and 7.4.3 give the field. A claim would have to be about
+/// that clause, not about a fact this tree can prove.
 pub fn ref_idx_count(minus1: u32, field: &str) -> Result<u32> {
     if minus1 > 31 {
         return err(format!(
@@ -151,6 +154,8 @@ pub fn ref_idx_count(minus1: u32, field: &str) -> Result<u32> {
 
 /// A quantiser parameter from a `*_minus26` field: H.264 7.4.2.2 puts the field
 /// in -26..=25, which makes the QP 0..=51. Checked before the 26 is added.
+/// no-claim: a range check on a number already read - -26..=25 is the field's range
+/// in H.264 7.4.2.2 - so what a claim would rest on is the spec's table, not code here.
 fn qp_from_minus26(minus26: i32, field: &str) -> Result<i32> {
     if !(-26..=25).contains(&minus26) {
         return err(format!(
