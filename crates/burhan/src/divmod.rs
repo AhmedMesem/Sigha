@@ -527,7 +527,7 @@ use crate::cells::{cell, test, theorem};
 cell! {
     row: "divmod",
     column: "commutative",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -537,7 +537,7 @@ cell! {
 cell! {
     row: "divmod",
     column: "associative",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -547,7 +547,7 @@ cell! {
 cell! {
     row: "divmod",
     column: "distributive-left",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -557,7 +557,7 @@ cell! {
 cell! {
     row: "divmod",
     column: "distributive-right",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -577,7 +577,7 @@ cell! {
 cell! {
     row: "divmod",
     column: "cancellation",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -617,7 +617,7 @@ cell! {
 cell! {
     row: "divmod",
     column: "injective",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",

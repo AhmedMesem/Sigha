@@ -539,7 +539,7 @@ cell! {
 cell! {
     row: "pow",
     column: "distributive-left",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -549,7 +549,7 @@ cell! {
 cell! {
     row: "pow",
     column: "distributive-right",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -569,7 +569,7 @@ cell! {
 cell! {
     row: "pow",
     column: "cancellation",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
@@ -599,7 +599,7 @@ cell! {
 cell! {
     row: "pow",
     column: "distinct",
-    state: "undefined",
+    state: "not-a-shape",
     evidence: [],
     risk: "-",
     shape: "operation",
