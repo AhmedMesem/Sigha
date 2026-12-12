@@ -38,6 +38,7 @@ they were already paying that time one after another inside one workflow step.
 
 Three more read clippy. `clippy-sites` counts the sites against `CLIPPY_PIN`,
 `casts` checks the proven narrowings against `gates/laws/casts.txt`, and
+| the functions in the input surface with neither a claim nor a reason, against `CLAIM_PIN` | `cargo xtask claims` |
 `clippy-pin-scan` reads the documents. `casts` needs
 `-W clippy::cast_possible_truncation` and a run without it finds none of them, so
 the two compiles were two full passes over the same workspace. They are one pass
@@ -261,10 +262,37 @@ anything.
 `cargo clippy` over the workspace with `--cap-lints warn`, counted by `cargo
 xtask clippy-sites` and compared against `CLIPPY_PIN` in
 `crates/xtask/src/gates.rs`, which is the only place the number is written down;
+| the functions in the input surface with neither a claim nor a reason, against `CLAIM_PIN` | `cargo xtask claims` |
 `cargo xtask clippy-pin-scan` fails if a document states a count of its own. The
 pin is checked in both directions: a count above it fails, and a count below it
 fails too, with the message naming the lower number, because a stale pin is a pin
 that has stopped measuring anything.
+
+### The claim pin
+
+Every function in the input surface, which is the code that takes bytes from
+outside: the format readers and writers, the decoders, the parsers and the
+containers. The list of crates is in `crates/xtask/src/claims.rs` with the reason
+each one is in it, and the window, the demo and the build tooling are not on it.
+
+The crate list is checked against the workspace rather than kept by hand: every
+member of the root `Cargo.toml` has a row saying in or out with the reason, a
+member with no row fails, and a row for a crate the workspace no longer has
+fails too.
+
+A function there says one of two things. It carries `claim!(...)`, the macro from
+`crates/sigha-claims`, or a doc line `no-claim: <the specific reason>` above it,
+for a function that has no claim to make yet. A function with neither fails
+`cargo xtask claims`, and so does a marker whose reason is a placeholder: the
+reason has to say what would have to be known first, in a sentence a reader can
+check. The count of functions with neither is `CLAIM_PIN`, checked in both
+directions like the clippy pin, so it may only go down.
+
+What the pin cannot see is a swap. Delete one silent function, add another, and
+the count is unchanged, so the gate stays green. A row per function would catch
+it and would grow with the repository, which is the debt the marker exists to
+avoid paying twice; the count is the trade, and it catches a net addition, which
+is what new code is.
 
 ### What these checks do not cover
 
