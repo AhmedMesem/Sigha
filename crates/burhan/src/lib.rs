@@ -29,5 +29,7 @@ pub mod tiff;
 pub mod total;
 pub mod tactics;
 pub mod z;
+pub mod source;
+pub mod environment;
 
 pub use kernel::{Error, Expr, Prop, Thm};

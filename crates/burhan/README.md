@@ -1,6 +1,18 @@
 # burhan 0.1.0
 
+Burhan is intended to grow toward an independent, offline proof assistant inspired
+by Lean's developer experience, not as a Lean-compatible implementation or Lean
+kernel clone. See [ROADMAP.md](ROADMAP.md) for the staged specification.
+
 A small proof kernel in Rust (std only, two dependencies: `sigha-limits`, whose `rgba_bytes` it certifies, and `sigha-base`, for the `law!` macro the crate's catch-all arms declare with - a macro, so nothing of it is called; no Lean). It checks proof steps; it does not try sample values.
+
+The initial source-language slice is in `source`: it parses theorem, example,
+and definition declarations into a public AST with source spans. Source starts
+with `burhan 1`; `Module::encode` emits a canonical versioned source form.
+`environment` indexes named declarations and rejects duplicate names. The chain
+reader rejects unknown or duplicate sections and reused input/step IDs. These
+are syntax and structure checks only: they do not elaborate types or validate
+source proofs; the kernel remains the only source of theorem values.
 
 First property: if x <= 2^63-1 then every Add and Mul node of `2*x+1` is <= u64::MAX, so the u64 function never overflows.
 

@@ -13,7 +13,7 @@
 use crate::defs::Defs;
 use crate::kernel::*;
 use crate::{kernel, order, peano};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
@@ -305,36 +305,82 @@ pub fn check_text(text: &str) -> Result<String, String> {
     let mut nodes: Vec<(String, String)> = Vec::new();
     let mut def_lines: Vec<String> = Vec::new();
     let mut section = "";
+    let mut seen_sections = HashSet::new();
+    let mut seen_ids = HashSet::new();
+    let mut seen_nodes = HashSet::new();
+    let mut seen_key = false;
 
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') { continue }
         if line.ends_with(':') && !line.contains('|') {
             section = line.trim_end_matches(':');
+            if !matches!(section, "defs" | "term" | "key" | "inputs" | "steps" | "nodes") {
+                return Err(format!("unknown chain section `{}`", section));
+            }
+            if !seen_sections.insert(section) {
+                return Err(format!("duplicate chain section `{}`", section));
+            }
             continue;
         }
         match section {
             "defs" => def_lines.push(line.to_string()),
-            "term" => claim_term = Some(term_of(line)?),
-            "key" => key = line.to_string(),
+            "term" => {
+                if claim_term.is_some() {
+                    return Err("the chain has more than one `term:` line".into());
+                }
+                claim_term = Some(term_of(line)?);
+            }
+            "key" => {
+                if seen_key {
+                    return Err("the chain has more than one key".into());
+                }
+                if line.is_empty() {
+                    return Err("the chain key cannot be empty".into());
+                }
+                key = line.to_string();
+                seen_key = true;
+            }
             "inputs" => {
                 let f: Vec<&str> = line.split('|').map(|s| s.trim()).collect();
                 if f.len() != 3 { return Err(format!("input line needs 3 fields: `{}`", line)) }
+                if f[0].is_empty() {
+                    return Err("an input needs a non-empty step id".into());
+                }
+                if !seen_ids.insert(f[0].to_string()) {
+                    return Err(format!("duplicate input or step id `{}`", f[0]));
+                }
                 inputs.push((f[0].to_string(), prop_of(f[1])?, f[2].to_string()));
             }
             "steps" => {
                 let f: Vec<&str> = line.split('|').map(|s| s.trim()).collect();
                 if f.len() != 4 { return Err(format!("step line needs 4 fields: `{}`", line)) }
+                if f[0].is_empty() || f[1].is_empty() {
+                    return Err("a step needs a non-empty id and rule name".into());
+                }
+                if !seen_ids.insert(f[0].to_string()) {
+                    return Err(format!("duplicate input or step id `{}`", f[0]));
+                }
                 let args: Vec<String> = f[2].split_whitespace().map(|s| s.to_string()).collect();
                 steps.push((f[0].to_string(), f[1].to_string(), args, prop_of(f[3])?));
             }
             "nodes" => {
                 let f: Vec<&str> = line.split("->").map(|s| s.trim()).collect();
                 if f.len() != 2 { return Err(format!("node line needs `term -> step`: `{}`", line)) }
+                if f[0].is_empty() || f[1].is_empty() {
+                    return Err("a node needs a non-empty term and step id".into());
+                }
+                if !seen_nodes.insert(f[0].to_string()) {
+                    return Err(format!("duplicate node declaration `{}`", f[0]));
+                }
                 nodes.push((f[0].to_string(), f[1].to_string()));
             }
             other => return Err(format!("line outside any section ({}): `{}`", other, line)),
         }
+    }
+
+    if !seen_key {
+        return Err("the chain has no `key:` section".into());
     }
 
     // a name in this chain is notation: expand it before the kernel is asked
@@ -475,4 +521,44 @@ pub fn claim_term(text: &str) -> Result<Expr, String> {
         if after { return term_of(line) }
     }
     Err("the chain has no `term:` line".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_minimal_versionless_chain() {
+        let report = check_text("key:\nsmoke-test\nterm:\n1").expect("chain checks");
+        assert!(report.contains("chain: smoke-test"));
+        assert!(report.contains("OK:"));
+    }
+
+    #[test]
+    fn rejects_unknown_and_repeated_sections() {
+        let unknown = check_text("metadata:\nanything").expect_err("unknown section refused");
+        assert!(unknown.contains("unknown chain section"));
+
+        let repeated = check_text("key:\none\nterm:\n1\nterm:\n2")
+            .expect_err("duplicate section refused");
+        assert!(repeated.contains("duplicate chain section `term`"));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_across_inputs_and_steps() {
+        let error = check_text(
+            "key:\ncollision\nterm:\n1\ninputs:\nsame | 1 = 1 | premise\nsteps:\nsame | eval_lit | Add 1 1 | 2 = 2",
+        )
+        .expect_err("step may not replace an input");
+        assert!(error.contains("duplicate input or step id `same`"));
+    }
+
+    #[test]
+    fn rejects_duplicate_node_declarations() {
+        let error = check_text(
+            "key:\nduplicate-node\nterm:\n1\nnodes:\n1 -> a\n1 -> b",
+        )
+        .expect_err("node entries must be unique");
+        assert!(error.contains("duplicate node declaration `1`"));
+    }
 }
