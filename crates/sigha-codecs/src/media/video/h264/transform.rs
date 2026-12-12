@@ -309,6 +309,28 @@ mod tests {
     /// residual this file's transforms return; the expected blocks are transposed
     /// here. A transpose moves values and rounds nothing, so the arithmetic is still
     /// the reference's, sample for sample.
+    /// 8.5.12.2 against the reference decoder's own tables and expression.
+    ///
+    /// The multipliers below were produced on this machine by the reference
+    /// decoder's eight-by-eight dequantisation tables applied to the levels the test
+    /// rebuilds, with the flat scaling list of 16 a picture that states none
+    /// resolves to: neither side is this build's output.
+    #[test]
+    fn dequantise_8x8_matches_the_reference_tables() {
+        for (q_p, expected) in [
+            (0, [-28800, -26448, -33600, -24624, -24960, -22800, -28800, -20976, -20064, -18144, -23040, -16416, -16416, -14688, -18432, -12960, -16800, -14976, -18432, -12672, -12000, -10368, -12288, -8064, -5472, -4320, -4608, -2592, -1824, -864, 0, 864, 1920, 2736, 4800, 4560, 5760, 6384, 9600, 8208, 9120, 9504, 13824, 11232, 12768, 12960, 18432, 14688, 21600, 21888, 30720, 24192, 26400, 26496, 36864, 28800, 23712, 23328, 32256, 25056, 27360, 26784, 36864, 28512]),
+            (22, [-368640, -334080, -430080, -311040, -319488, -288000, -368640, -264960, -253440, -225792, -291840, -204288, -207360, -182784, -233472, -161280, -215040, -189696, -235008, -160512, -153600, -131328, -156672, -102144, -69120, -53760, -58368, -32256, -23040, -10752, 0, 10752, 24576, 34560, 61440, 57600, 73728, 80640, 122880, 103680, 115200, 118272, 175104, 139776, 161280, 161280, 233472, 182784, 276480, 277248, 391680, 306432, 337920, 335616, 470016, 364800, 299520, 290304, 408576, 311808, 345600, 333312, 466944, 354816]),
+            (31, [-1013760, -935424, -1204224, -870912, -878592, -806400, -1032192, -741888, -709632, -612864, -798720, -554496, -580608, -496128, -638976, -437760, -602112, -519168, -645120, -439296, -430080, -359424, -430080, -279552, -193536, -145920, -159744, -87552, -64512, -29184, 0, 29184, 67584, 96768, 172032, 161280, 202752, 225792, 344064, 290304, 322560, 321024, 479232, 379392, 451584, 437760, 638976, 496128, 774144, 758784, 1075200, 838656, 946176, 918528, 1290240, 998400, 838656, 787968, 1118208, 846336, 967680, 904704, 1277952, 963072]),
+            (51, [-10321920, -9265152, -12042240, -8626176, -8945664, -7987200, -10321920, -7348224, -7028736, -6451200, -8110080, -5836800, -5750784, -5222400, -6488064, -4608000, -6021120, -5271552, -6635520, -4460544, -4300800, -3649536, -4423680, -2838528, -1916928, -1536000, -1622016, -921600, -638976, -307200, 0, 307200, 688128, 958464, 1720320, 1597440, 2064384, 2236416, 3440640, 2875392, 3194880, 3379200, 4866048, 3993600, 4472832, 4608000, 6488064, 5222400, 7741440, 7704576, 11059200, 8515584, 9461760, 9326592, 13271040, 10137600, 8306688, 8294400, 11354112, 8908800, 9584640, 9523200, 12976128, 10137600]),
+        ] {
+            let mut levels = [0i32; 64];
+            for (i, v) in levels.iter_mut().enumerate() {
+                *v = (i as i32) * 3 - 90;
+            }
+            dequantise_8x8(&mut levels, q_p, &[16i32; 64]);
+            assert_eq!(levels, expected, "qP {q_p} came out wrong");
+        }
+    }
     #[test]
     fn inverse_transform_8x8_matches_the_reference_decoder() {
         let cases: [([i32; 64], [i32; 64]); 5] = [
@@ -347,6 +369,41 @@ mod tests {
         assert!(flat.iter().all(|v| *v == 37), "the DC gain of the 8x8 transform is wrong");
     }
 }
+/// Table 8-16, the eight-by-eight level scale, one row per `qP % 6`.
+pub const LEVEL_SCALE_8X8: [[i32; 6]; 6] = [
+    [20, 18, 32, 19, 25, 24],
+    [22, 19, 35, 21, 28, 26],
+    [26, 23, 42, 24, 33, 31],
+    [28, 25, 45, 26, 35, 33],
+    [32, 28, 51, 30, 40, 38],
+    [36, 32, 58, 34, 46, 43],
+];
+
+/// The position class of each of the sixteen positions a four-by-four corner of
+/// an eight-by-eight block repeats: Table 8-16 numbers its columns by this
+/// pattern, and an eight-by-eight block is four of them.
+const LEVEL_SCALE_8X8_CLASS: [usize; 16] = [0, 3, 4, 3, 3, 1, 5, 1, 4, 5, 2, 5, 3, 1, 5, 1];
+
+/// 8.5.12.2: the eight-by-eight scaling, in the order this file's blocks use.
+///
+/// The level scale is picked by the position's class and the shift is `qP / 6`;
+/// the eight-by-eight transform's own `>> 6` then lands the residual on the
+/// samples. `scaling` is the picture's eight-by-eight luma list, which is flat
+/// (16 everywhere) when the picture states none.
+pub fn dequantise_8x8(levels: &mut [i32; 64], q_p: i32, scaling: &[i32; 64]) {
+    let q_p = q_p.clamp(0, 51);
+    let idx = (q_p % 6) as usize;
+    let shift = (q_p / 6) as u32;
+    for i in 0..64 {
+        // The class is read from the block index the way Table 8-16 numbers its
+        // positions: the two middle bits name the row's half and the low two the
+        // column, and the sixteen-entry pattern repeats across the block.
+        let class = LEVEL_SCALE_8X8_CLASS[((i >> 1) & 12) | (i & 3)];
+        let scale = LEVEL_SCALE_8X8[idx][class] * scaling[i];
+        levels[i] = (levels[i] * scale) << shift;
+    }
+}
+
 pub fn scaling_for(intra: bool) -> [i32; 16] {
     
     let _ = intra;
