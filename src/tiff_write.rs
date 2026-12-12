@@ -144,8 +144,12 @@ pub fn encode(img: &Pix) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+/// The samples, the bits, the photometric, the bytes and the extra a layout carries.
+/// A tuple this wide is unreadable at every call site, and clippy says so.
+type Layout = (u32, u32, u16, u16, u16, Vec<u8>, u16);
+
 /// The layout a picture is written with, or why it has none here.
-fn samples_of(img: &Pix) -> Result<(u32, u32, u16, u16, u16, Vec<u8>, u16), String> {
+fn samples_of(img: &Pix) -> Result<Layout, String> {
     let (w, h) = (img.width(), img.height());
     Ok(match img {
         Pix::L8(b) => (w, h, 1, 8, PHOTOMETRIC_BLACK_IS_ZERO, b.as_raw().to_vec(), 0),
