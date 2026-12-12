@@ -19,3 +19,4 @@ memory-graph	the diagram lives in a MEMORY.md this repository has never had (132
 prepush	run by `cargo xtask push` before its gates, and by no workflow: the base a commit was built on is a fact about the push, and a step that goes red on a pull request because main moved after it was written is a step the pull request cannot fix
 
 claims	run by `cargo xtask push` as its seventh gate; no workflow runs it, and adding the step to verify.yml is the build lane's change
+callers	callers answers one name and has no tree-wide mode; the `--check` that `graph.rs` reads is the graph's own, and the `graph` step in verify.yml runs it

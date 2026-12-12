@@ -14,9 +14,7 @@ digraph dependencies {
   "sigha-formats";
   "sigha-fuzz";
   "sigha-guardmax";
-  "sigha-inflate";
   "sigha-ipc";
-  "sigha-kinds";
   "sigha-limits";
   "sigha-matrix-check";
   "sigha-net";
@@ -69,9 +67,7 @@ digraph dependencies {
   "sigha-formats" -> "sigha-scene" [style=solid, label="normal"];
   "sigha-formats" -> "sigha-text" [style=solid, label="normal"];
   "sigha-fuzz" -> "sigha-base" [style=solid, label="normal"];
-  "sigha-inflate" -> "sigha-guardmax" [style=solid, label="normal"];
   "sigha-ipc" -> "sigha-base" [style=solid, label="normal"];
-  "sigha-kinds" -> "sigha-base" [style=solid, label="normal"];
   "sigha-limits" -> "sigha-guardmax" [style=solid, label="normal"];
   "sigha-matrix-check" -> "sigha" [style=solid, label="normal"];
   "sigha-net" -> "sigha-base" [style=solid, label="normal"];
@@ -79,9 +75,8 @@ digraph dependencies {
   "sigha-raster" -> "sigha-base" [style=solid, label="normal"];
   "sigha-scene" -> "sigha-base" [style=solid, label="normal"];
   "sigha-squashfs" -> "sigha-base" [style=solid, label="normal"];
-  "sigha-squashfs" -> "sigha-inflate" [style=solid, label="normal"];
   "sigha-text" -> "sigha-base" [style=solid, label="normal"];
   "sigha-text" -> "sigha-guardmax" [style=solid, label="normal"];
+  "xtask" -> "sigha" [style=solid, label="normal"];
   "xtask" -> "sigha-base" [style=solid, label="normal"];
-  "xtask" -> "sigha-kinds" [style=solid, label="normal"];
 }
