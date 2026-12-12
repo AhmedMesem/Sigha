@@ -10,24 +10,3 @@
 
 /// The text of NOTICE, as the repository ships it.
 pub const TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/NOTICE"));
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-
-    #[test]
-    fn the_notices_are_in_the_binary_and_say_what_they_are() {
-        assert!(!super::TEXT.is_empty(), "the compiled-in notices are empty");
-        assert!(
-            super::TEXT.starts_with("Sigha"),
-            "the compiled-in notices do not start with the document's own title"
-        );
-        // The two things the notice exists to state: the tree's own licence, and that
-        // third-party material is named item by item.
-        assert!(super::TEXT.contains("LICENSE"), "the notices do not point at LICENSE");
-        assert!(
-            super::TEXT.contains("third-party"),
-            "the notices do not name the third-party material they cover"
-        );
-    }
-}

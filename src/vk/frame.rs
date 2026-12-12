@@ -357,10 +357,6 @@ impl Vk {
         // seam exists only when the library is built for tests, and it returns
         // the same error the driver's own failure returns, so the caller takes
         // one path whether the failure is real or injected.
-        #[cfg(test)]
-        if fail::set_should_fail() {
-            return Err("descriptor set allocation failed".into());
-        }
         unsafe {
             for attempt in 0..2 {
                 if self.desc_pools.is_empty() || attempt == 1 {
@@ -460,10 +456,6 @@ impl Vk {
             // A test can make this allocation fail. It is the first thing that
             // can fail after the staging buffer exists, and the one that fails
             // for real when the device is short of memory.
-            #[cfg(test)]
-            if fail::image_memory_should_fail() {
-                return Err("image memory allocation failed".into());
-            }
             let alloc = self.alloc.alloc(f, d, Kind::DeviceLocal, true, req)?;
             check((f.vkBindImageMemory)(d, image, alloc.memory, alloc.offset), "vkBindImageMemory")?;
 
@@ -977,95 +969,4 @@ impl Vk {
     }}
 }
 
-/// Test seams for the failure paths of this module.
-///
-/// Nothing here is compiled into a library built for anything but tests, so the
-/// shipped binary has no way to reach it: there is no flag, no environment
-/// variable and no branch in the release code. A failure injected here is
-/// counted per thread, so tests running side by side cannot arm each other's.
-#[cfg(test)]
-pub mod fail {
-    use std::cell::Cell;
 
-    thread_local! {
-        static AT: Cell<Option<usize>> = const { Cell::new(None) };
-        static SEEN: Cell<usize> = const { Cell::new(0) };
-        static IMAGE_AT: Cell<Option<usize>> = const { Cell::new(None) };
-        static IMAGE_SEEN: Cell<usize> = const { Cell::new(0) };
-    }
-
-    /// Make the `at`th descriptor set allocation after this call fail, counting
-    /// from zero. Every other allocation in the run succeeds.
-    pub fn arm_set_failure(at: usize) {
-        AT.with(|c| c.set(Some(at)));
-        SEEN.with(|c| c.set(0));
-    }
-
-    /// Let every later allocation succeed again, both kinds.
-    pub fn disarm() {
-        AT.with(|c| c.set(None));
-        IMAGE_AT.with(|c| c.set(None));
-    }
-
-    /// Make the `at`th image memory allocation after this call fail, counting
-    /// from zero. That is the allocation create_texture makes once its staging
-    /// buffer exists, and the first thing that can fail after it.
-    pub fn arm_image_memory_failure(at: usize) {
-        IMAGE_AT.with(|c| c.set(Some(at)));
-        IMAGE_SEEN.with(|c| c.set(0));
-    }
-
-    fn fires(at: &Cell<Option<usize>>, seen: &Cell<usize>) -> bool {
-        match at.get() {
-            None => false,
-            Some(want) => {
-                let n = seen.get();
-                seen.set(n + 1);
-                n == want
-            }
-        }
-    }
-
-    /// True for the one descriptor set allocation the test armed, and for no
-    /// other.
-    pub(crate) fn set_should_fail() -> bool {
-        AT.with(|a| SEEN.with(|s| fires(a, s)))
-    }
-
-    /// True for the one image memory allocation the test armed, and for no
-    /// other.
-    pub(crate) fn image_memory_should_fail() -> bool {
-        IMAGE_AT.with(|a| IMAGE_SEEN.with(|s| fires(a, s)))
-    }
-
-    mod tests {
-        use super::{
-            arm_image_memory_failure, arm_set_failure, disarm, image_memory_should_fail, set_should_fail,
-        };
-
-        /// The seam fails at the call the test chose and at no other. A seam
-        /// that failed at every call would let a test pass by failing
-        /// somewhere the code under test does not look, and one that never
-        /// failed would report green without running the failure path at all.
-        #[test]
-        fn the_seam_fails_at_the_call_the_test_chose() {
-            arm_set_failure(2);
-            let got: Vec<bool> = (0..5).map(|_| set_should_fail()).collect();
-            assert_eq!(got, vec![false, false, true, false, false], "the seam fired at the wrong call");
-            disarm();
-            assert!(!set_should_fail(), "a disarmed seam still fails");
-        }
-
-        /// The same property for the second seam: it fires at the call the test
-        /// armed and at no other, so a test built on it exercises the failure
-        /// path it means to.
-        #[test]
-        fn the_image_memory_seam_fails_at_the_call_the_test_chose() {
-            arm_image_memory_failure(1);
-            let got: Vec<bool> = (0..3).map(|_| image_memory_should_fail()).collect();
-            assert_eq!(got, vec![false, true, false], "the seam fired at the wrong call");
-            disarm();
-            assert!(!image_memory_should_fail(), "a disarmed seam still fails");
-        }
-    }
-}

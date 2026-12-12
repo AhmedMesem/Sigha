@@ -83,30 +83,3 @@ impl Transport for Directory {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_address_that_leaves_the_directory_is_refused() {
-        let d = Directory::new("/tmp/nowhere");
-        for bad in ["../secret", "/etc/passwd", "a/../../b", "C:/windows"] {
-            let e = d.get(bad, None).unwrap_err();
-            assert!(e.message().contains("leaves the download directory"), "{bad}: {}", e.message());
-        }
-    }
-
-    #[test]
-    fn a_range_past_the_end_is_refused_with_both_numbers() {
-        let dir = std::env::temp_dir().join("sigha-fetch-transport-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.bin"), b"0123456789").unwrap();
-        let d = Directory::new(dir.to_str().unwrap());
-        assert_eq!(d.get("a.bin", Some((4, 2))).unwrap(), b"2345");
-        let e = d.get("a.bin", Some((40, 0))).unwrap_err();
-        assert!(e.message().contains("40 bytes"), "{}", e.message());
-        assert!(e.message().contains("10 bytes"), "{}", e.message());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}

@@ -64,38 +64,3 @@ pub fn refusal(bytes: &[u8]) -> String {
         _ => format!("this file is not a DWG: its first bytes are not a version tag. {reads}"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_known_tag_names_its_release() {
-        for v in VERSIONS {
-            let mut bytes = v.tag.as_bytes().to_vec();
-            bytes.extend_from_slice(&[0u8; 24]);
-            let sentence = refusal(&bytes);
-            assert!(sentence.contains(v.tag), "{sentence}");
-            assert!(sentence.contains(v.release), "{sentence}");
-            assert!(sentence.contains("Nothing was read"), "{sentence}");
-        }
-    }
-
-    #[test]
-    fn an_unknown_tag_is_still_refused_as_dwg_and_quoted() {
-        let mut bytes = b"AC1099".to_vec();
-        bytes.extend_from_slice(&[0u8; 8]);
-        let sentence = refusal(&bytes);
-        assert!(sentence.contains("AC1099"), "{sentence}");
-        assert!(sentence.contains("DWG"), "{sentence}");
-        assert!(sentence.contains("not a release this build can name"), "{sentence}");
-    }
-
-    #[test]
-    fn a_file_that_is_not_a_dwg_says_so_rather_than_claiming_to_be_one() {
-        let sentence = refusal(b"0\nSECTION\n2\nHEADER\n");
-        assert!(sentence.contains("not a DWG"), "{sentence}");
-        // A short file is not a DWG either: six bytes is the least a header can be.
-        assert!(refusal(b"AC10").contains("not a DWG"));
-    }
-}

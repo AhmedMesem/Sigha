@@ -422,19 +422,3 @@ fn part_from_sheet(sheet: &sigha_formats::xlsx::Sheet, index: usize) -> Part {
         hidden: sheet.hidden,
     }
 }
-
-#[cfg(test)]
-mod date_serial_tests {
-    use super::*;
-
-    #[test]
-    fn the_day_before_the_invented_leap_day_keeps_its_own_serial() {
-        // Excel's serial 60 is 1900-02-29, a day that never existed. From
-        // 1900-03-01 up the serial is the days since 1899-12-30, and before
-        // that it is the days since 1899-12-31. 1900-02-28 is serial 59, so
-        // writing 60 names a different day.
-        assert_eq!(date_serial("1900-02-28", false), Some((59.0, false)), "1900-02-28 is serial 59");
-        assert_eq!(date_serial("1900-03-01", false), Some((61.0, false)), "1900-03-01 is serial 61, the day after the invented one");
-        assert_eq!(date_serial("2026-12-11", false), Some((46367.0, false)), "a date past the invented day keeps the base it always had");
-    }
-}

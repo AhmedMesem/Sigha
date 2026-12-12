@@ -55,7 +55,7 @@ ID_TRACK_ENTRY	0xAE	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs
 ID_TRACK_NUMBER	0xD7	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs
 ID_TRACK_TYPE	0x83	crates/sigha-codecs/src/enc/mkv_write.rs;crates/sigha-codecs/src/media/container/mkv.rs
 MAX_PIXELS	80_000_000	crates/sigha-base/src/pixels.rs;crates/sigha-base/src/pixel.rs
-MAX_RENDER_BYTES	536_870_912	crates/sigha-base/src/pixels.rs;crates/burhan/tests/proofs.rs;crates/sigha-limits/src/lib.rs
+MAX_RENDER_BYTES	536_870_912	crates/sigha-base/src/pixels.rs;crates/sigha-limits/src/lib.rs
 TAG_BITS	258	src/tiff_write.rs;src/tiff_read.rs
 TAG_COMPRESSION	259	src/tiff_write.rs;src/tiff_read.rs
 TAG_EXTRA_SAMPLES	338	src/tiff_write.rs;src/tiff_read.rs

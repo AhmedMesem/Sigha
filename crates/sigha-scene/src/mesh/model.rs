@@ -463,35 +463,3 @@ pub fn compare(a: &Mesh, b: &Mesh) -> Result<Comparison, String> {
     }
     Ok(Comparison { max_position_error: maxp, position_tolerance: tol, max_normal_angle: maxn, triangles: a.triangles.len(), welded_vertices: wa })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mesh::loss::Kind;
-
-    #[test]
-    fn one_loss_row_per_kind_carries_the_sum_of_its_counts() {
-        let mut r = Report::new(Convention::of(Format::Obj));
-        r.loss("obj.vt", Kind::TextureCoordinates, 4, "texture coordinates".into());
-        r.loss("obj.vt", Kind::TextureCoordinates, 6, "texture coordinates".into());
-        assert_eq!(r.lost(Kind::TextureCoordinates), Some(10), "the row sums what the calls counted");
-        assert_eq!(r.losses.len(), 1, "one row per kind, not one per call");
-        assert_eq!(r.notes.len(), 1, "the sentence is still written once");
-    }
-
-    #[test]
-    fn a_kind_with_no_count_stays_uncounted_however_often_it_is_recorded() {
-        let mut r = Report::new(Convention::of(Format::Obj));
-        r.loss("convention", Kind::UnitsAndUpAxis, 1, "units and up axis".into());
-        r.loss("convention", Kind::UnitsAndUpAxis, 1, "units and up axis".into());
-        assert_eq!(r.lost(Kind::UnitsAndUpAxis), None, "there is no number of units and up axis");
-        assert_eq!(r.losses.len(), 1);
-    }
-
-    #[test]
-    fn a_countable_kind_says_how_many_even_when_the_number_is_zero() {
-        let mut r = Report::new(Convention::of(Format::Obj));
-        r.loss("obj.elements_skipped", Kind::LineAndPointElements, 0, "no line or point elements".into());
-        assert_eq!(r.lost(Kind::LineAndPointElements), Some(0), "zero is a count, not an absence");
-    }
-}

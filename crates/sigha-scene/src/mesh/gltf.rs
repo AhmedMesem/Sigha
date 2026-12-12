@@ -863,38 +863,3 @@ pub fn write_gltf_external(mesh: &Mesh, gltf_path: &Path) -> Result<Report, Erro
     std::fs::write(gltf_path, b.json).map_err(Error::io)?;
     Ok(report)
 }
-
-#[cfg(test)]
-mod depth_tests {
-    //! The depth ceiling, stood on at 256 and at 257.
-    //!
-    //! It lives here rather than in `tests/gltf_expansion.rs` because the
-    //! mutation step runs `cargo test -p sigha-scene --lib` for this file, and a
-    //! test outside the lib cannot kill the mutant it makes.
-    #![allow(clippy::expect_used)]
-    use super::*;
-
-    /// A chain of `n` nodes, each the only child of the one before it, with the
-    /// mesh at the bottom: the root is depth 0, so the last node is depth n-1.
-    fn chain(n: usize) -> String {
-        let mut nodes = String::new();
-        for i in 0..n {
-            if i + 1 < n {
-                nodes += &format!("{{\"children\":[{}]}},", i + 1);
-            } else {
-                nodes += "{\"mesh\":0}";
-            }
-        }
-        format!(
-            "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{nodes}],\"meshes\":[{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0}}}}]}}],\"accessors\":[{{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}}]}}"
-        )
-    }
-
-    #[test]
-    fn a_chain_at_the_depth_ceiling_is_followed_and_one_past_it_is_refused() {
-        let at = read(chain(257).as_bytes());
-        assert!(at.is_ok(), "a chain exactly at the depth ceiling was refused: {:?}", at.err());
-        let past = read(chain(258).as_bytes());
-        assert!(past.is_err(), "a chain one node past the ceiling was followed");
-    }
-}

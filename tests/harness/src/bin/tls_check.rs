@@ -1171,20 +1171,5 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    /// Every check above, run by `cargo test` as well as by hand, so that a
-    /// handshake that stops refusing a changed byte or a wrong name fails the
-    /// suite and not only whoever remembers to run the harness.
-    #[test]
-    fn every_handshake_check_holds() {
-        let mut r = Report::new();
-        name_checks(&mut r);
-        schedule_checks(&mut r);
-        alpn_checks(&mut r);
-        flight_checks(&mut r);
-        application_checks(&mut r);
-        assert_eq!(r.failed, 0, "{} of {} checks failed", r.failed, r.checks);
-        assert!(r.checks >= 33, "only {} checks ran", r.checks);
-    }
+    
 }
