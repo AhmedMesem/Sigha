@@ -65,7 +65,7 @@ pub fn z_sym(t: &Thm) -> Result<Thm, Error> {
 pub fn z_add_comm(a: &Expr, b: &Expr, c: &Expr, d: &Expr) -> Result<Thm, Error> {
     let (ac, bd) = (a.clone() + c.clone(), b.clone() + d.clone());
     let eq = peano::chain(&[
-        add_congr(&refl(&ac)?, &peano::add_comm_at(&d, &b)?)?, // (a+c)+(d+b) = (a+c)+(b+d)
+        add_congr(&refl(&ac)?, &peano::add_comm_at(d, b)?)?, // (a+c)+(d+b) = (a+c)+(b+d)
         add_congr(&peano::add_comm_at(a, c)?, &refl(&bd)?)?, //              = (c+a)+(b+d)
     ])?;
     z_intro(&ac, &bd, &(c.clone() + a.clone()), &(d.clone() + b.clone()), &eq)
