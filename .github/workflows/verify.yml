@@ -21,19 +21,13 @@ on:
   # nightly jobs.
   schedule:
     - cron: '43 4 * * 1'
-  # `cache: off` exists so the cache can be measured instead of assumed. On the
-  # 14 verify runs of 12 December the linux job's restore step was 45-86 s of a
-  # 190-329 s job, and the five suite shards compile the whole workspace and run a
-  # fifth of it in 20-28 s with no cache at all. Whether the cache pays for itself
-  # is a question with a number: dispatch with `cache: off` on the same commit and
-  # compare the two runs step by step.
+  # The cache was measured on 12 December instead of assumed. Two dispatches on
+  # the same commit (043b2971), one restoring the cargo cache and one not: the
+  # restore was 92.5 s (3007 MB) and the build it saved was 2.7 s (14.72 s cold
+  # against 11.99 s warm). The linux job took 2m43s without the cache and 3m33s
+  # with it, so the cache cost half a minute of wall clock and a billable minute
+  # on every run. The linux job no longer restores or saves one.
   workflow_dispatch:
-    inputs:
-      cache:
-        description: 'restore and save the cargo cache (off measures the cold path)'
-        type: choice
-        options: ['on', 'off']
-        default: 'on'
 
 # Concurrency groups are repository-wide in GitHub Actions, so the workflow name is in the
 # group as well as the ref: successive pushes to main cancel the older run, and nothing
@@ -132,41 +126,6 @@ jobs:
       # the restore-key still hands that run the previous tree, which cargo
       # reuses by fingerprint: an artifact whose inputs moved is rebuilt, not
       # trusted, so a stale cache cannot make a build wrong.
-      # Restore and save are separate steps: a lane branch restores and never saves.
-      # The key does not include the commit, so an exact hit needs no save - measured
-      # on 14 verify runs on 12 December, the post step was 0-1 s on twelve of them
-      # and 32 s on the two whose Cargo.lock had moved. What is left is the size:
-      # this step is 45-86 s of a 190-329 s job, and the five suite shards compile
-      # the whole workspace and run a fifth of it in 20-28 s with no cache at all.
-      # `cache: off` on a dispatch measures the other side of that trade.
-      - name: the cargo cache (restore)
-        id: cargo-cache
-        if: github.event.inputs.cache != 'off'
-        uses: actions/cache/restore@v4
-        with:
-          path: target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-
-
-      # The sizes, not the estimate: the comment above this step said 1.3 GB and
-      # 376 MB compressed, the owner's measurement says 2.81 GB, and the only tree
-      # that can settle the difference is the one the cache was made from. Every
-      # directory cargo writes is listed, so the diet is chosen from bytes.
-      - name: what the cache actually holds
-        if: always()
-        run: |
-          {
-            echo "### the cargo cache, after restore (cache-hit: ${{ steps.cargo-cache.outputs.cache-hit }})"
-            for d in target target/debug target/debug/deps target/debug/build target/debug/.fingerprint target/debug/incremental; do
-              if [ -d "$d" ]; then
-                printf -- '- %s: %s bytes, %s files\n' "$d" "$(du -sb "$d" | cut -f1)" "$(find "$d" -type f | wc -l)"
-              else
-                printf -- '- %s: absent\n' "$d"
-              fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: toolchain
         run: |
           # Clippy is installed because a step in this job calls it, and a runner
@@ -364,16 +323,6 @@ jobs:
             exit 1
           fi
 
-      # Saved only on main: a lane branch that saves its own copy makes the
-      # repository's cache budget hold a handful of trees instead of a history, and
-      # an evicted tree is a miss for every run after it.
-      - name: the cargo cache (save, main only)
-        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event.inputs.cache != 'off'
-        uses: actions/cache/save@v4
-        with:
-          path: target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
-
       - name: what this job proved
         if: always()
         run: |
@@ -464,12 +413,13 @@ jobs:
       # the restore-key still hands that run the previous tree, which cargo
       # reuses by fingerprint: an artifact whose inputs moved is rebuilt, not
       # trusted, so a stale cache cannot make a build wrong.
-      # Restore and save are separate steps for the reason the linux job gives, and
-      # the sizes are printed here too: windows compresses and unpacks a different
-      # set of artifacts, and its restore is 36-57 s of a 126-191 s job.
+      # The linux job's cache was measured and removed (92.5 s of restore for 2.7 s
+      # of build). This job keeps its own: windows compresses and unpacks a
+      # different set of artifacts, and its restore is 36-57 s of a 126-191 s job.
+      # The `cache: off` input that could measure it is gone with the linux step,
+      # so this one runs on every run rather than behind a condition.
       - name: the cargo cache (restore)
         id: cargo-cache
-        if: github.event.inputs.cache != 'off'
         uses: actions/cache/restore@v4
         with:
           path: target
@@ -528,7 +478,7 @@ jobs:
           }
 
       - name: the cargo cache (save, main only)
-        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true' && github.event.inputs.cache != 'off'
+        if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: target
