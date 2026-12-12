@@ -118,7 +118,7 @@ version = "0.1.0"
 name = "sigha-inflate"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
+ "sigha-guardmax",
 ]
 
 [[package]]
@@ -139,7 +139,7 @@ dependencies = [
 name = "sigha-limits"
 version = "0.1.0"
 dependencies = [
- "sigha-base",
+ "sigha-guardmax",
 ]
 
 [[package]]

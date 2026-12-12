@@ -31,7 +31,7 @@ impl BitW {
 
     /// Write `n` bits of `v`, least-significant bit first.
     fn bits(&mut self, v: u32, n: u32) {
-        sigha_base::law!(limits, untestable, "no test of `sigha-inflate` reaches bits (proved by moving the limit)");
+        sigha_guardmax::law!(limits, untestable, "no test of `sigha-inflate` reaches bits (proved by moving the limit)");
         debug_assert!(n <= 24);
         self.buf |= ((v as u64) & ((1u64 << n) - 1)) << self.held;
         self.held += n;
@@ -162,7 +162,7 @@ pub fn fixed(data: &[u8]) -> Vec<u8> {
             head[h] = at;
             if candidate != usize::MAX {
                 let dist = at - candidate;
-                sigha_base::law!(limits, format, "RFC 1951 fixes the window at 32768 bytes");
+                sigha_guardmax::law!(limits, format, "RFC 1951 fixes the window at 32768 bytes");
                 if dist <= MAX_DISTANCE {
                     let ceiling = (data.len() - at).min(MAX_MATCH);
                     let mut len = 0;
