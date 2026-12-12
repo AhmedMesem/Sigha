@@ -3,6 +3,7 @@ mod casts;
 mod clippy_sites;
 mod gates;
 mod fixtures;
+mod generated;
 mod graph;
 mod guard;
 mod git_identity;
@@ -129,6 +130,7 @@ fn main() {
         Some("sweeps") => std::process::exit(gates::sweeps()),
         Some("casts") => std::process::exit(casts::run(&args[1..])),
         Some("lanes") => std::process::exit(lanes::run(&args[1..])),
+        Some("generated") => std::process::exit(generated::run(&args[1..])),
         Some("clippy-sites") => std::process::exit(clippy_sites::run(&args[1..])),
         Some("clippy-pin-scan") => std::process::exit(clippy_sites::pin_scan()),
         Some("laws") => std::process::exit(laws::run(&args[1..])),

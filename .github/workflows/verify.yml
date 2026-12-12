@@ -255,6 +255,11 @@ jobs:
         run: |
           set -euo pipefail
           cargo xtask lanes --check
+          # The list of files that are a function of the tree, and the one archive
+          # that is closed. It is here, beside the pages, because this is the step
+          # that writes them: a generated file committed by a branch is a file every
+          # other branch conflicts on, and nothing else notices one coming back.
+          cargo xtask generated --check
           {
             echo "### the generated tables"
             echo ""
@@ -262,6 +267,7 @@ jobs:
             echo "- target/matrix/burhan-statements.tsv: written by the same step"
             echo "- target/lanes/LANES.md: written by cargo xtask lanes --check here"
             echo "- all three are the generated-tables artifact of this run"
+            echo '- cargo xtask generated --check: every path in `gates/generated.tsv` is a function of the tree and is absent from it'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: the generated tables, as an artifact
