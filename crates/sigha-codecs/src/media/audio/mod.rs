@@ -527,7 +527,7 @@ fn avi_source(d: &[u8]) -> Result<Box<dyn Source>> {
     // Policy, decided deliberately: an AAC track in AVI keeps its encoder's
     // 1,024-sample delay, because AVI states no edit list and the reference
     // decoder keeps it too - measured, 90,112 samples from both on
-    // fixtures/audio/chirp_aac.avi. We match the reference rather than being
+    // a real AAC stream the tree no longer carries. We match the reference rather than being
     // more correct than the ecosystem, so a file written by someone else sounds
     // the same in both. Do not "fix" this to trim where the reference does not.
     match a.format_tag {
