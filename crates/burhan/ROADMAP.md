@@ -27,9 +27,10 @@ Burhan already has:
 
 A prover now closes goals written in source (`src/prove.rs`): the goal is lowered
 to the kernel's `Prop` and closed by a reducing pass plus a bounded rewrite search
-over thirteen arithmetic laws, and the answer is a `Thm` the kernel built. Twelve goals are
-closed unaided (the corpus includes ground arithmetic, polynomial identities, five
-power goals and two conditional ones), the goal's statement elaborates to a type of
+over fourteen arithmetic laws, and the answer is a `Thm` the kernel built. Forty-one
+goals are closed unaided (the corpus includes ground arithmetic, polynomial
+identities, permutations of up to ten summands, products of sums up to sixteen
+monomials, five power goals and two conditional ones), the goal's statement elaborates to a type of
 the Pi layer (`prove::pi_statement`), and every proof it returns is also a term of the Pi layer
 (`pi::Term::all`), so the two layers meet at the same theorem and not at two
 spellings of one.
@@ -289,8 +290,8 @@ checked by round-trip conformance tests.
    function types, `lam`/`app`, one `infer`, one `check`, and definitional
    equality as beta plus alpha (`src/pi.rs`; the kernel keeps its 45 rules).
 7. [x] Add a prover: a goal in source, a kernel-checked proof out, with the
-   eleven arithmetic laws as rewrite rules and two search bounds
-   (`src/prove.rs`, 12 goals closed unaided, `burhan-prove`).
+   fourteen arithmetic laws as rewrite rules and two search bounds
+   (`src/prove.rs`, 41 goals closed unaided, `burhan-prove`).
 8. [x] Elaborate a declaration's statement to a type of the Pi layer: one Pi per
    binder, the kernel's proposition at the end, typed by `pi::infer` as `Prop`
    (`prove::pi_statement`). A proof term is checked against the Pi type the layer
@@ -305,10 +306,12 @@ checked by round-trip conformance tests.
    tree, where most bounds have that shape.
 12. Add modules, packages, and editor tooling.
 13. Build an independent checker and conformance suite.
-14. Turn the polynomial normal form into a proof: assoc/comm merge lemmas for sums and
+14. [x] Turn the polynomial normal form into a proof: assoc/comm merge lemmas for sums and
     products, so a normalised goal is closed by construction instead of by search.
-    Measured today: the search closes `(a+b) * (c+d)` in 4 rewrites and does not
-    finish `(a+b+c) * (a+b+c)` (nine summands) in 30 s.
+    Done in `76aa782`: both sides are written as polynomials, and two equal normal
+    forms close the goal with the two normalising proofs joined at the middle.
+    Measured on that tree: `(a+b+c) * (a+b+c)` closes in 12 ms with 5,361 kernel steps,
+    a permutation of ten summands in 11 ms, and `(a+b+c+d) * (a+b+c+d)` in 38 ms.
 
 ## Repository layout
 

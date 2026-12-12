@@ -2,9 +2,10 @@
 //!
 //! The kernel's rules are three lists, described at the top of `kernel.rs`: 24
 //! arithmetic axioms, 20 logic rules and 1 numeral computation, 45 in all. The
-//! three numbers are pinned in `tests/trusted_lists.rs` and the `TRUSTED` count
-//! in `tests/defs.rs`: a change in the kernel breaks those pins, not this
-//! paragraph, which is why the paragraph says where they are measured.
+//! three numbers are pinned by the `trusted_lists` tests at the bottom of
+//! `kernel.rs`, and the `TRUSTED` count by the `const` assertion beside it: a
+//! change in the kernel breaks those pins, not this paragraph, which is why the
+//! paragraph says where they are measured.
 //! `TRUSTED` below names 35 of the 45: the twenty-four arithmetic axioms, the
 //! arrow's two directions, the disjunction's three, the conjunction's three,
 //! `false_elim` and the existential's two - which is eleven of the twenty logic
@@ -769,14 +770,6 @@ pub fn report() -> Result<String, Error> {
             out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
         }
     }
-    let total = crate::total::derived()?;
-    out.push_str(&format!("derived about totality ({}):\n", total.len()));
-    for (name, t) in &total {
-        out.push_str(&format!("  {}: {}\n", name, show(t.concl())));
-        if !t.hyps().is_empty() {
-            out.push_str(&format!("    under {} hypotheses\n", t.hyps().len()));
-        }
-    }
     Ok(out)
 }
 
@@ -1267,4 +1260,57 @@ cell! {
     risk: "-",
     shape: "-",
     note: "-",
+}
+
+#[cfg(test)]
+mod report_tests {
+    //! `report` prints one section per theorem table, and this holds the print to
+    //! what its headings claim: every section once, and the number in each heading
+    //! equal to the rows under it.
+    //!
+    //! It catches a block printed twice, which is what the "derived about
+    //! totality" section did: the same two theorems, one after the other, and a
+    //! reader counting headings would have counted nine sections where the crate
+    //! has eight.
+
+    /// The number a section heading carries in its parentheses.
+    fn declared(header: &str) -> usize {
+        header
+            .rsplit_once('(')
+            .and_then(|(_, rest)| rest.strip_suffix("):"))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("a section heading with no count: `{header}`"))
+    }
+
+    #[test]
+    fn every_section_is_printed_once_and_counts_its_rows() {
+        let report = super::report().expect("the report builds");
+        let mut headers: Vec<String> = Vec::new();
+        let mut counts: Vec<usize> = Vec::new();
+        let mut rows: Vec<usize> = Vec::new();
+        for line in report.lines() {
+            if !line.starts_with(' ') && line.ends_with(':') {
+                headers.push(line.to_string());
+                counts.push(declared(line));
+                rows.push(0);
+            } else if line.starts_with("  ") && !line.starts_with("    ") {
+                if let Some(last) = rows.last_mut() {
+                    *last += 1;
+                }
+            }
+        }
+        assert!(!headers.is_empty(), "the report printed no section");
+        let unique: std::collections::BTreeSet<&String> = headers.iter().collect();
+        assert_eq!(
+            unique.len(),
+            headers.len(),
+            "a section is printed more than once: {headers:?}"
+        );
+        for ((header, count), printed) in headers.iter().zip(counts.iter()).zip(rows.iter()) {
+            assert_eq!(
+                count, printed,
+                "`{header}` says {count} and {printed} rows follow it"
+            );
+        }
+    }
 }
