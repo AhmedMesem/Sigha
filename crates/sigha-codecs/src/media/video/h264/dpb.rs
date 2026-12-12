@@ -214,3 +214,45 @@ impl<T> Dpb<T> {
         self.released.extend(all.iter().map(|p| p.poc));
     }
 }
+
+#[cfg(test)]
+mod long_term_index_guards {
+    use super::*;
+
+    fn picture(frame_num: u32, long_term: Option<u32>) -> Picture<()> {
+        Picture { frame_num, poc: 0, idr: false, reference: true, long_term, payload: () }
+    }
+
+    /// `max_long_term_frame_idx_plus1` comes straight from `ue()`, so it is
+    /// converted rather than cast: a value that does not fit an i32 is refused
+    /// instead of being truncated into a different index.
+    #[test]
+    fn a_long_term_index_that_does_not_fit_an_i32_is_refused() {
+        let mut dpb = Dpb::new(4, 16);
+        let mut current = picture(0, None);
+        let refused = dpb.apply(
+            &Mmco::SetMaxLongTermIndex { max_long_term_frame_idx_plus1: u32::MAX },
+            &mut current,
+        );
+        assert!(refused.is_err(), "u32::MAX does not fit an i32, so it is refused, not truncated");
+        assert_eq!(dpb.max_long_term_index, -1, "and the buffer keeps the index it had");
+    }
+
+    /// The index the buffer keeps is the one the stream stated, less one, and a
+    /// picture above it is released: nothing is truncated on the way in.
+    #[test]
+    fn the_index_the_buffer_keeps_is_the_one_the_stream_stated() {
+        let mut dpb = Dpb::new(4, 16);
+        let mut current = picture(0, None);
+        dpb.pics.push(picture(1, Some(0)));
+        dpb.pics.push(picture(2, Some(2)));
+        dpb.apply(
+            &Mmco::SetMaxLongTermIndex { max_long_term_frame_idx_plus1: 2 },
+            &mut current,
+        )
+        .expect("two fits an i32");
+        assert_eq!(dpb.max_long_term_index, 1, "the buffer keeps the value less one");
+        assert_eq!(dpb.pics.len(), 1, "the picture at index 2 is above the bound and is released");
+        assert_eq!(dpb.pics[0].long_term, Some(0), "the picture at index 0 stays");
+    }
+}

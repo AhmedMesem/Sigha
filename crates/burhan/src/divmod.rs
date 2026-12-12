@@ -568,7 +568,7 @@ cell! {
     row: "divmod",
     column: "identity",
     state: "proved",
-    evidence: [theorem("divmod_identity", "divmod.rs", 172, "8a961b7832fdd3d8"), test("crates/burhan/tests/proofs.rs::dividing_by_one_keeps_the_number")],
+    evidence: [theorem("divmod_identity", "divmod.rs", 172, "8a961b7832fdd3d8"), test("crates/burhan/tests/proofs.rs::dividing_by_one_keeps_the_number"), test("crates/burhan/tests/bounds.rs::dpb_the_long_term_index_is_carried_whole_by_the_i32_it_is_stored_in")],
     risk: "-",
     shape: "-",
     note: "-",

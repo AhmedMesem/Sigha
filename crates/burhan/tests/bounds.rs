@@ -151,3 +151,20 @@ fn hevc_sps_the_sizes_are_shifts_a_usize_can_take() {
         "a bit depth 21 past the constant shifts past the u32 the value is written in"
     );
 }
+
+/// The long-term index a DPB keeps is the value the stream stated, less one, and
+/// the value is carried whole into the i32 the buffer compares with: a field of
+/// 31 bits carries every value up to `i32::MAX`, and one past it is refused.
+/// This is the arithmetic half of the dpb guard, and the refusal half is the
+/// `i32::try_from` at the site, which `long_term_index_guards` drives.
+#[test]
+fn dpb_the_long_term_index_is_carried_whole_by_the_i32_it_is_stored_in() {
+    let top_i32 = u128::from(i32::MAX as u32);
+    let (_, carried) = cast_fits(31, top_i32).expect("31 bits carry every value up to i32::MAX");
+    assert!(
+        carried.hyps().is_empty() || carried.hyps().len() == 1,
+        "the lemma is stated for a value under the bound, and the bound is the i32's own top"
+    );
+    // One past it is not carried, which is why the site converts rather than casts.
+    assert!(cast_fits(31, top_i32 + 1).is_err(), "2^31 is not an i32, so a 31-bit field does not carry it");
+}
