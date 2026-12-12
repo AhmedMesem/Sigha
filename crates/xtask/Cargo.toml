@@ -10,5 +10,5 @@ rust-version = "1.100"
 publish = false
 
 [dependencies]
-sigha-kinds = { path = "../sigha-kinds" }
+sigha = { path = "../.." }
 sigha-base = { path = "../sigha-base" }

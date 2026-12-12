@@ -15,11 +15,9 @@ members = [
     "crates/burhan",
     "crates/sigha-limits",
     "tests/harness",
-    "crates/sigha-inflate",
     "crates/sigha-matrix-check",
     "crates/lawha",
     "crates/sigha-raster",
-    "crates/sigha-kinds",
     "crates/sigha-appimage",
     "crates/sigha-squashfs",
     "crates/sigha-guardmax",
@@ -43,11 +41,9 @@ default-members = [
     "crates/burhan",
     "crates/sigha-limits",
     "tests/harness",
-    "crates/sigha-inflate",
     "crates/sigha-matrix-check",
     "crates/lawha",
     "crates/sigha-raster",
-    "crates/sigha-kinds",
 ]
 
 [package]

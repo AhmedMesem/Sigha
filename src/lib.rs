@@ -34,6 +34,7 @@ pub mod video_overlay;
 pub mod font_subset;
 pub mod jpeg_write;
 pub mod jbig2;
+pub mod kinds;
 pub mod csv_read;
 pub mod md_read;
 pub mod matrix;

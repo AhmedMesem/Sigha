@@ -15,7 +15,7 @@ ATLAS_MAX	4096	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
 PICTURES_MAX	4	crates/lawha/src/gfx_cpu.rs;crates/lawha/src/gfx_vk.rs
 TAG_ROWS_PER_STRIP	278	src/tiff_write.rs;src/tiff_read.rs
 TAG_STRIP_COUNTS	279	src/tiff_write.rs;src/tiff_read.rs
-MAX_MATCH	258	crates/sigha-inflate/src/enc.rs;crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
+MAX_MATCH	258	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
 MIN_MATCH	3	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
 MAX_CHAIN	128	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
 FIX_0_298631336	2446	src/jpeg_write.rs;src/jpeg_read.rs
@@ -72,8 +72,7 @@ SYNC	0x47	crates/sigha-codecs/src/media/container/mpegts.rs;crates/sigha-codecs/
 HEAD	4096	crates/sigha-formats/src/sniff.rs;src/sniff.rs
 NONCE	12	crates/sigha-net/src/crypto/chacha.rs;crates/sigha-net/src/crypto/gcm.rs
 CONST_BITS	13	src/jpeg_write.rs;src/jpeg_read.rs
-HASH_BITS	15	crates/sigha-inflate/src/enc.rs;crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
-MOD	65521	crates/sigha-inflate/src/lib.rs;crates/sigha-base/src/deflate/inflate.rs
+HASH_BITS	15	crates/sigha-base/src/deflate/enc.rs;crates/sigha-base/src/deflate/zlib.rs
 MAX_SF_DELTA	60	crates/sigha-codecs/src/media/audio/aac_frame.rs;crates/sigha-codecs/src/media/audio/aac_cpe.rs
 POLLIN	1	crates/lawha/src/wl_clip.rs;crates/lawha/src/wake.rs
 RTLD_NOW	2	crates/lawha/src/xcb.rs;crates/lawha/src/xkb.rs
