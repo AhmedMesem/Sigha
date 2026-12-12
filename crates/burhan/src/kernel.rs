@@ -1081,10 +1081,32 @@ mod trusted_lists {
     /// The one numeral computation.
     const NUMERAL: &[&str] = &["eval_lit"];
 
-    /// The `pub fn`s in `kernel.rs` that are not rules: `mentions` reads a term
-    /// and answers a question about it, and `subst` rewrites a proposition.
-    /// Neither builds a theorem, so neither is trusted with one.
-    const NOT_RULES: &[&str] = &["mentions", "subst"];
+    /// The public functions in `kernel.rs` that are not rules, each with why.
+    ///
+    /// Two of them build nothing at all: `mentions` reads a term and answers a
+    /// question about it, and `subst` rewrites a proposition and returns a
+    /// proposition. `subst_expr` is the term half of `subst`, and it is
+    /// `pub(crate)` and not `pub`. The rest are methods on `Expr` and on `Thm` -
+    /// two constructors of a term and five readers of a theorem - and a reader
+    /// cannot make a theorem.
+    const NOT_RULES: &[(&str, &str)] = &[
+        ("mentions", "reads a term and answers a question; it builds no theorem"),
+        (
+            "subst",
+            "rewrites a proposition and returns a proposition, not a theorem",
+        ),
+        (
+            "subst_expr",
+            "the term half of `subst`: `pub(crate)`, and it returns a term",
+        ),
+        ("var", "a method on `Expr`: it builds a term, not a theorem"),
+        ("lit", "a method on `Expr`: it builds a term, not a theorem"),
+        ("hyps", "a method on `Thm`: it reads the hypotheses"),
+        ("concl", "a method on `Thm`: it reads the conclusion"),
+        ("steps", "a method on `Thm`: it reads the step count"),
+        ("goal_size", "a method on `Thm`: it reads the size of the conclusion"),
+        ("measure_line", "a method on `Thm`: it renders the measurement"),
+    ];
 
     /// Four rules are named in `peano::TRUSTED` without the suffix their function
     /// carries, so the pair is written down here instead of guessed.
@@ -1095,27 +1117,57 @@ mod trusted_lists {
         ("succ_mul", "succ_mul_ax"),
     ];
 
-    /// Every `pub fn` in `kernel.rs`, read from the file itself.
-    fn public_fns() -> Vec<String> {
+    /// One public function found in `kernel.rs`.
+    struct Public {
+        name: String,
+        /// The line that declares it is indented, so it is a method in an `impl`.
+        method: bool,
+        /// The `pub` carried a path - `pub(crate)`, `pub(super)`, `pub(in ...)` -
+        /// so it is not reachable from outside the crate.
+        restricted: bool,
+    }
+
+    /// Every public function in `kernel.rs`, read from the file itself.
+    ///
+    /// Every form of `pub` is accepted, and so is any indentation: a rule written
+    /// inside a module is still a rule, and a scan that only looked for `pub fn `
+    /// at the first column saw 47 of the 55 public functions here and reported a
+    /// pin that could not fail. `pub const fn`, `pub unsafe fn` and `pub async fn`
+    /// are read as well, so a rule written that way is not invisible either.
+    fn public_fns() -> Vec<Public> {
         let source = include_str!("kernel.rs");
         let mut out = Vec::new();
         for line in source.lines() {
-            if let Some(rest) = line.strip_prefix("pub fn ") {
-                if let Some((name, _)) = rest.split_once('(') {
-                    out.push(name.trim().to_string());
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed.strip_prefix("pub") else {
+                continue;
+            };
+            let (rest, restricted) = if rest.starts_with('(') {
+                match rest.find(')') {
+                    Some(end) => (&rest[end + 1..], true),
+                    None => continue,
                 }
+            } else {
+                (rest, false)
+            };
+            let mut rest = rest.trim_start();
+            for qualifier in ["const ", "unsafe ", "async ", "extern "] {
+                if let Some(after) = rest.strip_prefix(qualifier) {
+                    rest = after.trim_start();
+                }
+            }
+            let Some(rest) = rest.strip_prefix("fn ") else {
+                continue;
+            };
+            if let Some((name, _)) = rest.split_once('(') {
+                out.push(Public {
+                    name: name.trim().to_string(),
+                    method: line.starts_with(' ') || line.starts_with('\t'),
+                    restricted,
+                });
             }
         }
         out
-    }
-
-    fn declared() -> Vec<&'static str> {
-        ARITHMETIC
-            .iter()
-            .chain(LOGIC.iter())
-            .chain(NUMERAL.iter())
-            .copied()
-            .collect()
     }
 
     #[test]
@@ -1130,35 +1182,93 @@ mod trusted_lists {
         );
     }
 
+    /// The three lists as one: the 45 names.
+    fn declared() -> Vec<&'static str> {
+        ARITHMETIC
+            .iter()
+            .chain(LOGIC.iter())
+            .chain(NUMERAL.iter())
+            .copied()
+            .collect()
+    }
+
     #[test]
     fn every_declared_rule_is_a_public_function_in_kernel_rs() {
         let fns = public_fns();
         let mut missing: Vec<&str> = Vec::new();
         for name in declared() {
-            if !fns.iter().any(|f| f == name) {
+            if !fns.iter().any(|f| f.name == name) {
                 missing.push(name);
             }
         }
         assert!(
             missing.is_empty(),
-            "declared as a rule and not a `pub fn` in kernel.rs: {missing:?}"
+            "declared as a rule and not a public function in kernel.rs: {missing:?}"
         );
     }
 
     #[test]
     fn no_public_function_in_kernel_rs_is_left_undeclared() {
         let declared = declared();
+        let not_rules: Vec<&str> = NOT_RULES.iter().map(|(name, _)| *name).collect();
         let mut undeclared: Vec<String> = Vec::new();
-        for name in public_fns() {
-            if !declared.contains(&name.as_str()) && !NOT_RULES.contains(&name.as_str()) {
-                undeclared.push(name);
+        for found in public_fns() {
+            if declared.contains(&found.name.as_str()) || not_rules.contains(&found.name.as_str()) {
+                continue;
             }
+            undeclared.push(format!(
+                "{} ({}pub fn{})",
+                found.name,
+                if found.restricted { "crate-" } else { "" },
+                if found.method { ", a method" } else { "" }
+            ));
         }
         assert!(
             undeclared.is_empty(),
-            "a `pub fn` in kernel.rs that is neither a declared rule nor one of \
-             {NOT_RULES:?}: {undeclared:?}"
+            "public functions in kernel.rs that are neither a declared rule nor one of \
+             the non-rules with a reason: {undeclared:?}"
         );
+    }
+
+    /// The scan reads every form of `pub`, and this is the test that says so.
+    ///
+    /// The pin before this one looked for `pub fn ` at the first column and found
+    /// 47 of the 55 public functions in the file: seven methods and one
+    /// `pub(crate)` were invisible, and a rule written in either shape would have
+    /// left the pin green. The four counts below are the whole file: 45 rules,
+    /// two free functions that build nothing, one `pub(crate)` helper, and seven
+    /// methods. A public function that moves between those groups, or a new one
+    /// that lands in none of them, changes a number here.
+    #[test]
+    fn the_scan_sees_every_form_of_public_function() {
+        let fns = public_fns();
+        let declared = declared();
+        let not_rules: Vec<&str> = NOT_RULES.iter().map(|(name, _)| *name).collect();
+        let rules = fns.iter().filter(|f| declared.contains(&f.name.as_str())).count();
+        let helpers = fns
+            .iter()
+            .filter(|f| !declared.contains(&f.name.as_str()) && !f.method && !f.restricted)
+            .count();
+        let crate_only = fns
+            .iter()
+            .filter(|f| !declared.contains(&f.name.as_str()) && !f.method && f.restricted)
+            .count();
+        let methods = fns.iter().filter(|f| f.method).count();
+        assert_eq!(fns.len(), 55, "public functions in kernel.rs");
+        assert_eq!(rules, 45, "of them are the rules");
+        assert_eq!(helpers, 2, "free functions that build nothing: mentions and subst");
+        assert_eq!(crate_only, 1, "a `pub(crate)` helper: subst_expr");
+        assert_eq!(methods, 7, "methods on `Expr` and `Thm`");
+        assert_eq!(rules + helpers + crate_only + methods, fns.len());
+        assert!(
+            fns.iter().any(|f| f.name == "subst_expr" && f.restricted),
+            "the scan does not see a `pub(crate)` function"
+        );
+        assert!(
+            fns.iter().any(|f| f.name == "concl" && f.method),
+            "the scan does not see an indented `pub fn`"
+        );
+        let _ = not_rules;
     }
 
     #[test]
