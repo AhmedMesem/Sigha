@@ -217,6 +217,11 @@ jobs:
           cargo xtask matrix --check
           cargo xtask fixtures --check
           cargo xtask checks-wired --check
+          # The contract the tests carry: every test prints the numbers it measured
+          # and `gates/test-measurements.tsv` records them. Without `--write` the
+          # command compares and exits non-zero on a disagreement, a test that
+          # prints nothing, or a row no test prints.
+          cargo xtask test-measurements
           # `mutate --check` is the one check here that does not run on a push to main
           # any more: it is 181 s of this step's 218 s, and the gap between two merges was
           # 88% this job. It runs
