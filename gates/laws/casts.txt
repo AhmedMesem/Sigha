@@ -224,10 +224,10 @@ crates/sigha-base/src/base64.rs::decode | out.push((acc >> bits) as u8);	legacy:
 crates/sigha-base/src/bits.rs::peek_bits | Ok(self.peek_wide(n)? as u32)	legacy: not examined
 crates/sigha-base/src/bits.rs::read_se | Ok(v as i32)	legacy: not examined
 crates/sigha-base/src/bits.rs::read_ue | Ok(tail) => Ok(((1u64 << zeros) - 1 + u64::from(tail)) as u32),	legacy: not examined
-crates/sigha-base/src/deflate/crc.rs::table | let mut c = i as u32;	limit: 256 (the while condition)
-crates/sigha-base/src/deflate/crc.rs::update | let idx = usize::from((c as u8) ^ b);	cannot: the truncation is the algorithm, not a narrowing that lost a check - the step indexes the table by the register's low byte XORed with the input byte, and `usize::from` is total on a u8
+crates/sigha-compress/src/deflate/crc.rs::table | let mut c = i as u32;	limit: 256 (the while condition)
+crates/sigha-compress/src/deflate/crc.rs::update | let idx = usize::from((c as u8) ^ b);	cannot: the truncation is the algorithm, not a narrowing that lost a check - the step indexes the table by the register's low byte XORed with the input byte, and `usize::from` is total on a u8
 crates/sigha-base/src/json.rs::usize | Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9e15 => Some(*n as usize),	legacy: not examined
-crates/sigha-base/src/lzw.rs::lzw_decode_with | vec![code as u8]	legacy: not examined
+crates/sigha-compress/src/lzw.rs::lzw_decode_with | vec![code as u8]	legacy: not examined
 crates/sigha-base/src/model.rs::shown_number | let magnitude = v.abs().log10().floor() as i32;	legacy: not examined
 crates/sigha-base/src/scale.rs::whole | self.px(points).round() as i32	legacy: not examined
 crates/sigha-codecs/src/enc/h264/bits.rs::avcc | out.extend_from_slice(&(n.len() as u32).to_be_bytes());	legacy: not examined

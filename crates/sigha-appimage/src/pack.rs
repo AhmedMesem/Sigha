@@ -14,7 +14,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use sigha_base::hash::sha2::sha256;
+use sigha_hash::sha2::sha256;
 use sigha_squashfs::{write, File};
 
 const MANIFEST: &str = "sigha-files.sha256";

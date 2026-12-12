@@ -14,7 +14,7 @@
 //! rebuilds them from scratch to prove the constants are the ones the standard
 //! says.
 
-use sigha_base::hash::sha2;
+use sigha_hash::sha2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Digest {

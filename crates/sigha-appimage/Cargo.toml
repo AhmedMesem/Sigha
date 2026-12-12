@@ -19,5 +19,5 @@ name = "sigha-appimage-pack"
 path = "src/pack.rs"
 
 [dependencies]
-sigha-base = { path = "../sigha-base" }
+sigha-hash = { path = "../sigha-hash" }
 sigha-squashfs = { path = "../sigha-squashfs" }

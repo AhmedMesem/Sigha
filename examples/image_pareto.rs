@@ -86,7 +86,7 @@
 
 use fileconv::pix::{Pix, Rgb8};
 use fileconv::{gif_write, jpeg_write, png_write, webp};
-use fileconv::base::deflate::enc::Effort;
+use sigha_compress::deflate::enc::Effort;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};

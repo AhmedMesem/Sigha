@@ -1177,12 +1177,12 @@ fn stream_obj(
     dict: &str,
     data: &[u8],
     compress: bool,
-    scratch: &mut crate::base::deflate::Scratch,
+    scratch: &mut sigha_compress::deflate::Scratch,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     if compress {
         
-        let comp = crate::base::deflate::zlib::compress_with(data, scratch);
+        let comp = sigha_compress::deflate::zlib::compress_with(data, scratch);
         out.extend_from_slice(
             format!("<< {} /Filter /FlateDecode /Length {} >>\nstream\n", dict, comp.len())
                 .as_bytes(),
@@ -1738,7 +1738,7 @@ fn whole_fonts() -> bool {
 }
 
 fn write_pdf(out: &str, pages: &[Vec<Op>], fonts: &mut Fonts, images: &[PdfImage]) -> Res<()> {
-    let mut scratch = crate::base::deflate::Scratch::new();
+    let mut scratch = sigha_compress::deflate::Scratch::new();
     let mut objs = Objs::new();
     let catalog = objs.reserve();
     let pages_num = objs.reserve();

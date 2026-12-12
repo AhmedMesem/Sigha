@@ -21,6 +21,8 @@ members = [
     "crates/sigha-appimage",
     "crates/sigha-squashfs",
     "crates/sigha-guardmax",
+    "crates/sigha-hash",
+    "crates/sigha-compress",
 ]
 # Every member, so a plain `cargo test` or `cargo build` at the root runs the
 # whole suite. Naming a single default member here made `cargo test` run zero
@@ -44,6 +46,8 @@ default-members = [
     "crates/sigha-matrix-check",
     "crates/lawha",
     "crates/sigha-raster",
+    "crates/sigha-hash",
+    "crates/sigha-compress",
 ]
 
 [package]
@@ -72,6 +76,8 @@ path = "src/lib.rs"
 devtools = ["sigha-codecs/devtools"]
 
 [dependencies]
+sigha-hash = { path = "crates/sigha-hash" }
+sigha-compress = { path = "crates/sigha-compress" }
 sigha-base = { path = "crates/sigha-base" }
 sigha-guardmax = { path = "crates/sigha-guardmax" }
 sigha-text = { path = "crates/sigha-text" }

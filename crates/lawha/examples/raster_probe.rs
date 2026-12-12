@@ -287,7 +287,7 @@ fn digest() {
     for (name, cmds, z) in scenes() {
         let mut b = CpuBackend::headless(64, 64);
         match b.render_offscreen(&cmds, z, CLEAR) {
-            Ok(px) => println!("{name:<16} z{z:<4} {}", hex(&fileconv::base::hash::sha2::sha256(&px))),
+            Ok(px) => println!("{name:<16} z{z:<4} {}", hex(&sigha_hash::sha2::sha256(&px))),
             Err(e) => println!("{name:<16} z{z:<4} failed: {e}"),
         }
     }

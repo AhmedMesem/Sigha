@@ -10,5 +10,6 @@ rust-version = "1.100"
 publish = false
 
 [dependencies]
+sigha-hash = { path = "../sigha-hash" }
 sigha = { path = "../.." }
 sigha-base = { path = "../sigha-base" }

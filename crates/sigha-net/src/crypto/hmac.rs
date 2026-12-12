@@ -5,7 +5,7 @@
 //! reviewed. The block size is a constant here rather than something derived,
 //! so the key rule below is visible instead of implied.
 
-use sigha_base::hash::sha2::sha256;
+use sigha_hash::sha2::sha256;
 
 /// SHA-256's block size in bytes: the length every key is folded to.
 const BLOCK: usize = 64;

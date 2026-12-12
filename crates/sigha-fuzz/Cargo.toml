@@ -7,7 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-sigha-base = { path = "../sigha-base" }
+sigha-hash = { path = "../sigha-hash" }
+sigha-compress = { path = "../sigha-compress" }
 
 [[bin]]
 name = "sigha-fuzz"

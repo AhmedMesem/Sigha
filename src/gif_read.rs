@@ -110,7 +110,7 @@ pub fn decode(d: &[u8]) -> Result<Gif, String> {
                     return Err(format!("the first frame is {}x{}", fw, fh));
                 }
                 sigha_base::law!(lzw);
-                let indices = crate::base::lzw::lzw_decode_with(
+                let indices = sigha_compress::lzw::lzw_decode_with(
                     &data,
                     1u16 << min_code,
                     true,

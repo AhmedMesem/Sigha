@@ -175,7 +175,7 @@ pub fn decode(data: &[u8]) -> Result<Pix, String> {
             Some(v) => v,
             None => return Err(format!("png: chunk {name} has no crc")),
         };
-        let mut hasher = crate::base::deflate::crc::Crc32::new();
+        let mut hasher = sigha_compress::deflate::crc::Crc32::new();
         hasher.update(ty);
         hasher.update(body);
         let got = hasher.finalize();

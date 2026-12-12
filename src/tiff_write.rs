@@ -52,7 +52,7 @@ pub fn encode(img: &Pix) -> Result<Vec<u8>, String> {
         let y1 = (y0 + rows_per_strip).min(h);
         let start = y0 as usize * row_bytes;
         let end = y1 as usize * row_bytes;
-        strips.push(crate::base::deflate::zlib::compress(&bytes[start..end.min(bytes.len())]));
+        strips.push(sigha_compress::deflate::zlib::compress(&bytes[start..end.min(bytes.len())]));
     }
     let compression = COMPRESSION_DEFLATE;
 

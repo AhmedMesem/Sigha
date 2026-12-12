@@ -13,10 +13,10 @@ pub fn unzlib(data: &[u8]) -> Result<Vec<u8>, String> {
 
 pub fn unzlib_within(data: &[u8], most: usize) -> Result<Vec<u8>, String> {
     
-    crate::base::deflate::inflate::zlib_inflate(data, Some(most))
+    sigha_compress::deflate::inflate::zlib_inflate(data, Some(most))
         .map_err(|e| format!("zlib: {}", e.message()))
 }
 
 pub fn adler32(data: &[u8]) -> u32 {
-    crate::base::deflate::inflate::adler32(data)
+    sigha_compress::deflate::inflate::adler32(data)
 }

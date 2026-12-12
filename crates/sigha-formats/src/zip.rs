@@ -407,9 +407,9 @@ pub fn replace_part(bytes: &[u8], entries: &[Part], replace: usize, content: &[u
     for (i, entry) in entries.iter().enumerate() {
         let offset = out.len();
         if i == replace {
-            let mut scratch = sigha_base::deflate::Scratch::new();
+            let mut scratch = sigha_compress::deflate::Scratch::new();
             
-            let compressed = sigha_base::deflate::enc::deflate_with(content, &mut scratch);
+            let compressed = sigha_compress::deflate::enc::deflate_with(content, &mut scratch);
             let crc = crc32(content);
             let lh = entry.local;
             // defensive: `lh` is a u32 widened to usize, so these sums can only overflow on a

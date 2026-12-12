@@ -50,8 +50,8 @@
 # 1 024, 4 096 - and those are the rows that describe what the suite does not
 # drive. Twenty-five is not twenty-five gaps: it is nine, and sixteen limits no
 # test can construct the edge of.
-crates/sigha-base/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
-crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
+crates/sigha-compress/src/deflate/inflate.rs|cmp|dynamic_tables|if hlit > 286 || hdist > 30 {	none: no test drives it
+crates/sigha-compress/src/deflate/inflate.rs|cmp|inflate_used|if sym > 285 {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|install_decryptor|let default_method = if version >= 5 { Method::Aes256 } else { Method::Rc4 };	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|object_depth|if depth > MAX_DEPTH {	none: no test drives it
 crates/sigha-formats/src/pdf.rs|cmp|rebuild|if found.len() > MAX_OBJECTS {	none: no test drives it
@@ -73,10 +73,10 @@ crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_INSTANCED_VER
 crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_NODE_VISITS: usize = 65_536;	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|const|accessor_width|const MAX_PRIMITIVE_INSTANCES: usize = 262_144;	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|const|list|const MAX_ZERO_ACCESSOR_ELEMS: usize = 4_194_304;	none: no test drives it
-crates/sigha-base/src/deflate/inflate.rs|cmp|inflate_used|if sym < 256 {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, 1, limit)?;	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#1	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
-crates/sigha-base/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#2	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
+crates/sigha-compress/src/deflate/inflate.rs|cmp|inflate_used|if sym < 256 {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
+crates/sigha-compress/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, 1, limit)?;	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
+crates/sigha-compress/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#1	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
+crates/sigha-compress/src/deflate/inflate.rs|guard|inflate_used|check_limit(&out, len, limit)?;#2	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len() > MAX_STREAM {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len().saturating_add(4) > MAX_STREAM {#1	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-formats/src/pdf.rs|cmp|ascii_85|if out.len().saturating_add(4) > MAX_STREAM {#2	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair

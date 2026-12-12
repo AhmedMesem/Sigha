@@ -2825,7 +2825,7 @@ fn check_one(name: &'static str, now: &[Site], path: &Path) -> LawResult {
 /// `sigha-base`, so the decoder has three callers and this list says which. A
 /// fourth caller is a new container, which is a decision somebody makes on
 /// purpose, not an edit that slips in.
-const LZW_DEFINITION: &str = "crates/sigha-base/src/lzw.rs";
+const LZW_DEFINITION: &str = "crates/sigha-compress/src/lzw.rs";
 
 /// The decoder's two entry points. `lzw_decode` is the TIFF and PDF one; the
 /// `_with` form is the same decoder for a file that states its own alphabet.
