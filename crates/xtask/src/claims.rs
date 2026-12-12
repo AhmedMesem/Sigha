@@ -88,7 +88,7 @@ enum Surface {
 /// no longer has fails. That is what keeps a hand-kept list honest, and it is
 /// the difference between a decision and a list nobody maintains: a new crate
 /// with a reader in it cannot arrive without somebody saying which it is.
-const CRATES: [(&str, Surface, &str); 24] = [
+const CRATES: [(&str, Surface, &str); 29] = [
     (
         ".",
         Surface::ByName,
@@ -101,7 +101,12 @@ const CRATES: [(&str, Surface, &str); 24] = [
     ("crates/sigha-ocr", Surface::Whole, "the OCR runner: a model file and a page image"),
     ("crates/sigha-text", Surface::Whole, "the fonts a document names: CFF, charstring, the OpenType tables"),
     ("crates/sigha-scene", Surface::Whole, "the mesh formats: obj, stl, ply, gltf"),
-    ("crates/sigha-base", Surface::Whole, "the byte-level base: base64, LZW, JSON, endian, the hashes"),
+    ("crates/sigha-base", Surface::Whole, "the byte-level base: LZW, endian, the digests"),
+    ("crates/sigha-json", Surface::Whole, "the JSON reader and writer: it parses bytes a document names"),
+    ("crates/sigha-base64", Surface::Whole, "the encoding: it decodes bytes an image or a document carries"),
+    ("crates/sigha-model", Surface::None, "the document model: it holds what a reader produced and reads no byte itself"),
+    ("crates/sigha-audio", Surface::None, "the sample types: a container hands them to it already read"),
+    ("crates/sigha-unit", Surface::None, "lengths and their units: numbers a caller hands in, not bytes"),
     ("crates/sigha-hash", Surface::Whole, "the digests the base carried: sha256, md5 and the checksums a format states"),
     ("crates/sigha-compress", Surface::Whole, "the compression the base carried: deflate, zlib, LZW and the inflate paths"),
     ("crates/sigha-draw", Surface::Whole, "DWG and DXF, the precision formats"),
