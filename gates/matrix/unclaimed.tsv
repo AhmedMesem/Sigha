@@ -59,6 +59,7 @@ mul_comm_at	instance	peano.rs
 mul_succ	applied	peano.rs
 mul_succ_at	instance	peano.rs
 mul_zero_at	instance	peano.rs
+# pending: a + S(k) = a -> False. It is the add row's distinct law in scheme form; add/distinct already carries `add_distinct`, and this theorem is the same claim stated for a sum against its own first term, so it needs either that cell to take it as evidence or a column "a sum cannot be its own addend", which the matrix does not have
 no_self_successor	pending	peano.rs
 not_elim	structural	neg.rs
 not_intro	structural	neg.rs
@@ -66,6 +67,7 @@ or_elim	rule	kernel.rs
 or_intro_left	rule	kernel.rs
 or_intro_right	rule	kernel.rs
 picture_fits_budget	applied	divmod.rs
+# pending: a^(p+q) = a^p * a^q. No column holds it: the matrix's columns are properties of one operation, and this law is about two (+ inside the exponent, * outside). It needs a column for cross-operation laws, or the applied matrix `unclaimed.tsv` says does not exist yet
 pow_add_all	pending	pow.rs
 pow_add_at	instance	pow.rs
 pow_at	instance	pow.rs
@@ -89,7 +91,9 @@ z_elim	rule	kernel.rs
 z_intro	rule	kernel.rs
 zero_add_ax	rule	kernel.rs
 zero_mul_ax	rule	kernel.rs
+# pending: forall k. k = 0 or exists j. k = S(j). It is a fact about Nat, not about any row or column of this matrix: no operation appears in it
 zero_or_succ_all	pending	total.rs
+# pending: k + j = 0 -> k = 0. It is add/distinct's territory, but the cell carries `add_distinct` and this is the zero case of it, stated under two binders; it needs that cell to take it or a column for "a sum is zero only when both are"
 zero_sum_all	pending	peano.rs
 zero_sum_at	instance	peano.rs
 mul_fits_from	applied	bounds.rs
@@ -98,6 +102,7 @@ sum_fits_from	applied	bounds.rs
 ceil_by_eight_exists	applied	crates/burhan/src/tiff.rs
 shift_entry_is_a_bit	applied	bits.rs
 two_positions_are_two_bits	applied	bits.rs
+# pending: not (S(b) <= a) -> a <= b. It is a consequence of le/total, which already carries `le_total`; it is the same law in the contrapositive, so it needs that cell to take it or a column for the order's trichotomy
 le_of_not_succ_le	pending	total.rs
 le_antisym_of	instance	order.rs
 mul_distrib_right	instance	peano.rs

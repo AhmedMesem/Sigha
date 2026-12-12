@@ -655,3 +655,20 @@ pub fn flate_decode(data: &[u8], limit: Option<usize>) -> Result<Vec<u8>, Inflat
         },
     }
 }
+
+#[cfg(test)]
+mod limits_that_the_callers_cannot_break {
+    use super::*;
+
+    /// A peek of the whole window is what the mask can do, and one bit past it
+    /// is refused: the bound is the assert inside `peek`, not a promise the
+    /// callers keep.
+    #[test]
+    fn a_peek_reads_at_most_thirty_two_bits() {
+        let data = [0xFFu8; 8];
+        let whole = Bits::new(&data);
+        let _ = whole.peek(32);
+        let past = std::panic::catch_unwind(|| Bits::new(&data).peek(33));
+        assert!(past.is_err(), "a peek of 33 bits would shift by more than the window holds");
+    }
+}

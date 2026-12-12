@@ -841,3 +841,29 @@ fn avcc_box(sps: &[u8], pps: &[u8]) -> Vec<u8> {
 pub fn refusals() -> &'static [(&'static str, &'static str)] {
     REFUSALS
 }
+
+#[cfg(test)]
+mod descriptor_lengths {
+    use super::*;
+
+    /// The format's four base-128 digits carry twenty-eight bits. A length that
+    /// fits them is written whole, and one past them is refused rather than
+    /// truncated into a number a reader would reassemble as something else.
+    #[test]
+    fn a_descriptor_length_past_twenty_eight_bits_is_refused_not_truncated() {
+        let mut out = Vec::new();
+        push_desc_len(&mut out, MAX_DESC_LEN).expect("the widest length the four digits carry");
+        assert_eq!(out.len(), 4, "the widest length still fits four digits");
+
+        let mut past = Vec::new();
+        assert!(
+            push_desc_len(&mut past, MAX_DESC_LEN + 1).is_err(),
+            "one byte past the digits is refused"
+        );
+        assert!(past.is_empty(), "and nothing is written before the refusal");
+
+        let mut small = Vec::new();
+        push_desc_len(&mut small, 0x7f).expect("a length under 128 is one byte");
+        assert_eq!(small, vec![0x7f]);
+    }
+}
