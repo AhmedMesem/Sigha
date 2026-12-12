@@ -237,7 +237,8 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
     if width == 0 || height == 0 {
         return Err("tiff: empty image".into());
     }
-    let bits_v = ifd.ints(d, TAG_BITS).unwrap_or_else(|| vec![1]);
+    let bits_tag = ifd.ints(d, TAG_BITS);
+    let bits_v = bits_tag.clone().unwrap_or_else(|| vec![1]);
     
     let Some(first_bit) = bits_v.first().copied() else {
         return Err("tiff: BitsPerSample has no values".into());
@@ -251,6 +252,25 @@ fn layout(d: &[u8], ifd: &Ifd) -> Result<Layout, String> {
     // used to panic the reader with "chunk size must be non-zero".
     if samples == 0 {
         return Err("tiff: SamplesPerPixel is 0, and an image has at least one sample per pixel".into());
+    }
+    // The other end of the same field. `samples` multiplies the row at `:607` and
+    // that row sizes the buffer at `:624`, so a header is free to pick a number the
+    // file never has to justify: 80,000,000 by 1 at compression 2 passes the pixel
+    // ceiling, skips the supplied-bytes check (that one only runs where the
+    // expansion is known), and reaches `with_capacity` with 6.9e17 bytes. TIFF
+    // states one bit width per sample, so a file that names more samples than
+    // widths it lists is a header that disagrees with itself, and it is refused
+    // here, where both fields have just been read.
+    if let Some(list) = &bits_tag
+        && samples as usize > list.len().max(4)
+    {
+        return Err(format!(
+            "tiff: SamplesPerPixel is {samples}, and BitsPerSample names {} value(s); \
+             a file states one bit width for each of its samples, and past the four the \
+             widest colour model needs, a header that names more samples than bit widths is \
+             refused rather than sized by",
+            list.len()
+        ));
     }
     let photometric = ifd.int_or(d, TAG_PHOTOMETRIC, 1) as u32;
     let compression = ifd.int_or(d, TAG_COMPRESSION, 1) as u32;
@@ -606,6 +626,24 @@ fn decode_inner(data: &[u8], notes: &mut Vec<Warning>) -> Result<Pix, String> {
 
     let row_samples = l.width as usize * l.samples as usize;
     let row_bytes = (row_samples * l.bits as usize).div_ceil(8);
+    // One row per strip row, and `height` of them is the buffer below. The pixel
+    // ceiling above bounds width times height and says nothing about the samples
+    // field, so the product is asked against the budget a picture may take before
+    // it is allocated: a file at compression 2 never reaches the supplied-bytes
+    // check, and this is the check it cannot get past.
+    let picture_bytes = (row_bytes as u64).saturating_mul(l.height as u64);
+    if picture_bytes > sigha_limits::MAX_RENDER_BYTES {
+        return Err(format!(
+            "tiff: {} x {} pixels at {} bits and {} samples per pixel is a row of {row_bytes} \
+             bytes, {picture_bytes} bytes of picture data, and a picture may take {} MiB; \
+             a header that asks for more than that is refused rather than allocated for",
+            l.width,
+            l.height,
+            l.bits,
+            l.samples,
+            sigha_limits::MAX_RENDER_BYTES / (1024 * 1024)
+        ));
+    }
 
     if l.planar == 2 && l.bits < 8 && l.samples > 1 {
         // Each plane would hold packed samples, and the interleave below moves
