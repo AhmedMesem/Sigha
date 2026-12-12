@@ -99,6 +99,13 @@ pub enum Term {
     Ident(String),
     Add(Box<Term>, Box<Term>),
     Mul(Box<Term>, Box<Term>),
+    /// `a ^ b`. A power is a relation in the kernel - `Pow(a, b, c)` is
+    /// `a ^ b = c` - so a `Pow` is only meaningful on one side of an `=`, and the
+    /// prover refuses it anywhere else.
+    Pow(Box<Term>, Box<Term>),
+    /// `S(a)`, the successor. The kernel has no function symbol for it, so this
+    /// is the only way a source file writes one.
+    Succ(Box<Term>),
     Eq(Box<Term>, Box<Term>),
     Arrow(Box<Term>, Box<Term>),
     And(Box<Term>, Box<Term>),
@@ -121,6 +128,10 @@ pub enum Tactic {
     Left,
     Right,
     Assumption,
+    /// `auto`: hand the goal to the prover. The tactic itself proves nothing -
+    /// `prove::check_source` reads this marker and searches - so a proof script
+    /// that names it is a request, not a step.
+    Auto,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -333,6 +344,8 @@ fn encode_term(term: &Term) -> String {
         Term::Ident(name) => name.clone(),
         Term::Add(left, right) => format!("({} + {})", encode_term(left), encode_term(right)),
         Term::Mul(left, right) => format!("({} * {})", encode_term(left), encode_term(right)),
+        Term::Pow(left, right) => format!("({} ^ {})", encode_term(left), encode_term(right)),
+        Term::Succ(inner) => format!("S({})", encode_term(inner)),
         Term::Eq(left, right) => format!("({} = {})", encode_term(left), encode_term(right)),
         Term::Arrow(left, right) => format!("({} -> {})", encode_term(left), encode_term(right)),
         Term::And(left, right) => format!("({} /\\ {})", encode_term(left), encode_term(right)),
@@ -351,6 +364,7 @@ fn encode_tactic(tactic: &Tactic) -> String {
         Tactic::Left => "left".into(),
         Tactic::Right => "right".into(),
         Tactic::Assumption => "assumption".into(),
+        Tactic::Auto => "auto".into(),
     }
 }
 
@@ -501,17 +515,29 @@ fn parse_sum(c: &mut Cursor<'_>) -> Result<Term, Diagnostic> {
 }
 
 fn parse_product(c: &mut Cursor<'_>) -> Result<Term, Diagnostic> {
-    let mut left = parse_atom(c)?;
+    let mut left = parse_power(c)?;
     loop {
         c.skip_space();
         if c.peek() == Some('*') {
             c.advance();
-            left = Term::Mul(Box::new(left), Box::new(parse_atom(c)?));
+            left = Term::Mul(Box::new(left), Box::new(parse_power(c)?));
         } else {
             break;
         }
     }
     Ok(left)
+}
+
+/// `a ^ b`, right associative, tighter than `*`.
+fn parse_power(c: &mut Cursor<'_>) -> Result<Term, Diagnostic> {
+    let base = parse_atom(c)?;
+    c.skip_space();
+    if c.peek() == Some('^') {
+        c.advance();
+        let exponent = parse_power(c)?;
+        return Ok(Term::Pow(Box::new(base), Box::new(exponent)));
+    }
+    Ok(base)
 }
 
 fn parse_atom(c: &mut Cursor<'_>) -> Result<Term, Diagnostic> {
@@ -540,6 +566,17 @@ fn parse_atom(c: &mut Cursor<'_>) -> Result<Term, Diagnostic> {
         }
         Some(_) => {
             let (name, _) = c.ident()?;
+            // `S(...)` is the successor; any other name is a variable.
+            if name == "S" && c.peek() == Some('(') {
+                c.advance();
+                let inner = parse_term(c)?;
+                c.skip_space();
+                if c.peek() != Some(')') {
+                    return Err(c.error("missing `)` after `S(`"));
+                }
+                c.advance();
+                return Ok(Term::Succ(Box::new(inner)));
+            }
             Ok(Term::Ident(name))
         }
         None => Err(c.error("expected a term")),
@@ -579,6 +616,7 @@ fn parse_tactics(c: &mut Cursor<'_>) -> Result<Vec<Tactic>, Diagnostic> {
             "left" => tactics.push(Tactic::Left),
             "right" => tactics.push(Tactic::Right),
             "assumption" => tactics.push(Tactic::Assumption),
+            "auto" => tactics.push(Tactic::Auto),
             other => return Err(c.error(format!("unknown tactic `{other}`"))),
         }
         c.skip_space();
