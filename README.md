@@ -246,7 +246,7 @@ application library; `sigha-cli` is the binary.
 | `assets/` | the fonts the program ships, and the icons |
 | `examples/` | development examples, not part of the app |
 | `shaders/` | shader sources; `cargo xtask regen-shaders` rebuilds the generated ones |
-| `.github/workflows/` | landing, verify, macos, windows-exe, release - the record of what has actually run, where |
+| `.github/workflows/` | landing, verify, mutate, macos, windows-exe, release - the record of what has actually run, where |
 
 Inside `src/`, the files worth knowing first:
 
@@ -323,6 +323,8 @@ into the lock, and no copied-in code arrives without its notice.
 - `.github/COMMIT-IDENTITY.md`: the identity every commit uses, and the history
   rewrite that removed a placeholder one.
 - `.github/workflows/`: what has actually run, on which platform, and what is
-  type-checked only.
+  type-checked only. `mutate.yml` is the mutation run on a schedule: its verdict
+  cannot differ between a pull request and the push that follows it, so it is not
+  on the merge path.
 - `tests/fuzz/regressions/`: every crash ever found, kept as a file that is fed
   back on every gate run.
