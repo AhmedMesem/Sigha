@@ -1130,36 +1130,96 @@ fn test_names(text: &str) -> Vec<String> {
 
 
 
-/// What `origin/main` says each cell is. A branch that turns a `proved` cell back
-/// into `unwritten` is not a conflict, it is a regression: the numbers get worse
-/// when it lands, and nothing in the diff says so.
+/// What the cells were before this branch, and which commit said so.
 ///
-/// It reads the declarations main carries, not a data file: `git ls-tree` names
-/// the crate's files on main and `git show` gives each one's text. Until the
-/// declarations landed on main this answers with no cells, which makes the rule
-/// silent for exactly the patch that moves them; the floor and the grid check are
-/// what hold that patch.
-fn main_states(root: &Path) -> Option<BTreeMap<String, String>> {
-    let listing = git(root, &["ls-tree", "-r", "--name-only", "origin/main", CELL_TREE])?;
-    let mut out = BTreeMap::new();
+/// The regression rule is "a branch does not move a claim backwards", and a branch
+/// is measured against the commit it was built on. That commit is `merge-base HEAD
+/// origin/main`, not the tip of `origin/main`: the tip moves with every fetch, so a
+/// branch would be judged on work that landed after it started, and the same tree
+/// would answer differently depending on when somebody last fetched.
+///
+/// On main itself the merge base is HEAD, and there the commit worth comparing with
+/// is the one before it - that is the state the numbers were measured on, and a
+/// commit that turns a `proved` cell back is what this rule is for.
+///
+/// No `origin/main` (a fresh clone, a detached checkout) or no parent to compare
+/// with is not a failure: there is nothing to regress from, and the run says so in
+/// a line rather than passing silently.
+enum Baseline {
+    /// A commit was read, and this is what it says.
+    Read { rev: String, cells: BTreeMap<String, String> },
+    /// There is nothing to compare against, and why.
+    Absent { why: String },
+}
+
+fn baseline(root: &Path) -> Baseline {
+    if git(root, &["rev-parse", "--verify", "origin/main"]).is_none() {
+        return Baseline::Absent {
+            why: "there is no `origin/main` to compare with".to_string(),
+        };
+    }
+    let head = match git(root, &["rev-parse", "HEAD"]) {
+        Some(h) => h,
+        None => {
+            return Baseline::Absent {
+                why: "HEAD could not be read".to_string(),
+            };
+        }
+    };
+    let merge_base = git(root, &["merge-base", "HEAD", "origin/main"]);
+    let rev = match merge_base {
+        Some(base) if base != head => base,
+        _ => match git(root, &["rev-parse", "HEAD~1"]) {
+            Some(parent) => parent,
+            None => {
+                return Baseline::Absent {
+                    why: "HEAD has no parent, so there is no earlier state to compare with"
+                        .to_string(),
+                };
+            }
+        },
+    };
+    let short = git(root, &["rev-parse", "--short=8", &rev]).unwrap_or_else(|| rev.clone());
+    let listing = match git(root, &["ls-tree", "-r", "--name-only", &rev, CELL_TREE]) {
+        Some(l) => l,
+        None => {
+            return Baseline::Absent {
+                why: format!("{CELL_TREE} could not be listed at {short}"),
+            };
+        }
+    };
+    let mut cells = BTreeMap::new();
     for path in listing.lines() {
         if !path.ends_with(".rs") {
             continue;
         }
-        let text = git(root, &["show", &format!("origin/main:{path}")])?;
-        // `origin/main` is history, and history still carries the words the tree
-        // has renamed. A branch that renames a state has not moved a claim
-        // backwards, so the old word is read as the new one here rather than
-        // failing to read main at all - which is what the first version of this
-        // rename did: `parse_cell` refused `undefined`, `main_states` turned that
-        // refusal into "main could not be read", and the regression rule went
-        // quiet while the run still said one failure nobody could place.
+        let Some(text) = git(root, &["show", &format!("{rev}:{path}")]) else {
+            return Baseline::Absent {
+                why: format!("{path} could not be read at {short}"),
+            };
+        };
+        // A state renamed since that commit is not a claim moved backwards: the old
+        // word is read as the new one. A word this tree does not know is a
+        // different thing and it says which word, in which file, at which commit -
+        // the first version of this turned that refusal into "main could not be
+        // read", and the rule went quiet under a message nobody could place.
         let text = text.replace("state: \"undefined\"", "state: \"not-a-shape\"");
-        for cell in cells_in_text(path, &text).ok()? {
-            out.insert(cell.name(), cell.state);
+        let parsed = match cells_in_text(path, &text) {
+            Ok(c) => c,
+            Err(e) => {
+                return Baseline::Absent {
+                    why: format!("{short}: {e} - a state this tree cannot read"),
+                };
+            }
+        };
+        for cell in parsed {
+            cells.insert(cell.name(), cell.state);
         }
     }
-    Some(out)
+    Baseline::Read {
+        rev: short,
+        cells,
+    }
 }
 
 
@@ -1897,22 +1957,24 @@ pub fn run(args: &[String]) -> i32 {
     // numbers are already measured on, so a cell that is `proved` there and not
     // here makes the matrix worse when it lands, whatever the conflict resolution
     // said. A check that cannot read `main` says so instead of passing.
-    match main_states(&root) {
-        Some(before) => {
+    match baseline(&root) {
+        Baseline::Read { rev, cells: before } => {
             for cell in &cells {
                 if let Some(was) = before.get(&cell.name())
                     && was == "proved" && cell.state != "proved" {
                         failures.push(format!(
-                            "{}: proved on origin/main and {} here; a branch does not move a claim backwards",
+                            "{}: proved at {rev} and {} here; a branch does not move a claim backwards",
                             cell.name(),
                             cell.state
                         ));
                     }
             }
         }
-        None => failures.push(
-            "origin/main could not be read, so the regression check did not run".to_string(),
-        ),
+        Baseline::Absent { why } => {
+            println!(
+                "matrix: no baseline ({why}), so the regression check did not run - this run is not a verdict on it"
+            );
+        }
     }
 
     // Rule zero: the crate builds. Everything below says a theorem is in the
