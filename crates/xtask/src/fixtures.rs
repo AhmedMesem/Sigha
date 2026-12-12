@@ -90,7 +90,11 @@ const MIN_SAMPLE: u64 = 16;
 /// once and there is no real fixture left for any of them. The 22 formats that
 /// were covered by one now carry an `absent` row instead. The ceiling can fall
 /// again from here only by a format gaining a sample this tree can build.
-const CEILING: usize = 37;
+// 37 -> 39 on 12 December: `txt` and `md` lost their samples when the fixtures directory's
+// own README.md files were removed with the non-code sweep - a README was the
+// only .txt or .md file a format could point at, and a format covered by a
+// document about itself was covered by nothing.
+const CEILING: usize = 39;
 
 /// Why a declared format has no real fixture. The reasons are closed: a row
 /// with any other word is a failure, so the list cannot describe a gap in a
