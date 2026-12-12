@@ -1,0 +1,30 @@
+# The guards the readers rest on, and the arithmetic behind each one.
+#
+# file<TAB>function<TAB>guard<TAB>bits<TAB>bound
+#
+# `guard` is the guard's line exactly as the source writes it. `bound` is the
+# number the guard admits (for `x > N` that is N, for `x < N` it is N - 1), and
+#
+# What is NOT in this table, and why: the four sites in h264/slice.rs
+# (`msb + lsb`, `prev_msb + max_lsb`, `prev_msb - max_lsb`, `2 * counted`,
+# `frame_num_offset + frame_num`) are `checked_add`/`checked_mul`, not an `if`
+# with a number, so they are a different contract shape - the claim there is that
+# a sum does not overflow its type, not that a value fits a field. They are
+# already covered by the `checked` rows in `gates/laws/limits.txt` and by the
+# tests in crates/sigha-codecs; this table does not repeat them. A second shape
+# gets built when this one has proved itself, not before.
+# `bits` is the width of the field a value under that bound fits. The proof is in
+# crates/burhan/src/contracts.rs and this table is the other half of it:
+# `cargo xtask contracts --check` fails if a guard no longer says the number its
+# row claims, if a guard in one of these functions has no row, or if a contract
+# in burhan has no row here.
+crates/sigha-codecs/src/media/video/h264/pps.rs	ref_idx_count	if minus1 > 31 {	5	31
+crates/sigha-codecs/src/media/video/h264/sps.rs	log2_from_minus4	if minus4 > 12 {	4	12
+crates/sigha-codecs/src/media/video/hevc/pps.rs	parse	if merge_minus2 > 2 {	2	2
+crates/sigha-codecs/src/media/video/h264/cavlc.rs	level	if level_prefix > CAVLC_MAX_LEVEL_PREFIX {	6	32
+crates/sigha-codecs/src/media/video/h264/cavlc.rs	level	if *suffix_length > CAVLC_MAX_SUFFIX_LENGTH {	3	6
+crates/sigha-codecs/src/media/video/h264/cavlc.rs	level	if span < 4096 {	12	4095
+crates/sigha-codecs/src/media/video/h264/cavlc.rs	residual_block	if level_prefix > CAVLC_MAX_LEVEL_PREFIX {	6	32
+crates/sigha-codecs/src/media/video/h264/cavlc.rs	residual_block	if c.unsigned_abs() > MAX_COEFF_LEVEL {	16	32768
+crates/sigha-codecs/src/media/video/hevc/pps.rs	parse	if num_tile_columns > MAX_TILE_COLUMNS {	5	20
+crates/sigha-codecs/src/media/video/hevc/pps.rs	parse	if num_tile_rows > MAX_TILE_ROWS {	5	22
