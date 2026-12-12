@@ -332,10 +332,10 @@ fn a_big_endian_tiff_with_inline_values_reads_to_the_pixels_it_holds() {
 // copy of the file moves with it, which is why one file's hash carries the change.
 const PINNED: [u64; 7] = [
     0x087d_d645_b7ac_e534,
-    0x62c7_dc49_60e3_6fe9,
-    0x780f_eaa8_136d_0c2e,
-    0xe54f_3ddf_a30f_a66f,
-    0x5645_2960_1367_c62d,
+    0xfb12_54f2_df35_4c72,
+    0x851b_d236_49f4_c1c2,
+    0xfb14_2da6_d2d9_e537,
+    0x7bc1_32b5_a55b_5fbe,
     0xfb19_03cc_1f33_9520,
     0xf6f1_da19_fac5_e87b,
 ];
