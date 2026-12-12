@@ -105,6 +105,11 @@ pub fn run(args: &[String]) -> i32 {
     for a in args {
         match a.as_str() {
             "--write" => write = true,
+            // The default is the comparison, and `--check` says so out loud: the
+            // wiring gate reads a module for `--check` to find the commands that
+            // are a verdict, so a check that only has a default is a check no
+            // workflow is asked to run.
+            "--check" => write = false,
             other => {
                 eprintln!("xtask test-measurements: unknown argument `{other}`");
                 return 2;
