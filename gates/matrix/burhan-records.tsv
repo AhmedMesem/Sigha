@@ -20,4 +20,3 @@ wrong-estimate	le/distinct	said it needed `zero_sum_at`; `add_cancel_at` on the 
 wrong-estimate	z/total	said a proof was missing; `z.rs` has no order and no proof can exist
 wrong-statement	pow/associative	said `a^b` and `(a^b)^c`; `Pow(a, b, c)` is a relation and `a^b` is not a term, so the cell is three powers composed
 wrong-statement	pow/monotone	said `a <= b |- a^c <= b^c`; that is false at base zero, where `0^0 = 1` and `0^1 = 0`
-wording-review	pow/commutative	`a^b = b^a` is not a term either; the cell is false, and it has to be stated as a relation to be refused
