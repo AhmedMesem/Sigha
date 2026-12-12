@@ -6,7 +6,7 @@
 //! source while the cli package still produced its own. Nothing in a build shows
 //! that, and it is one manifest edit away from coming back.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 
