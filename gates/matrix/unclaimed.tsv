@@ -46,6 +46,7 @@ imp_elim	rule	kernel.rs
 imp_intro	rule	kernel.rs
 induction	structural	kernel.rs
 le_add_right	applied	divmod.rs
+le_antisym_at	instance	order.rs
 le_elim	rule	kernel.rs
 le_intro	rule	kernel.rs
 le_of_eq	applied	order.rs

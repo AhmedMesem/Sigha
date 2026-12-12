@@ -5,6 +5,7 @@
 //! the equation behind it, so the only rules involved are `le_intro`,
 //! `le_elim` and the arithmetic in `peano`.
 
+use crate::at;
 use crate::kernel::*;
 use crate::peano::*;
 
@@ -154,6 +155,11 @@ pub fn derived() -> Result<Vec<(&'static str, Thm)>, Error> {
         ("le_congr_left", le_congr_left(&refl(&x)?, &h1)?),
         ("le_congr_right", le_congr_right(&h1, &refl(&y)?)?),
         ("le_cancel_right", le_cancel_right(&x, &y, &z, &Expr::var("k1"))?),
+        ("le_antisym", le_antisym()?),
+        (
+            "le_antisym_at",
+            le_antisym_at(&Expr::lit(1), &Expr::lit(1), &Expr::lit(0), &Expr::lit(0))?,
+        ),
     ])
 }
 
@@ -254,11 +260,11 @@ cell! {
 cell! {
     row: "le",
     column: "distinct",
-    state: "unwritten",
-    evidence: [],
-    risk: "1",
+    state: "proved",
+    evidence: [theorem("le_antisym", "order.rs", 306), test("crates/burhan/src/order.rs::two_numbers_each_at_most_the_other_are_the_same")],
+    risk: "-",
     shape: "-",
-    note: "le_antisym: `add_cancel_at` on the two witness equations gives `k + j = 0`, and the step from there needs no new lemma - this line said `zero_sum_at` and the proof found otherwise",
+    note: "two numbers each at most the other are equal: `add_cancel_at` on `(k + j) + a = 0 + a` gives `k + j = 0`, and `peano::zero_sum_all` gives `k = 0`. That theorem is still `pending` in this matrix: the cell is proved and it leans on one theorem with no cell, named here rather than smoothed over",
 }
 
 cell! {
@@ -279,4 +285,93 @@ cell! {
     risk: "-",
     shape: "-",
     note: "-",
+}
+
+/// `Le(a, b, k)` and `Le(b, a, j)` give `a = b`: two numbers that are each at
+/// most the other are the same number.
+///
+/// The two witnesses give `a + k = b` and `b + j = a`, so `(a + k) + j = a`,
+/// which associativity turns into `a + (k + j) = a`. That equation and `a + 0 =
+/// a` say `(k + j) + a = 0 + a`, and cancellation drops the `a`: `k + j = 0`.
+/// A sum that is zero leaves nothing on either side, so `k = 0`, and `a + k = b`
+/// with `k = 0` is `a = b`.
+///
+/// The binders are `__`-prefixed for the reason `pow_add_all` states: a caller
+/// whose term is named `k` cannot be handed a theorem whose binder is also `k`,
+/// because the substitution refuses the capture rather than renaming.
+///
+/// The last step is `peano::zero_sum_all`, which the matrix still lists as
+/// `pending`: this theorem is proved, and it leans on one theorem that has no
+/// cell yet. That is written down here rather than smoothed over.
+pub fn le_antisym() -> Result<Thm, Error> {
+    let (a, b) = (Expr::var("__a"), Expr::var("__b"));
+    let (k, j) = (Expr::var("__k"), Expr::var("__j"));
+    let zero = Expr::lit(0);
+
+    let hk = assume(Prop::Le(a.clone(), b.clone(), k.clone()))?;
+    let hj = assume(Prop::Le(b.clone(), a.clone(), j.clone()))?;
+    let ab = le_elim(&hk)?; // a + k = b
+    let ba = le_elim(&hj)?; // b + j = a
+
+    let sum = k.clone() + j.clone();
+    let widened = add_congr(&ab, &refl(&j)?)?; // (a + k) + j = b + j
+    let to_a = chain(&[widened, ba])?; // (a + k) + j = a
+    let assoc = add_assoc_at(&a, &k, &j)?; // (a + k) + j = a + (k + j)
+    let left = chain(&[sym(&assoc)?, to_a])?; // a + (k + j) = a
+    let zero_a = zero_add_ax(&a)?; // 0 + a = a
+    let same = chain(&[add_comm_at(&sum, &a)?, left, sym(&zero_a)?])?; // (k + j) + a = 0 + a
+    let kj_zero = imp_elim(&add_cancel_at(&sum, &zero, &a)?, &same)?; // k + j = 0
+
+    let k_zero = imp_elim(&all_elim(&all_elim(&zero_sum_all()?, &j)?, &k)?, &kj_zero)?; // k = 0
+
+    let congr = add_congr(&refl(&a)?, &k_zero)?; // a + k = a + 0
+    let a_zero_is_b = chain(&[sym(&congr)?, ab])?; // a + 0 = b
+    let a_is_b = chain(&[sym(&add_zero_at(&a)?)?, a_zero_is_b])?; // a = b
+
+    let t = imp_intro(&Prop::Le(b.clone(), a.clone(), j.clone()), &a_is_b)?;
+    let t = imp_intro(&Prop::Le(a.clone(), b.clone(), k.clone()), &t)?;
+    let t = all_intro("__j", &t)?;
+    let t = all_intro("__k", &t)?;
+    let t = all_intro("__b", &t)?;
+    all_intro("__a", &t)
+}
+
+/// `Le(a, b, k)` and `Le(b, a, j)` at the terms the caller has.
+pub fn le_antisym_at(a: &Expr, b: &Expr, k: &Expr, j: &Expr) -> Result<Thm, Error> {
+    at!(le_antisym()?, a, b, k, j)
+}
+
+#[cfg(test)]
+mod antisym_tests {
+    use super::*;
+
+    /// Two numbers each at most the other are the same number, and the claim
+    /// comes out closed: no hypothesis survives, so the two `Le`s are
+    /// discharged.
+    #[test]
+    fn two_numbers_each_at_most_the_other_are_the_same() -> Result<(), Error> {
+        let (a, b) = (Expr::var("a"), Expr::var("b"));
+        let (k, j) = (Expr::var("k"), Expr::var("j"));
+        let t = le_antisym_at(&a, &b, &k, &j)?;
+        assert_eq!(t.hyps().len(), 0, "both inequalities are discharged");
+        match t.concl() {
+            Prop::Imp(_, inner) => match &**inner {
+                Prop::Imp(_, body) => assert_eq!(**body, Prop::Eq(a.clone(), b.clone())),
+                other => panic!("the second premise is not an implication: {other:?}"),
+            },
+            other => panic!("the claim is not an implication: {other:?}"),
+        }
+        Ok(())
+    }
+
+    /// At numerals: `1 <= 1` and `1 <= 1` give `1 = 1`, and the kernel checks
+    /// the equation rather than taking the shape on trust.
+    #[test]
+    fn the_numerals_agree() -> Result<(), Error> {
+        let one = Expr::lit(1);
+        let zero = Expr::lit(0);
+        let t = le_antisym_at(&one, &one, &zero, &zero)?;
+        assert_eq!(t.hyps().len(), 0, "closed");
+        Ok(())
+    }
 }
