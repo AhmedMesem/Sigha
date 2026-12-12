@@ -6,7 +6,14 @@ target/
 # `gates/fixtures/sources.tsv`, and the bytes stay on the machine that fetched
 # them. Measured on 12 December, the day the last 9 files under `fixtures/` left
 # git: 44 KB of fixture that no longer has a copy in a checkout.
-fixtures/
+#
+# The leading slash is load-bearing. Without it the pattern is any directory
+# named `fixtures` at any depth, which is what it was for one commit - and
+# `gates/fixtures/` is a directory named `fixtures`, so the record this file's
+# own comment points at was ignored, never staged, and the branch went red on CI
+# with `sources.tsv` missing. `git check-ignore -v gates/fixtures/sources.tsv`
+# printing nothing is the measurement that it is fixed.
+/fixtures/
 .vault
 .vault/
 
