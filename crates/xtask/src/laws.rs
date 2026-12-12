@@ -2518,7 +2518,7 @@ fn unwitnessed(path: &Path) -> usize {
 fn kinds(root: &Path) -> Vec<Site> {
     let mut out = Vec::new();
     let mut seen: HashMap<String, String> = HashMap::new();
-    let file = "crates/sigha-kinds/src/lib.rs";
+    let file = "src/kinds.rs";
     // The defects are computed from the table, so the declaration cannot be
     // found by looking around it: it carries the sentence, and the sentence is
     // the key. A defect whose row does not declare it is a site with no
@@ -2528,7 +2528,7 @@ fn kinds(root: &Path) -> Vec<Site> {
         &std::fs::read_to_string(root.join(file)).unwrap_or_default(),
         "kinds",
     );
-    for row in sigha_kinds::KINDS {
+    for row in fileconv::kinds::KINDS {
         let site = |what: String| {
             let declared = declared.contains(&what);
             Site { file: file.to_string(), line: 0, label: what, declared, arms: 1 }
@@ -2541,7 +2541,7 @@ fn kinds(root: &Path) -> Vec<Site> {
             )));
         }
         if row.identifiable() {
-            match sigha_kinds::sniff(row.probe) {
+            match fileconv::kinds::sniff(row.probe) {
                 Some(k) if k.format == row.format => {}
                 Some(k) => out.push(site(format!(
                     "kinds: {} is named as {} by its own probe",
@@ -2556,7 +2556,7 @@ fn kinds(root: &Path) -> Vec<Site> {
             } else {
                 seen.insert(e.to_string(), row.format.to_string());
             }
-            match sigha_kinds::by_ext(e) {
+            match fileconv::kinds::by_ext(e) {
                 Some(k) if k.has_ext(e) => {}
                 _ => out.push(site(format!("kinds: .{e} does not lead back to {}", row.format))),
             }

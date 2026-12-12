@@ -836,22 +836,6 @@ crates/sigha-fuzz/src/mutate.rs::below | if n == 0 { 0 } else { (self.next() % n
 crates/sigha-fuzz/src/mutate.rs::input | _ => rng.next() as u32,	legacy: not examined
 crates/sigha-fuzz/src/mutate.rs::input | b[p] = b[p].wrapping_add(1 + rng.below(4) as u8);	legacy: not examined
 crates/sigha-fuzz/src/target.rs::inflate_seeds | (lcg >> 33) as u8	legacy: not examined
-crates/sigha-inflate/src/enc.rs::bits | self.out.push(self.buf as u8);	legacy: not examined
-crates/sigha-inflate/src/enc.rs::distance_code | return (index as u16, (dist - base) as u32, crate::DISTANCE_EXTRA[index] as u32);	legacy: not examined
-crates/sigha-inflate/src/enc.rs::length_code | (len - base) as u32,	legacy: not examined
-crates/sigha-inflate/src/enc.rs::length_code | 257 + index as u16,	legacy: not examined
-crates/sigha-inflate/src/enc.rs::stored | w.bits(!(take as u32) & 0xffff, 16);	legacy: not examined
-crates/sigha-inflate/src/enc.rs::stored | w.bits(take as u32, 16);	legacy: not examined
-crates/sigha-inflate/src/enc.rs::zlib_wrap | out.push(cmf as u8);	legacy: not examined
-crates/sigha-inflate/src/enc.rs::zlib_wrap | out.push(flg as u8);	legacy: not examined
-crates/sigha-inflate/src/lib.rs::codes_block | push_byte(out, sym as u8, limit)?;	pending: 256 - no lemma yet
-crates/sigha-inflate/src/lib.rs::codes_block | return Err(InflateError::BadDistanceCode(dsym as u16));	legacy: not examined
-crates/sigha-inflate/src/lib.rs::dynamic_tables | clen[slot] = bits.take(3)? as u8;	legacy: not examined
-crates/sigha-inflate/src/lib.rs::dynamic_tables | lens[i] = sym as u8;	legacy: not examined
-crates/sigha-inflate/src/lib.rs::dynamic_tables | other => return Err(InflateError::BadCodeLength(other as u8)),	legacy: not examined
-crates/sigha-inflate/src/lib.rs::inflate_used | other => return Err(InflateError::BadBlockType(other as u8)),	legacy: not examined
-crates/sigha-inflate/src/lib.rs::new | symbols[*slot as usize] = sym as u16;	legacy: not examined
-crates/sigha-inflate/src/lib.rs::stored_block | return Err(InflateError::StoredLengthMismatch { len: len as u16, nlen: nlen as u16 });	pending: other-variable
 crates/sigha-ipc/src/json.rs::write_number | out.push_str(&(n as i64).to_string());	not-a-cast-risk: constant or widening
 crates/sigha-net/src/crypto/bignum.rs::add | put(&mut out, i, s as u64);	legacy: not examined
 crates/sigha-net/src/crypto/bignum.rs::mont_mul | put(&mut t, j, sum as u64); x2	legacy: not examined

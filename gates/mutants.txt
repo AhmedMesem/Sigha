@@ -63,8 +63,6 @@ crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_COLS: usize = 1_024;	none
 crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_MERGES: usize = 4_096;	none: no test drives it
 crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_ROWS: usize = 100_000;	none: no test drives it
 crates/sigha-formats/src/xlsx.rs|const|-|pub const MAX_SHARED: usize = 1_000_000;	none: no test drives it
-crates/sigha-inflate/src/enc.rs|cmp|fixed|if dist <= MAX_DISTANCE {	none: no test drives it
-crates/sigha-inflate/src/enc.rs|const|-|const MAX_DISTANCE: usize = 32768;	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_accessor|.filter(|c| *c <= MAX_ZERO_ACCESSOR_ELEMS)	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.positions.len().saturating_add(count) > MAX_INSTANCED_VERTICES {	none: no test drives it
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if mesh.triangles.len().saturating_add(idx.len() / 3) > MAX_INSTANCED_TRIANGLES {	none: no test drives it
@@ -94,5 +92,4 @@ crates/sigha-formats/src/xlsx.rs|cmp|date_text|if secs >= 86_400 {	the test that
 crates/sigha-formats/src/xlsx.rs|cmp|sheet_merges|if out.len() >= MAX_MERGES {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-formats/src/xlsx.rs|cmp|sheet_rows|if col >= MAX_COLS {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-formats/src/xlsx.rs|cmp|sheet_rows|if r >= MAX_ROWS {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
-crates/sigha-inflate/src/enc.rs|const|-|const MAX_MATCH: usize = 258;	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair
 crates/sigha-scene/src/mesh/gltf.rs|cmp|read_with|if depth > 256 {	the test that killed it was removed by the owner's decision: no cell names it, and a removal is not a repair

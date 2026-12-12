@@ -58,7 +58,7 @@ const LIST: &str = "gates/laws/casts.txt";
 /// cast the tree no longer has went with them. #233 lowered the pin to 1755 on the
 /// tree it measured; the removal lowers it further, and the number here is the
 /// count `--write` measured on this tree, not an arithmetic of the two.
-const LEGACY_PIN: usize = 1487;
+const LEGACY_PIN: usize = 1473;
 
 const USAGE: &str = "usage: cargo xtask casts [--check] [--write] [--log FILE]";
 
