@@ -18,11 +18,13 @@
 //! - **Numeral computation (1).** `eval_lit`, which computes a numeral sum or
 //!   product and refuses to overflow.
 //!
-//! 24 + 20 + 1 = 45. `tests/trusted_lists.rs` pins the three numbers and the
-//! total, and says why the pin is written by hand: Rust cannot enumerate these
-//! functions at test time, so the numbers are a claim the test holds still
-//! rather than a fact it discovers. `peano::TRUSTED` is not the whole list and
-//! never was: it names 35 of the 45.
+//! 24 + 20 + 1 = 45. The `trusted_lists` tests at the bottom of this file pin the
+//! three numbers, the total, and the names: they read this file's own source, so a
+//! `pub fn` that builds a theorem and is not in one of the three lists fails them,
+//! and a name in a list that has no `pub fn` fails them too. They are unit tests in
+//! `src/` and not a file in `tests/` because the claims matrix refuses a test in
+//! `tests/` that is not a cell's evidence. `peano::TRUSTED` is not the whole list
+//! and never was: it names 35 of the 45.
 
 use std::ops::{Add, Mul};
 
@@ -1002,4 +1004,188 @@ pub fn induction(var: &str, p: &Prop, base: &Thm, step: &Thm) -> Result<Thm, Err
         std::slice::from_ref(p),
         Prop::All(var.to_string(), Box::new(p.clone())),
     )
+}
+
+#[cfg(test)]
+mod trusted_lists {
+    //! The 45 rules, pinned by name.
+    //!
+    //! The module comment above says 24 arithmetic axioms + 20 logic rules + 1
+    //! numeral computation = 45, and `peano::TRUSTED` names 35 of them. A count in
+    //! a comment moves when nobody is looking, so this reads `kernel.rs`'s own
+    //! source: every name below is a `pub fn` in the file, and every `pub fn` in
+    //! the file that builds a theorem is a name below. A rule added without being
+    //! declared fails these tests, and a declared name that lost its function
+    //! fails them too.
+    //!
+    //! It is a unit test in `src/` and not a file in `tests/` because the claims
+    //! matrix refuses a test in `tests/` that is not a cell's evidence, and this
+    //! one is about the trusted base rather than about an arithmetic property of a
+    //! row and a column.
+
+    /// The 24 arithmetic axioms: the two equations that define `+`, the two that
+    /// define `*`, the successor's four, the power lane's five, `<=`, division and
+    /// the ceiling, and equality of integer pairs.
+    const ARITHMETIC: &[&str] = &[
+        "zero_add_ax",
+        "succ_add_ax",
+        "zero_mul_ax",
+        "succ_mul_ax",
+        "succ_congr",
+        "succ_lit",
+        "succ_inj",
+        "succ_ne_zero",
+        "lit_ne",
+        "pow_zero",
+        "pow_succ",
+        "pow_zero_inv",
+        "pow_succ_inv",
+        "pow_congr",
+        "le_intro",
+        "le_elim",
+        "divmod_intro",
+        "divmod_eq",
+        "divmod_lt",
+        "ceil_intro",
+        "ceil_up",
+        "ceil_down",
+        "z_intro",
+        "z_elim",
+    ];
+
+    /// The 20 logic rules: what a proof is built *with* rather than facts it is
+    /// built about.
+    const LOGIC: &[&str] = &[
+        "assume",
+        "refl",
+        "sym",
+        "trans",
+        "add_congr",
+        "mul_congr",
+        "all_elim",
+        "all_intro",
+        "induction",
+        "imp_intro",
+        "imp_elim",
+        "or_intro_left",
+        "or_intro_right",
+        "or_elim",
+        "and_intro",
+        "and_elim_left",
+        "and_elim_right",
+        "false_elim",
+        "exists_intro",
+        "exists_elim",
+    ];
+
+    /// The one numeral computation.
+    const NUMERAL: &[&str] = &["eval_lit"];
+
+    /// The `pub fn`s in `kernel.rs` that are not rules: `mentions` reads a term
+    /// and answers a question about it, and `subst` rewrites a proposition.
+    /// Neither builds a theorem, so neither is trusted with one.
+    const NOT_RULES: &[&str] = &["mentions", "subst"];
+
+    /// Four rules are named in `peano::TRUSTED` without the suffix their function
+    /// carries, so the pair is written down here instead of guessed.
+    const TRUSTED_SPELLING: &[(&str, &str)] = &[
+        ("zero_add", "zero_add_ax"),
+        ("succ_add", "succ_add_ax"),
+        ("zero_mul", "zero_mul_ax"),
+        ("succ_mul", "succ_mul_ax"),
+    ];
+
+    /// Every `pub fn` in `kernel.rs`, read from the file itself.
+    fn public_fns() -> Vec<String> {
+        let source = include_str!("kernel.rs");
+        let mut out = Vec::new();
+        for line in source.lines() {
+            if let Some(rest) = line.strip_prefix("pub fn ") {
+                if let Some((name, _)) = rest.split_once('(') {
+                    out.push(name.trim().to_string());
+                }
+            }
+        }
+        out
+    }
+
+    fn declared() -> Vec<&'static str> {
+        ARITHMETIC
+            .iter()
+            .chain(LOGIC.iter())
+            .chain(NUMERAL.iter())
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn the_three_lists_are_the_numbers_they_claim() {
+        assert_eq!(ARITHMETIC.len(), 24, "the arithmetic axioms are 24");
+        assert_eq!(LOGIC.len(), 20, "the logic rules are 20");
+        assert_eq!(NUMERAL.len(), 1, "the numeral computations are 1");
+        assert_eq!(
+            ARITHMETIC.len() + LOGIC.len() + NUMERAL.len(),
+            45,
+            "24 + 20 + 1 = 45"
+        );
+    }
+
+    #[test]
+    fn every_declared_rule_is_a_public_function_in_kernel_rs() {
+        let fns = public_fns();
+        let mut missing: Vec<&str> = Vec::new();
+        for name in declared() {
+            if !fns.iter().any(|f| f == name) {
+                missing.push(name);
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "declared as a rule and not a `pub fn` in kernel.rs: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn no_public_function_in_kernel_rs_is_left_undeclared() {
+        let declared = declared();
+        let mut undeclared: Vec<String> = Vec::new();
+        for name in public_fns() {
+            if !declared.contains(&name.as_str()) && !NOT_RULES.contains(&name.as_str()) {
+                undeclared.push(name);
+            }
+        }
+        assert!(
+            undeclared.is_empty(),
+            "a `pub fn` in kernel.rs that is neither a declared rule nor one of \
+             {NOT_RULES:?}: {undeclared:?}"
+        );
+    }
+
+    #[test]
+    fn the_trusted_list_names_thirty_five_of_the_forty_five() {
+        let entries = crate::peano::TRUSTED;
+        assert_eq!(entries.len(), 35, "TRUSTED names 35 rules");
+        let mut arithmetic = 0usize;
+        let mut logic = 0usize;
+        for entry in entries {
+            let name = entry
+                .split_once(':')
+                .map(|(name, _)| name.trim())
+                .unwrap_or_else(|| panic!("a TRUSTED entry with no name: `{entry}`"));
+            let function = TRUSTED_SPELLING
+                .iter()
+                .find(|(short, _)| *short == name)
+                .map(|(_, long)| *long)
+                .unwrap_or(name);
+            if ARITHMETIC.contains(&function) {
+                arithmetic += 1;
+            } else if LOGIC.contains(&function) {
+                logic += 1;
+            } else {
+                panic!("`{name}` is in TRUSTED and is not one of the 45 rules");
+            }
+        }
+        assert_eq!(arithmetic, 24, "TRUSTED names the 24 arithmetic axioms");
+        assert_eq!(logic, 11, "TRUSTED names 11 of the 20 logic rules");
+    }
 }

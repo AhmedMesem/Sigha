@@ -151,7 +151,7 @@ mul_succ	peano.rs	1567eded8d705561
 mul_succ_at	peano.rs	f77ad0704d8c7a8d
 mul_zero_at	peano.rs	fde12a812b4fe2e7
 no_self_successor	peano.rs	abed7c20ad23ffc5
-report	peano.rs	13fd6ded6c873553
+report	peano.rs	6d24d9a41cbcc1a4
 show	peano.rs	fdd932373a545499
 show_term	peano.rs	e053c9f709039bab
 zero_sum_all	peano.rs	9cd212c331c9506a
