@@ -396,41 +396,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub fn cbp_luma_inc(&self, x: usize, y: usize, bin: usize, decoded: u32) -> usize {
-        let (nx, ny, bit) = match bin {
-            0 => (x.wrapping_sub(1), y, 0),
-            1 => (x, y.wrapping_sub(1), 0),
-            2 => (x.wrapping_sub(1), y, 1),
-            _ => (x, y.wrapping_sub(1), 1),
-        };
-        let mut inc = 0usize;
-        if nx < self.width_mbs && ny < self.height_mbs
-            && let Some(m) = self.mb_at(nx, ny)
-                && m.kind.is_some() {
-                    let prior = if bit == 0 { decoded != 0 } else { decoded > 1 };
-                    if (m.luma_cbp >> bit) & 1 != 0 || prior {
-                        inc = 1;
-                    }
-                }
-        inc
-    }
 
-    pub fn cbp_chroma_inc(&self, x: usize, y: usize, bin: usize) -> usize {
-        let mut inc = 0usize;
-        for m in [
-            if x > 0 { self.mb_at(x - 1, y) } else { None },
-            if y > 0 { self.mb_at(x, y - 1) } else { None },
-        ] {
-            if let Some(m) = m
-                && m.kind.is_some() {
-                    let hit = if bin == 0 { m.chroma_cbp != 0 } else { m.chroma_cbp == 2 };
-                    if hit {
-                        inc += 1;
-                    }
-                }
-        }
-        inc
-    }
 
     pub fn qp_delta_inc(&self, addr: usize) -> usize {
         if addr == 0 {
