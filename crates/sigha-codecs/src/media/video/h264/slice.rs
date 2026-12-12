@@ -482,14 +482,36 @@ impl PocState {
                 let mut msb = if h.idr { 0 } else { self.prev_msb };
                 if !h.idr && self.seen {
                     if lsb < self.prev_lsb && self.prev_lsb - lsb >= max_lsb / 2 {
-                        msb = self.prev_msb + max_lsb;
+                        // `prev_msb` accumulates one `max_lsb` per wrap, and nothing
+                        // in the spec bounds how many wraps a long stream may state,
+                        // so the step is checked: a value past i32 is refused rather
+                        // than wrapped into a picture at the wrong time.
+                        msb = self.prev_msb.checked_add(max_lsb).ok_or_else(|| {
+                            crate::media::util::MediaError(format!(
+                                "h264: pic_order_cnt_msb {} plus MaxPicOrderCntLsb {max_lsb} is not a picture order count",
+                                self.prev_msb
+                            ))
+                        })?;
                     } else if lsb > self.prev_lsb && lsb - self.prev_lsb > max_lsb / 2 {
-                        msb = self.prev_msb - max_lsb;
+                        msb = self.prev_msb.checked_sub(max_lsb).ok_or_else(|| {
+                            crate::media::util::MediaError(format!(
+                                "h264: pic_order_cnt_msb {} minus MaxPicOrderCntLsb {max_lsb} is not a picture order count",
+                                self.prev_msb
+                            ))
+                        })?;
                     }
                 }
                 self.prev_msb = msb;
                 self.prev_lsb = lsb;
-                let top = msb + lsb;
+                // The msb accumulates across frames and the lsb is up to 2^16 wide,
+                // and the sum is the picture order count itself: it is refused when
+                // it does not fit rather than wrapped, which would place the picture
+                // at the wrong time instead of refusing the file.
+                let top = msb.checked_add(lsb).ok_or_else(|| {
+                    crate::media::util::MediaError(format!(
+                        "h264: pic_order_cnt_msb {msb} plus pic_order_cnt_lsb {lsb} is not a picture order count"
+                    ))
+                })?;
                 // `delta_pic_order_cnt_bottom` is a signed Exp-Golomb value with
                 // no range of its own, and this sum is made before anything looks
                 // at it: a panic in a build with overflow checks, and a wrapped
@@ -515,8 +537,28 @@ impl PocState {
                 let frame_num = i32::try_from(h.frame_num).map_err(|_| {
                     crate::media::util::MediaError("h264: frame_num does not fit i32".into())
                 })?;
-                let temp = 2 * (frame_num_offset as i32 + frame_num)
-                    - if h.nal_ref_idc == 0 { 1 } else { 0 };
+                // Type 2 derives the count as twice a frame count, and both the
+                // frame count and its offset are stream values: the sum and the
+                // doubling are checked, with the refusal the two sites above use.
+                let counted = (frame_num_offset as i32).checked_add(frame_num).ok_or_else(|| {
+                    crate::media::util::MediaError(format!(
+                        "h264: frame_num_offset {frame_num_offset} plus frame_num {frame_num} is not a picture order count"
+                    ))
+                })?;
+                let doubled = 2i32.checked_mul(counted).ok_or_else(|| {
+                    crate::media::util::MediaError(format!(
+                        "h264: twice the frame count {counted} is not a picture order count"
+                    ))
+                })?;
+                let temp = if h.nal_ref_idc == 0 {
+                    doubled.checked_sub(1).ok_or_else(|| {
+                        crate::media::util::MediaError(format!(
+                            "h264: one less than twice the frame count {doubled} is not a picture order count"
+                        ))
+                    })?
+                } else {
+                    doubled
+                };
                 if h.idr {
                     (0, 0)
                 } else {
