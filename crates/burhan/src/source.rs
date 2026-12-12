@@ -192,7 +192,7 @@ impl<'a> Cursor<'a> {
         if self.text[self.pos..].starts_with(word) {
             let after = self.pos + word.len();
             let next = self.text[after..].chars().next();
-            if next.map_or(true, |c| !c.is_alphanumeric() && c != '_') {
+            if next.is_none_or(|c| !c.is_alphanumeric() && c != '_') {
                 let mut copy = *self;
                 for _ in 0..word.chars().count() {
                     copy.advance();
