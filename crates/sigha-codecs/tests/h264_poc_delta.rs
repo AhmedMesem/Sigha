@@ -5,7 +5,7 @@
 //! release build a wrapped count, which places the picture at the wrong time
 //! instead of refusing the file.
 
-use sigha_codecs::media::video::h264::{nal, pps, slice, sps};
+use sigha_codecs::media::video::h264::{pps, slice, sps};
 
 struct W {
     bits: Vec<u8>,
