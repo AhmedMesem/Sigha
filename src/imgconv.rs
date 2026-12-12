@@ -413,7 +413,7 @@ pub fn write_pix_meta(
             Ok(data)
         }
         "tif" | "tiff" => {
-            let data = crate::tiff_write::encode(img);
+            let data = crate::tiff_write::encode(img).map_err(|e| format!("{}: {}", output, e))?;
             Ok(data)
         }
         "png" => {

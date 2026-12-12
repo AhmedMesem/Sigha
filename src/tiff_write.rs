@@ -21,8 +21,27 @@ const COMPRESSION_DEFLATE: u16 = 8;
 const PHOTOMETRIC_BLACK_IS_ZERO: u16 = 1;
 const PHOTOMETRIC_RGB: u16 = 2;
 
-pub fn encode(img: &Pix) -> Vec<u8> {
-    let (w, h, samples, bits, photometric, bytes, extra) = samples_of(img);
+/// Write a picture as a TIFF.
+///
+/// The pictures this writer carries are L8, L16, RGB8, RGB16 and RGBA8. The
+/// other three `Pix` variants hold an alpha sample that none of those layouts
+/// has, so they are refused rather than written without it: a file that reads
+/// back as a different picture is worse than a conversion that says it cannot
+/// do the job, and `imgconv` hands this function any `Pix` a reader produced.
+pub fn encode(img: &Pix) -> Result<Vec<u8>, String> {
+    // A picture with no pixels has no rows to put in a strip, and the file that
+    // came out of this writer for one was a header with an empty strip table
+    // that the reader refuses ("tiff: empty image"). The writer refuses it here
+    // instead, where the caller can still do something about it, rather than
+    // leaving a file behind that nothing can open.
+    if img.width() == 0 || img.height() == 0 {
+        return Err(format!(
+            "tiff: a {} x {} picture has no pixels to write",
+            img.width(),
+            img.height()
+        ));
+    }
+    let (w, h, samples, bits, photometric, bytes, extra) = samples_of(img)?;
     let row_bytes = w as usize * samples as usize * (bits as usize / 8);
     let rows_per_strip = h.clamp(1, 64);
     let strip_count = h.div_ceil(rows_per_strip) as usize;
@@ -122,12 +141,13 @@ pub fn encode(img: &Pix) -> Vec<u8> {
         }
     }
     data.extend_from_slice(&0u32.to_le_bytes()); 
-    data
+    Ok(data)
 }
 
-fn samples_of(img: &Pix) -> (u32, u32, u16, u16, u16, Vec<u8>, u16) {
+/// The layout a picture is written with, or why it has none here.
+fn samples_of(img: &Pix) -> Result<(u32, u32, u16, u16, u16, Vec<u8>, u16), String> {
     let (w, h) = (img.width(), img.height());
-    match img {
+    Ok(match img {
         Pix::L8(b) => (w, h, 1, 8, PHOTOMETRIC_BLACK_IS_ZERO, b.as_raw().to_vec(), 0),
         Pix::L16(b) => {
             let mut bytes = Vec::with_capacity(b.as_raw().len() * 2);
@@ -145,14 +165,32 @@ fn samples_of(img: &Pix) -> (u32, u32, u16, u16, u16, Vec<u8>, u16) {
             (w, h, 3, 16, PHOTOMETRIC_RGB, bytes, 0)
         }
         Pix::Rgba8(b) => (w, h, 4, 8, PHOTOMETRIC_RGB, b.as_raw().to_vec(), 2),
-        _ => {
-            let rgb = img.to_rgb8();
-            (w, h, 3, 8, PHOTOMETRIC_RGB, rgb.as_raw().to_vec(), 0)
+        Pix::La8(_) | Pix::La16(_) | Pix::Rgba16(_) => {
+            let k = kind(img);
+            return Err(format!(
+                "tiff: the writer does not carry a {k} picture yet: it writes L8, L16, RGB8, RGB16 and \
+                 RGBA8, and a {k} holds an alpha sample that none of those layouts has. The picture is \
+                 refused rather than written without it"
+            ));
         }
+    })
+}
+
+/// The name a refusal uses for the picture it will not write.
+fn kind(img: &Pix) -> &'static str {
+    match img {
+        Pix::L8(_) => "L8",
+        Pix::La8(_) => "La8",
+        Pix::L16(_) => "L16",
+        Pix::La16(_) => "La16",
+        Pix::Rgb8(_) => "Rgb8",
+        Pix::Rgba8(_) => "Rgba8",
+        Pix::Rgb16(_) => "Rgb16",
+        Pix::Rgba16(_) => "Rgba16",
     }
 }
 
 pub fn save(img: &Pix, path: &str) -> Result<(), String> {
-    let data = encode(img);
+    let data = encode(img)?;
     crate::util::write_new(path, &data)
 }

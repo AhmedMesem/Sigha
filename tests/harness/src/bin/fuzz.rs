@@ -1158,7 +1158,7 @@ fn generated_images() -> Vec<Seed> {
         "jpg",
         fileconv::jpeg_write::encode_image(&pix, &Default::default()).unwrap_or_default(),
     );
-    add("generated.tif", "tif", fileconv::tiff_write::encode(&pix));
+    add("generated.tif", "tif", fileconv::tiff_write::encode(&pix).unwrap_or_default());
     add(
         "generated.webp",
         "webp",
