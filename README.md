@@ -320,8 +320,6 @@ into the lock, and no copied-in code arrives without its notice.
 - The doc comment at the top of a file (`//!`) is where the reasoning lives: why
   a pair with no route is marked nonsense rather than counted as a gap, why the
   gate has seven steps, why the docx editor has no window over the file.
-- `.github/COMMIT-IDENTITY.md`: the identity every commit uses, and the history
-  rewrite that removed a placeholder one.
 - `.github/workflows/`: what has actually run, on which platform, and what is
   type-checked only. `mutate.yml` is the mutation run on a schedule: its verdict
   cannot differ between a pull request and the push that follows it, so it is not

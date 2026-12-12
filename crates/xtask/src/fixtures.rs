@@ -84,7 +84,13 @@ const MIN_SAMPLE: u64 = 16;
 
 /// A ceiling, not a pin: the number of declared formats with no real fixture
 /// may fall and may not rise.
-const CEILING: usize = 15;
+///
+/// 15 -> 37 on 12 December, and the reason is one decision: the 219 files the
+/// tree did not write were removed, so every declared format lost its sample at
+/// once and there is no real fixture left for any of them. The 22 formats that
+/// were covered by one now carry an `absent` row instead. The ceiling can fall
+/// again from here only by a format gaining a sample this tree can build.
+const CEILING: usize = 37;
 
 /// Why a declared format has no real fixture. The reasons are closed: a row
 /// with any other word is a failure, so the list cannot describe a gap in a

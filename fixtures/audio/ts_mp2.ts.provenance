@@ -1,1 +1,0 @@
-a transport stream with an H.264 video track and one MPEG-1 Audio Layer II sound track (stream type 0x03), 44100 Hz mono, 89856 decoded samples (2.0375 s); kept whole because the packet reassembly and the routing are what is under test, not the decoder

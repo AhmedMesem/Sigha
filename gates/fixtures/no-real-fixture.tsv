@@ -7,7 +7,7 @@
 # alias map gives it. A real fixture is a file under fixtures/ that git has,
 # whose bytes are the bytes fixtures/SHA256SUMS records, that is long enough to
 # be a sample, and whose bytes name the format when the tree's table can name it
-# from bytes. docs/fixtures.md is the argument; `cargo xtask fixtures --explain`
+# from bytes. `cargo xtask fixtures --explain`
 # is the per-format verdict.
 #
 # reason:
@@ -39,3 +39,25 @@ mov	absent
 pptx	absent
 rtf	absent
 stl	absent
+aac	absent
+avi	absent
+bmp	absent
+docx	absent
+dxf	absent
+flac	absent
+gif	absent
+html	absent
+jpg	absent
+mkv	absent
+mp3	absent
+mp4	absent
+odt	absent
+ogg	absent
+pdf	absent
+png	absent
+tiff	absent
+ts	absent
+tsv	absent
+wav	absent
+webp	absent
+xlsx	absent

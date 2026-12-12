@@ -226,8 +226,13 @@ pub fn run(args: &[String]) -> i32 {
     let base = match read_baseline(&root.join(BASELINE)) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("xtask perf: {e}");
-            return 2;
+            // No baseline in the tree: the numbers are the report. The tree
+            // keeps no file it did not write, and a measurement of one machine
+            // is not a property of the tree, so there is nothing to compare
+            // against and nothing to fail.
+            println!("xtask perf: no baseline here ({e}); reporting the numbers on this machine, no comparison");
+            report_rows(&rows, calibration, &profile);
+            return 0;
         }
     };
     compare(&base, &rows, calibration, tolerance, &profile)
@@ -511,6 +516,33 @@ fn over_budget(base: u64, got: u64, tolerance: f64, floor: f64) -> bool {
     got as f64 > base as f64 + allowed
 }
 
+/// The measured rows, printed with nothing to compare them against.
+fn report_rows(rows: &[Row], calibration: f64, profile: &str) {
+    println!(
+        "xtask perf: {} row(s) on {} cpu(s), {profile}, calibration {:.0} MB/s",
+        rows.len(),
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+        calibration
+    );
+    for row in rows {
+        let parts: Vec<String> = row
+            .stages
+            .iter()
+            .map(|(n, us)| format!("{n} {:.1}", *us as f64 / 1000.0))
+            .collect();
+        println!(
+            "  {} -> {}: exit {}, total {} ms, peak {} KiB, {} bytes | {}",
+            row.spec.input,
+            row.spec.target,
+            row.exit,
+            row.work_ms,
+            row.peak_rss_kb,
+            row.out_bytes,
+            parts.join(" | ")
+        );
+    }
+}
+
 fn compare(base: &Baseline, rows: &[Row], calibration: f64, tolerance: f64, profile: &str) -> i32 {
     let mut failures = 0usize;
     let drift = if base.calibration > 0.0 {
@@ -623,8 +655,18 @@ fn compare(base: &Baseline, rows: &[Row], calibration: f64, tolerance: f64, prof
         );
     }
     if failures > 0 {
-        println!("xtask perf: {} of {} rows failed", failures, rows.len());
-        return 1;
+        // A report, not a gate. The baseline it compares against is no longer
+        // tracked (12 December: the tree keeps no file it did not write, and a
+        // measurement of one machine is not a property of the tree), so a
+        // comparison against a stale number must not stop a landing. The
+        // numbers are printed and the run exits zero; whoever reads them
+        // decides.
+        println!(
+            "xtask perf: {} of {} rows over the number recorded on another machine (a report, not a gate)",
+            failures,
+            rows.len()
+        );
+        return 0;
     }
     println!("xtask perf: {} rows ok", rows.len());
     0

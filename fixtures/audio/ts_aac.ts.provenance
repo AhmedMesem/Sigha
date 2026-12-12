@@ -1,1 +1,0 @@
-a transport stream with an H.264 video track and one ADTS AAC sound track (stream type 0x0F), 44100 Hz mono, 90112 decoded samples (2.0434 s); the AAC side of the same routing, where each frame carries its own header

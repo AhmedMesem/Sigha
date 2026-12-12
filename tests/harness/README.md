@@ -95,8 +95,8 @@ second column is a claim: nobody found a second one, not that there is none.
 | decoded pdf stream | `crates/sigha-formats/src/pdf.rs:1236` | the `inflate` of a `FlateDecode` stream | the inflate's own ceiling, `MAX_STREAM` sixty four megabytes at `:8`, through `check_limit` at `inflate.rs:471` | the same number asked again at `:1274`, after the buffer exists, which the Flate arm can never reach; it is the guard the ASCII85 arm leans on | `tests/pdf_flate_stream_budget.rs` |
 | ascii85 stream | `crates/sigha-formats/src/pdf.rs:1489` | each group, before it is appended | `:1489` itself, in front of the write since `67d4302` | `:1274`, the same `MAX_STREAM` after every filter, which is the second net now: with the in-loop checks out the stream is still refused there, so the counting allocator is what tells the two shapes apart | `tests/pdf_ascii85_stream_budget.rs` |
 
-A guard whose removal leaves the witness green is in the other doc,
-`docs/limits-that-do-not-limit.md`: it has a number and does not refuse.
+A guard whose removal leaves the witness green has a number and refuses
+nothing: that row is the second entry under "A row that stays green" below.
 
 Two rows carry two gates, and both are named: a row with one name in it is a row
 where nobody looked. The column to fill in first is `refuses`, because a witness
@@ -348,8 +348,7 @@ under "A row that stays green" below. The picture row is the witness, and it is
 compared against ghostscript's raster rather than against ink, because a
 substituted face can carry nearly the same amount of ink and different glyphs -
 19,864 pixels to 20,604 on the CID-keyed page of the same document. That
-substitution is written up as a ticket in `docs/pdf-render-silence-sites.md`; it
-is not fixed here.
+substitution is not fixed here; it is a known gap in the picture row.
 
 What is still missing, and is a different kind of gap: nothing here exercises
 the Wavefront OBJ, STL, PLY or glTF readers (the only models in the tree are the

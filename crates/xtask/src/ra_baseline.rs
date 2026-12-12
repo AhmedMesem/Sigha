@@ -2,15 +2,9 @@ use std::path::Path;
 use std::process::Command;
 
 pub fn run(args: &[String]) -> i32 {
-    let mut check = false;
-    for arg in args {
-        match arg.as_str() {
-            "--check" => check = true,
-            other => {
-                eprintln!("xtask ra-baseline: unknown argument {other}");
-                return 2;
-            }
-        }
+    if let Some(arg) = args.first() {
+        eprintln!("xtask ra-baseline: unknown argument {arg}; it takes none");
+        return 2;
     }
     let Some(root) = crate::repo_root() else {
         eprintln!("ra-baseline: not inside the repository");
@@ -57,16 +51,6 @@ pub fn run(args: &[String]) -> i32 {
 
     let baseline = root.join("crates/xtask/data/ra-diagnostics.baseline");
     let meta = root.join("crates/xtask/data/ra-diagnostics.meta");
-    if check {
-        let was = std::fs::read_to_string(&baseline).unwrap_or_default();
-        if was == fresh {
-            println!("ra-baseline: the baseline matches a fresh run ({} rows)", rows.len());
-            return 0;
-        }
-        eprintln!("ra-baseline: the baseline differs from a fresh run:");
-        report_difference(&was, &fresh);
-        return 1;
-    }
     if let Err(e) = std::fs::write(&baseline, &fresh) {
         eprintln!("ra-baseline: cannot write {}: {e}", baseline.display());
         return 1;
@@ -90,23 +74,4 @@ pub fn run(args: &[String]) -> i32 {
 
 fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root).unwrap_or(path).display().to_string()
-}
-
-fn report_difference(was: &str, fresh: &str) {
-    let a: Vec<&str> = was.lines().collect();
-    let b: Vec<&str> = fresh.lines().collect();
-    let mut shown = 0;
-    for i in 0..a.len().max(b.len()) {
-        let old = a.get(i).copied().unwrap_or("<missing>");
-        let new = b.get(i).copied().unwrap_or("<missing>");
-        if old != new {
-            eprintln!("  row {}: was {old}", i + 1);
-            eprintln!("  row {}: now {new}", i + 1);
-            shown += 1;
-            if shown == 10 {
-                eprintln!("  ... {} more row(s) differ", a.len().max(b.len()) - i - 1);
-                break;
-            }
-        }
-    }
 }

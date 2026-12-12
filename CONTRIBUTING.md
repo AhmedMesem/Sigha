@@ -110,7 +110,7 @@ this file can fix.
 has no real fixture in the tree. A real fixture is a file git has, whose bytes
 are the bytes `fixtures/SHA256SUMS` records, that is long enough to be a sample,
 and whose bytes name the format when the tree's own table can name it from
-bytes. `docs/fixtures.md` is the argument. The formats with none are in
+bytes. The formats with none are in
 `gates/fixtures/no-real-fixture.tsv`, checked both ways and under a ceiling, and
 the command prints the declared count, the covered count and the count decided
 by extension alone on every run.
@@ -307,9 +307,9 @@ Three more trailers are read where the commit is read: `Lane:` names the lane,
 sentence the generated page prints beside the row (rule 5).
 
 The trailer is the mechanism, not the prose: a sentence in the body is a claim
-nobody can grep. Every commit is authored as the same identity, the owner's
-(`.github/COMMIT-IDENTITY.md`), so the author line no longer distinguishes lanes and
-the trailer is the only record of which one did the work. What makes it worth having is that a false trailer is checkable against the
+nobody can grep. Every commit is authored as the same identity, the owner's, so
+the author line no longer distinguishes lanes and the trailer is the only record
+of which one did the work. What makes it worth having is that a false trailer is checkable against the
 named lane's own log. It applies from the next patch and is not retrofitted
 across history.
 
