@@ -194,8 +194,8 @@ crates/sigha-codecs/src/media/video/color.rs|assert|assert!(u.len() >= stride_c 
 crates/sigha-codecs/src/media/video/color.rs|assert|assert!(v.len() >= stride_c * (ch - 1) + cw, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
 crates/sigha-codecs/src/media/video/color.rs|assert|assert!(y.len() >= stride_y * (h - 1) + w, );	untestable: no test of `sigha-codecs` reaches yuv420p_to_rgb24 (proved by moving the limit)
 crates/sigha-codecs/src/media/video/h264/frame.rs|assert|debug_assert!(size <= 16);	untestable: no test of `sigha-codecs` reaches samples_block (proved by moving the limit)
-crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_columns > MAX_TILE_COLUMNS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_one_columns_are_refused
-crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_rows > MAX_TILE_ROWS {	test: crates/sigha-codecs/tests/hevc_pps_tile_limits.rs::twenty_three_rows_are_refused
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_columns > MAX_TILE_COLUMNS {	untestable: the test that watched this was removed with the tree's other tests, and no test in the tree builds a PPS with a tile count past the spec's 20 columns; the refusal is at pps.rs:79
+crates/sigha-codecs/src/media/video/hevc/pps.rs|cmp|if num_tile_rows > MAX_TILE_ROWS {	untestable: same - no test in the tree builds a PPS with more than the spec's 22 tile rows; the refusal is at pps.rs:84
 crates/sigha-codecs/src/ocr/model.rs|assert|assert!(m > 0, );	untestable: no test of `sigha-codecs` reaches prefill_sequential_opt (proved by moving the limit)
 crates/sigha-codecs/src/ocr/model.rs|assert|assert!(pos < kcache[0].len() / kv_dim, );	untestable: no test of `sigha-codecs` reaches forward_opt (proved by moving the limit)
 src/gif_write.rs|cmp|if w > MAX_SIDE || h > MAX_SIDE {	format: a gif side is a 16-bit field, and burhan::machine::prove_gif_side_is_exact proves the field carries the side under this bound

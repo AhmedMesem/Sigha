@@ -685,3 +685,28 @@ pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&adler32(data).to_be_bytes());
     out
 }
+
+#[cfg(test)]
+mod limits_that_the_callers_cannot_break {
+    use super::*;
+
+    /// Fifteen bits is the widest code the format states, and sixteen is
+    /// refused: `build_lengths` says what it needs instead of trusting the
+    /// callers that all pass 15 or 7.
+    #[test]
+    fn a_code_length_past_fifteen_is_refused() {
+        let freqs = [1u32; 8];
+        assert_eq!(build_lengths(&freqs, 15).len(), 8, "fifteen bits is a code the format states");
+        let past = std::panic::catch_unwind(|| build_lengths(&freqs, 16));
+        assert!(past.is_err(), "a code length of sixteen bits is refused");
+    }
+
+    /// The alphabet the encoder builds a code for is the literal table, and one
+    /// symbol past it is refused rather than indexed.
+    #[test]
+    fn a_symbol_past_the_alphabet_is_refused() {
+        let freqs = vec![1u32; MAX_SYMBOLS + 1];
+        let past = std::panic::catch_unwind(|| build_lengths(&freqs, 15));
+        assert!(past.is_err(), "an alphabet one past MAX_SYMBOLS is refused");
+    }
+}
