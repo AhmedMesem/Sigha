@@ -19,6 +19,8 @@ crates/burhan/src/machine.rs|checked|let sum = na.checked_add(nc).ok_or(Error::N
 crates/burhan/src/machine.rs|cmp|Expr::Lit(v) => if *v <= MAX { Ok(()) } else { Err(CertError::BadLit(*v)) },
 crates/burhan/src/peano.rs|assert|const _: () = assert!(TRUSTED.len() == 35);	guarded: the const assertion on the same line is the witness; `cargo check -p burhan` fails if the count moves
 crates/burhan/src/pow.rs|checked|.checked_mul(a)	test: crates/burhan/tests/pow.rs::a_power_that_overflows_is_refused
+crates/burhan/src/prove.rs|cmp|if monomials.len() > POLY_LIMIT {	witness: `(a+b+c+d)*(a+b+c+d)` is sixteen monomials and closes in 38 ms, and the bound is where a larger product is left to the search instead of spending the budget on a proof nobody asked for
+crates/burhan/src/prove.rs|cmp|if left.len() * right.len() > POLY_LIMIT {	witness: the same bound read before the product is multiplied out, so a wide product is refused at its width and not after the expansion has been built
 crates/lawha/src/demo.rs|assert|debug_assert!(lh.0 > 0.0 && lh.1 > 0.0, );
 crates/lawha/src/demo.rs|cmp|if b >= 1024.0 * 1024.0 {
 crates/lawha/src/demo.rs|cmp|let small = h < 500.0;

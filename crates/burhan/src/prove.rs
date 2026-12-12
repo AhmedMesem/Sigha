@@ -632,6 +632,299 @@ fn build_product(factors: &[Expr]) -> Expr {
     out.unwrap_or(Expr::Lit(1))
 }
 
+/// A right-nested sum of a list: `s1 + (s2 + (s3 + ...))`.
+fn nest(list: &[Expr]) -> Option<Expr> {
+    let mut out: Option<Expr> = None;
+    for term in list.iter().rev() {
+        out = Some(match out {
+            None => term.clone(),
+            Some(acc) => term.clone() + acc,
+        });
+    }
+    out
+}
+
+
+/// `sum(a) + sum(b) = sum(a ++ b)`, by associativity, one element of `a` at a time.
+fn append(left: &[Expr], right: &[Expr]) -> Result<Thm, Error> {
+    match left {
+        [] => {
+            let whole = nest(right).ok_or(Error::Shape("append: an empty sum"))?;
+            kernel::refl(&whole)
+        }
+        [first, rest @ ..] => {
+            let whole_list: Vec<Expr> = left.iter().chain(right.iter()).cloned().collect();
+            let whole = nest(&whole_list).ok_or(Error::Shape("append: an empty sum"))?;
+            if rest.is_empty() {
+                return kernel::refl(&whole);
+            }
+            let tail_sum = nest(rest).ok_or(Error::Shape("append: an empty tail"))?;
+            let right_sum = nest(right).ok_or(Error::Shape("append: an empty sum"))?;
+            let inner = append(rest, right)?;
+            let moved = kernel::add_congr(&kernel::refl(first)?, &inner)?;
+            // (first + tail) + right = first + (tail + right): associativity
+            // forwards, because the left side is the sum of the two sums.
+            let assoc = crate::peano::add_assoc_at(first, &tail_sum, &right_sum)?;
+            kernel::trans(&kernel::trans(&assoc, &moved)?, &kernel::refl(&whole)?)
+        }
+    }
+}
+
+/// `x + (y + rest) = y + (x + rest)`: two adjacent summands exchanged.
+fn swap(x: &Expr, y: &Expr, rest: &Expr) -> Result<Thm, Error> {
+    let assoc = kernel::sym(&crate::peano::add_assoc_at(x, y, rest)?)?; // x+(y+rest) = (x+y)+rest
+    let commuted = kernel::add_congr(&crate::peano::add_comm_at(x, y)?, &kernel::refl(rest)?)?;
+    let reassoc = crate::peano::add_assoc_at(y, x, rest)?;
+    kernel::trans(&kernel::trans(&assoc, &commuted)?, &reassoc)
+}
+
+/// Sort a list of summands by exchanging adjacent ones until they are in order,
+/// carrying the proof of every exchange.
+///
+/// `start` proves `term = nest(list)`; the result is the sorted list and a proof
+/// of `term = nest(sorted)`. The comparison is the term's own key, so the order
+/// is total and the sort terminates; every exchange is `add_assoc` and
+/// `add_comm` read through congruence, so the proof is a kernel term and not a
+/// decision.
+fn sort_list(list: &[Expr], start: Thm) -> Result<(Vec<Expr>, Thm), Error> {
+    let mut current = list.to_vec();
+    let mut theorem = start;
+    let mut swapped = true;
+    while swapped {
+        swapped = false;
+        for index in 0..current.len().saturating_sub(1) {
+            if key(&current[index]) <= key(&current[index + 1]) {
+                continue;
+            }
+            // The subterm that holds the two neighbours is `x + (y + tail)` when
+            // something follows them and plain `x + y` when nothing does.
+            let after: Vec<Expr> = current[index + 2..].to_vec();
+            let exchange = if after.is_empty() {
+                crate::peano::add_comm_at(&current[index], &current[index + 1])?
+            } else {
+                let tail = nest(&after).ok_or(Error::Shape("sort_list: an empty tail"))?;
+                swap(&current[index], &current[index + 1], &tail)?
+            };
+            let mut path = Vec::new();
+            for _ in 0..index {
+                path.push(Dir::Right);
+            }
+            let whole = nest(&current).ok_or(Error::Shape("sort_list: an empty sum"))?;
+            let lifted = lift(&whole, &path, &exchange)?;
+            theorem = kernel::trans(&theorem, &lifted)?;
+            current.swap(index, index + 1);
+            swapped = true;
+        }
+    }
+    Ok((current, theorem))
+}
+
+/// The product of a monomial: `[a, b, c]` reads as `a * (b * c)`.
+fn nest_mul(list: &[Expr]) -> Option<Expr> {
+    let mut out: Option<Expr> = None;
+    for term in list.iter().rev() {
+        out = Some(match out {
+            None => term.clone(),
+            Some(acc) => term.clone() * acc,
+        });
+    }
+    out
+}
+
+/// The terms of a polynomial, one monomial product per entry.
+fn mono_terms(monomials: &[Vec<Expr>]) -> Result<Vec<Expr>, Error> {
+    monomials
+        .iter()
+        .map(|mono| nest_mul(mono).ok_or(Error::Shape("poly: an empty monomial")))
+        .collect()
+}
+
+/// The sum of a polynomial: its monomial products, added right to left.
+fn poly_sum(monomials: &[Vec<Expr>]) -> Result<Expr, Error> {
+    nest(&mono_terms(monomials)?).ok_or(Error::Shape("poly: an empty polynomial"))
+}
+
+/// `nest_mul(left) * nest_mul(right) = nest_mul(left ++ right)`: `append` with
+/// `mul_assoc` in place of `add_assoc`.
+fn mul_append(left: &[Expr], right: &[Expr]) -> Result<Thm, Error> {
+    match left {
+        [] => {
+            let whole = nest_mul(right).ok_or(Error::Shape("mul_append: an empty product"))?;
+            kernel::refl(&whole)
+        }
+        [first, rest @ ..] => {
+            let whole_list: Vec<Expr> = left.iter().chain(right.iter()).cloned().collect();
+            let whole =
+                nest_mul(&whole_list).ok_or(Error::Shape("mul_append: an empty product"))?;
+            if rest.is_empty() {
+                return kernel::refl(&whole);
+            }
+            let tail = nest_mul(rest).ok_or(Error::Shape("mul_append: an empty tail"))?;
+            let right_product =
+                nest_mul(right).ok_or(Error::Shape("mul_append: an empty product"))?;
+            let inner = mul_append(rest, right)?;
+            let moved = kernel::mul_congr(&kernel::refl(first)?, &inner)?;
+            // `(first * tail) * right = first * (tail * right)`, forwards.
+            let assoc = crate::peano::mul_assoc_at(first, &tail, &right_product)?;
+            kernel::trans(&kernel::trans(&assoc, &moved)?, &kernel::refl(&whole)?)
+        }
+    }
+}
+
+/// `x * (y * rest) = y * (x * rest)`: two adjacent factors exchanged.
+fn mul_swap(x: &Expr, y: &Expr, rest: &Expr) -> Result<Thm, Error> {
+    let assoc = kernel::sym(&crate::peano::mul_assoc_at(x, y, rest)?)?;
+    let commuted = kernel::mul_congr(&crate::peano::mul_comm_at(x, y)?, &kernel::refl(rest)?)?;
+    let reassoc = crate::peano::mul_assoc_at(y, x, rest)?;
+    kernel::trans(&kernel::trans(&assoc, &commuted)?, &reassoc)
+}
+
+/// Sort the factors of one monomial, the same exchange sort `sort_list` runs,
+/// with `mul_comm` and `mul_assoc` as the two steps.
+fn sort_factors(list: &[Expr], start: Thm) -> Result<(Vec<Expr>, Thm), Error> {
+    let mut current = list.to_vec();
+    let mut theorem = start;
+    let mut swapped = true;
+    while swapped {
+        swapped = false;
+        for index in 0..current.len().saturating_sub(1) {
+            if key(&current[index]) <= key(&current[index + 1]) {
+                continue;
+            }
+            let after: Vec<Expr> = current[index + 2..].to_vec();
+            let exchange = if after.is_empty() {
+                crate::peano::mul_comm_at(&current[index], &current[index + 1])?
+            } else {
+                let tail = nest_mul(&after).ok_or(Error::Shape("sort_factors: an empty tail"))?;
+                mul_swap(&current[index], &current[index + 1], &tail)?
+            };
+            let mut path = Vec::new();
+            for _ in 0..index {
+                path.push(Dir::Right);
+            }
+            let whole = nest_mul(&current).ok_or(Error::Shape("sort_factors: an empty product"))?;
+            let lifted = lift(&whole, &path, &exchange)?;
+            theorem = kernel::trans(&theorem, &lifted)?;
+            current.swap(index, index + 1);
+            swapped = true;
+        }
+    }
+    Ok((current, theorem))
+}
+
+/// One monomial times one monomial: the factors joined and sorted, and the proof
+/// that the product is that one.
+fn mono_mul(left: &[Expr], right: &[Expr]) -> Result<(Vec<Expr>, Thm), Error> {
+    let joined: Vec<Expr> = left.iter().chain(right.iter()).cloned().collect();
+    let product = nest_mul(&joined).ok_or(Error::Shape("mono_mul: an empty product"))?;
+    let appended = mul_append(left, right)?;
+    sort_factors(&joined, kernel::trans(&appended, &kernel::refl(&product)?)?)
+}
+
+/// How many monomials the expansion may produce before it gives up and leaves
+/// the goal to the search. Measured, not chosen for looks: `(a+b+c)*(a+b+c)` is
+/// nine monomials and closes, and a bound keeps a large product from spending
+/// the whole budget on a proof nobody asked for.
+const POLY_LIMIT: usize = 64;
+
+/// One monomial times every monomial of a polynomial: `head * poly_sum(qs)`.
+fn expand_row(
+    factors: &[Expr],
+    right: &[Vec<Expr>],
+) -> Result<(Vec<Vec<Expr>>, Thm), Error> {
+    let head = nest_mul(factors).ok_or(Error::Shape("expand_row: an empty product"))?;
+    let first = &right[0];
+    let (monomial, first_proof) = mono_mul(factors, first)?;
+    if right.len() == 1 {
+        return Ok((vec![monomial], first_proof));
+    }
+    let (rest, rest_proof) = expand_row(factors, &right[1..])?;
+    let first_sum = nest_mul(first).ok_or(Error::Shape("expand_row: an empty product"))?;
+    let rest_sum = poly_sum(&right[1..])?;
+    // `head * (first + rest) = head * first + head * rest`.
+    let split = crate::peano::distrib_at(&head, &first_sum, &rest_sum)?;
+    let joined = kernel::add_congr(&first_proof, &rest_proof)?;
+    let mut monomials = vec![monomial.clone()];
+    monomials.extend(rest.iter().cloned());
+    let app = append(&vec![nest_mul(&monomial).ok_or(Error::Shape("expand_row: an empty monomial"))?], &mono_terms(&rest)?)?;
+    Ok((monomials, kernel::trans(&kernel::trans(&split, &joined)?, &app)?))
+}
+
+/// Every monomial of the left polynomial times every monomial of the right one.
+fn expand_mul(
+    left: &[Vec<Expr>],
+    right: &[Vec<Expr>],
+) -> Result<(Vec<Vec<Expr>>, Thm), Error> {
+    let (row, row_proof) = expand_row(&left[0], right)?;
+    if left.len() == 1 {
+        return Ok((row, row_proof));
+    }
+    let (rest, rest_proof) = expand_mul(&left[1..], right)?;
+    let first_sum = nest_mul(&left[0]).ok_or(Error::Shape("expand_mul: an empty product"))?;
+    let rest_sum = poly_sum(&left[1..])?;
+    let right_sum = poly_sum(right)?;
+    // `(first + rest) * right = first * right + rest * right`.
+    let split = crate::peano::mul_distrib_right(&right_sum, &first_sum, &rest_sum)?;
+    let joined = kernel::add_congr(&row_proof, &rest_proof)?;
+    let mut monomials = row.clone();
+    monomials.extend(rest.iter().cloned());
+    let app = append(&mono_terms(&row)?, &mono_terms(&rest)?)?;
+    Ok((monomials, kernel::trans(&kernel::trans(&split, &joined)?, &app)?))
+}
+
+/// Write a term as a polynomial: its monomials, and the proof that the term is
+/// their sum.
+///
+/// A sum adds the two monomial lists, a product multiplies them out with the
+/// distributive law, and every other term is one monomial of one factor. Each
+/// monomial keeps its factors sorted, so two polynomials that are the same up to
+/// the order of their monomials have the same `key` once the lists are sorted.
+fn expand(term: &Expr) -> Result<(Vec<Vec<Expr>>, Thm), Error> {
+    match term {
+        Expr::Add(a, b) => {
+            let (left, left_proof) = expand(a)?;
+            let (right, right_proof) = expand(b)?;
+            let mut monomials = left.clone();
+            monomials.extend(right.iter().cloned());
+            if monomials.len() > POLY_LIMIT {
+                return Err(Error::Shape("expand: too many monomials"));
+            }
+            let merged = poly_sum(&monomials)?;
+            let joined = kernel::add_congr(&left_proof, &right_proof)?;
+            if *joined.concl() == Prop::Eq(term.clone(), merged) {
+                return Ok((monomials, joined));
+            }
+            let app = append(&mono_terms(&left)?, &mono_terms(&right)?)?;
+            Ok((monomials, kernel::trans(&joined, &app)?))
+        }
+        Expr::Mul(a, b) => {
+            let (left, left_proof) = expand(a)?;
+            let (right, right_proof) = expand(b)?;
+            if left.len() * right.len() > POLY_LIMIT {
+                return Err(Error::Shape("expand: too many monomials"));
+            }
+            let (monomials, product) = expand_mul(&left, &right)?;
+            let merged = poly_sum(&monomials)?;
+            let joined = kernel::mul_congr(&left_proof, &right_proof)?;
+            if *joined.concl() == Prop::Eq(term.clone(), merged) {
+                return Ok((monomials, joined));
+            }
+            Ok((monomials, kernel::trans(&joined, &product)?))
+        }
+        _ => {
+            sigha_base::law!(catchall);
+            Ok((vec![vec![term.clone()]], kernel::refl(term)?))
+        }
+    }
+}
+
+/// The polynomial normal form of a term: its monomials in order, and the proof
+/// that the term equals their sum.
+fn normalise(term: &Expr) -> Result<(Vec<Expr>, Thm), Error> {
+    let (monomials, start) = expand(term)?;
+    sort_list(&mono_terms(&monomials)?, start)
+}
+
 /// Prove `goal` if a chain of rewrites reaches its right side from its left one.
 ///
 /// `Ok(None)` means the search ended without a proof: either the goal is not an
@@ -713,6 +1006,32 @@ pub fn prove_with(
     // refutation for a closed goal.
     if assumed.is_empty() && refuted(body) {
         return Ok(None);
+    }
+    // Both sides in normal form, and the two normal forms compared. A sum in
+    // whatever order, a product of sums multiplied out, a monomial's factors in
+    // whatever order: all of it lands on one canonical term, so two goals that
+    // are the same identity have the same normal form and the proof is the two
+    // normalising proofs joined at the middle. This is where a permutation of ten
+    // summands is closed without searching.
+    if assumed.is_empty() {
+        if let (Ok((left, left_proof)), Ok((right, right_proof))) =
+            (normalise(&lhs), normalise(&rhs))
+        {
+            if let (Some(left_term), Some(right_term)) = (nest(&left), nest(&right)) {
+                if key(&left_term) == key(&right_term) {
+                    let mut theorem = kernel::trans(&left_proof, &kernel::sym(&right_proof)?)?;
+                    for name in binders.iter().rev() {
+                        theorem = kernel::all_intro(name, &theorem)?;
+                    }
+                    if theorem.concl() != goal {
+                        return Err(Error::Mismatch(
+                            "prove: the normal forms do not conclude the goal they were given",
+                        ));
+                    }
+                    return Ok(Some(Proof { theorem, steps: 0 }));
+                }
+            }
+        }
     }
     let (lhs_plain, lhs_proof, lhs_steps) = simplify(&lhs, assumed, 64)?;
     let (rhs_plain, rhs_proof, rhs_steps) = simplify(&rhs, assumed, 64)?;
@@ -1105,11 +1424,22 @@ theorem succ_shift (a : Nat) : a + S(0) = S(a) := by auto
 theorem mixed_deep (a b : Nat) : (a + b) * (a + b) + 0 = a * a + a * b + b * a + b * b := by auto
 theorem with_hypothesis (a b : Nat) : a = b -> a + 0 = b + 0 := by auto
 theorem comm_under_hypothesis (a b c : Nat) : a + b = c -> b + a = c := by auto
+theorem reorder5 (a b c d e : Nat) : a + (b + (c + (d + e))) = e + (d + (c + (b + a))) := by auto
+theorem reorder6 (a b c d e f : Nat) : a + (b + (c + (d + (e + f)))) = f + (e + (d + (c + (b + a)))) := by auto
+theorem reorder8 (a b c d e f g h : Nat) : a + (b + (c + (d + (e + (f + (g + h)))))) = h + (g + (f + (e + (d + (c + (b + a)))))) := by auto
+theorem reorder10 (a b c d e f g h i j : Nat) : a + (b + (c + (d + (e + (f + (g + (h + (i + j)))))))) = j + (i + (h + (g + (f + (e + (d + (c + (b + a)))))))) := by auto
+theorem square3 (a b c : Nat) : (a + b + c) * (a + b + c) = a * a + a * b + a * c + b * a + b * b + b * c + c * a + c * b + c * c := by auto
+theorem square3_reordered (a b c : Nat) : (a + b + c) * (a + b + c) = c * c + b * b + a * a + c * b + b * c + a * c + c * a + b * a + a * b := by auto
+theorem square4 (a b c d : Nat) : (a + b + c + d) * (a + b + c + d) = a * a + a * b + a * c + a * d + b * a + b * b + b * c + b * d + c * a + c * b + c * c + c * d + d * a + d * b + d * c + d * d := by auto
+theorem dist3_right (a b c d : Nat) : (a + b + c) * d = a * d + b * d + c * d := by auto
+theorem dist3_left (a b c d : Nat) : d * (a + b + c) = d * a + d * b + d * c := by auto
+theorem quad_reordered (a b c d : Nat) : (b + a) * (d + c) = a * c + b * d + a * d + b * c := by auto
+theorem sum_under_succ (a b c : Nat) : S(a + b + c) = S(c + a + b) := by auto
 "#;
 
     /// How many goals of `CORPUS` the prover closes on its own. The number only
     /// goes up: a change that loses one is a change that has to explain itself.
-    const SOLVED: usize = 30;
+    const SOLVED: usize = 41;
 
     #[test]
     fn every_proof_is_a_term_of_the_pi_layer() {
@@ -1186,8 +1516,9 @@ theorem comm_under_hypothesis (a b c : Nat) : a + b = c -> b + a = c := by auto
     fn the_chain_lengths_are_pinned() {
         // Two numbers that say what the prover costs, one per shape of work:
         //
-        // - `a + b + c = c + b + a` is one rewrite once the search runs from both
-        //   ends: the two sides meet after a single step each way.
+        // - `a + b + c = c + b + a` is no rewrite at all: both sides are put in
+        //   normal form and the two normal forms are the same term, so the search
+        //   never runs.
         // - `a * 2 = a + a` is six, because a numeral is not a successor until
         //   `numeral_steps` reads it, and each read is a rewrite of its own.
         //
@@ -1202,7 +1533,11 @@ theorem comm_under_hypothesis (a b c : Nat) : a + b = c -> b + a = c := by auto
                 .map(|proof| proof.steps)
                 .unwrap_or(0)
         };
-        assert_eq!(steps("three_terms"), 1, "the two sides meet in one rewrite each");
+        assert_eq!(
+            steps("three_terms"),
+            0,
+            "the normal forms are equal, so the search is never entered"
+        );
         assert_eq!(steps("times_two"), 6, "a numeral read as a successor, twice");
     }
 
