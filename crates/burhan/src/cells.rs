@@ -93,11 +93,19 @@ pub enum Shape {
     None,
 }
 
-/// One piece of evidence: a theorem at a file and a line, or a test by its path
-/// and its name. A cell with no evidence carries an empty slice.
+/// One piece of evidence: a theorem at a file, a line and a fingerprint of its
+/// own text, or a test by its path and its name. A cell with no evidence carries
+/// an empty slice.
+///
+/// The fingerprint is what keeps a cell's word about a theorem honest. A name and
+/// a line say a function is there; they say nothing about whether it still proves
+/// what the cell claims, so a proof that was edited into proving something else
+/// left the cell reading `proved`. The digest is computed from the function's own
+/// text by `cargo xtask matrix --print-digests`, and `matrix --check` recomputes
+/// it from the tree on every run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Evidence {
-    Theorem { name: &'static str, file: &'static str, line: u32 },
+    Theorem { name: &'static str, file: &'static str, line: u32, digest: &'static str },
     Test { path: &'static str },
 }
 
@@ -223,9 +231,15 @@ pub const fn shape(name: &'static str) -> Shape {
     }
 }
 
-/// A theorem at a file and a line, for a cell's evidence list.
-pub const fn theorem(name: &'static str, file: &'static str, line: u32) -> Evidence {
-    Evidence::Theorem { name, file, line }
+/// A theorem at a file, a line and a fingerprint of the function's text, for a
+/// cell's evidence list.
+pub const fn theorem(
+    name: &'static str,
+    file: &'static str,
+    line: u32,
+    digest: &'static str,
+) -> Evidence {
+    Evidence::Theorem { name, file, line, digest }
 }
 
 /// A test by its path and its name, for a cell's evidence list.
@@ -246,7 +260,7 @@ pub const fn test(path: &'static str) -> Evidence {
 ///     row: "add",
 ///     column: "commutative",
 ///     state: "proved",
-///     evidence: [theorem("add_comm", "peano.rs", 251)],
+///     evidence: [theorem("add_comm", "peano.rs", 250, "2160a00d099c0415")],
 ///     risk: "-",
 ///     shape: "-",
 ///     note: "-",
